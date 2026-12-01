@@ -189,7 +189,6 @@ export async function dispatchDigitalReceipts(options: {
       sent++;
     } catch (error) {
       failed++;
-      const attempts = job.attempts + 1;
       await prisma.digitalReceiptDelivery.update({ where: { id: job.id },
         data: { status: attempts >= 8 ? "Failed" : "Pending",
           lastError: String(error instanceof Error ? error.message : error).slice(0, 350),

@@ -5,14 +5,14 @@ import { useEffect, useRef, useState, useTransition } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { clearAlert, clearConfirm } from "@/lib/clear-dialogs";
-import { resendCollectionsReceipt } from "./actions";
+import { resendCollectionsReceipt, retryFailedCollectionsReceipt } from "./actions";
 
 type Receipt = { orNumber: string; studentName: string; studentNumber: string;
   date: string; timestamp: string; academicYear: string; term: string;
   encodedBy: string; status: string; inconsistencyReason: string; total: number | null;
   count: number; description: string; key: string };
 type Props = {
-  department: string; receipts: Receipt[]; ay: string; term: string;
+  department: string; receipts: Receipt[]; retryableReceiptNumbers: string[]; ay: string; term: string;
   q: string; exactOr: string; statusFilter: string; category: string;
   description: string; paymentType: string; from: string; to: string;
   inconsistentOnly: boolean; categories: string[]; paymentTypes: string[];
@@ -83,6 +83,19 @@ export default function ReceiptHistoryClient(p: Props) {
         page: "1",
       }, true);
     }, 450);
+  };
+  const retryDelivery = async (orNumber: string) => {
+    if (!await clearConfirm(`Manually retry failed email delivery for existing OR ${orNumber}? This will not create a new receipt or payment.`,
+      { title: "Retry Failed Receipt Email", confirmText: "Retry Email", kind: "question" })) return;
+    begin(async () => {
+      try {
+        const result = await retryFailedCollectionsReceipt(p.department, orNumber);
+        await clearAlert(result.message, result.queued ? "success" : "info");
+        router.refresh();
+      } catch (err) {
+        await clearAlert(err instanceof Error ? err.message : "Failed to retry receipt email.", "error");
+      }
+    });
   };
   const sendCopy = async () => {
     if (!selected) return;
@@ -241,6 +254,8 @@ export default function ReceiptHistoryClient(p: Props) {
                 <Link className="btn btn-outline-primary btn-sm" href={`${historyBase}/${encodeURIComponent(row.orNumber)}`} title="View and print this receipt" target="_blank" rel="noopener noreferrer"><i className="bi bi-printer me-1"/>Reprint</Link>
                 <button className="btn btn-outline-info btn-sm" type="button" disabled={busy || row.status !== "Valid"}
                   onClick={() => { setToStudent(true); setToOfficer(true); setSelected(row.orNumber); }} title="Resend to registered addresses only"><i className="bi bi-envelope me-1"/>Resend</button>
+                {p.retryableReceiptNumbers.includes(row.orNumber) && <button className="btn btn-outline-warning btn-sm" type="button" disabled={busy || row.status !== "Valid"}
+                  onClick={() => retryDelivery(row.orNumber)} title="Manually retry failed delivery records"><i className="bi bi-arrow-repeat me-1"/>Retry failed</button>}
               </div></td>
             </tr>)}
           </tbody>
