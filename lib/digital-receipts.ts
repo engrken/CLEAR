@@ -152,8 +152,8 @@ export async function dispatchDigitalReceipts(options: {
     where: {
       ...(options.organizationId ? { organizationId: options.organizationId } : {}),
       ...(options.eventKey ? { eventKey: options.eventKey } : {}),
-      status: { in: ["Pending", "Sending"] }, nextAttemptAt: { lte: new Date() },
-      attempts: { lt: 8 },
+      status: "Pending", nextAttemptAt: { lte: new Date() },
+      attempts: { lt: 1 },
     }, orderBy: { createdAt: "asc" }, take: limit,
   });
   let sent = 0, failed = 0;
@@ -190,9 +190,9 @@ export async function dispatchDigitalReceipts(options: {
     } catch (error) {
       failed++;
       await prisma.digitalReceiptDelivery.update({ where: { id: job.id },
-        data: { status: attempts >= 8 ? "Failed" : "Pending",
+        data: { status: "Failed",
           lastError: String(error instanceof Error ? error.message : error).slice(0, 350),
-          nextAttemptAt: new Date(Date.now() + Math.min(6*3600_000, 60_000*Math.pow(2, Math.min(attempts, 8)))) } });
+          nextAttemptAt: new Date() } });
     }
   }
   return { examined: due.length, sent, failed };

@@ -99,3 +99,56 @@ export async function resendCollectionsReceipt(
     ? `Queued ${sent} receipt email copy/copies. Delivery may take a moment.`
     : "No emails were queued because the selected recipients have opted out or have no eligible address. The receipt is still available for printing." };
 }
+
+
+/** Explicitly retry failed delivery records without creating a new receipt or
+ * changing financial records. Tenant, permission, and status are rechecked
+ * atomically; every operator action is recorded in the system log. */
+export async function retryFailedCollectionsReceipt(
+  department: string,
+  receiptNumber: string,
+): Promise<{ queued: boolean; message: string }> {
+  const slug = String(department || "").trim().toLowerCase();
+  const officer = await requireTabAccess("tab-payment", slug);
+  const baseOr = cleanOrNumber(receiptNumber);
+  const org = await prisma.organization.findUnique({
+    where: { subdomain: slug }, select: { id: true },
+  });
+  if (!org) throw new Error("Department not found.");
+  const rows = await getReceiptLines(org.id, baseOr);
+  if (!rows.length || receiptStatus(rows) !== "Valid" ||
+      rows.filter(r => r.orNumber.toUpperCase() === baseOr).length !== 1) {
+    throw new Error("Only a valid, consistent posted receipt can have its email retried.");
+  }
+  const retried = await prisma.$transaction(async tx => {
+    const candidates = await tx.digitalReceiptDelivery.findMany({
+      where: { organizationId: org.id, referenceNo: baseOr,
+        documentType: "Official Payment Receipt",
+        status: { in: ["Failed", "Pending", "Sending"] }, attempts: { gt: 0 } },
+      select: { id: true, eventKey: true, status: true, attempts: true },
+      orderBy: { createdAt: "desc" },
+    });
+    const changed: typeof candidates = [];
+    for (const item of candidates) {
+      const update = await tx.digitalReceiptDelivery.updateMany({
+        where: { id: item.id, organizationId: org.id,
+          status: item.status, attempts: item.attempts },
+        data: { status: "Pending", attempts: 0, nextAttemptAt: new Date(), lastError: null },
+      });
+      if (update.count === 1) changed.push(item);
+    }
+    if (!changed.length) return [];
+    await tx.systemLog.create({ data: {
+      organizationId: org.id,
+      user: String(officer.name || officer.email || "CLEAR Officer"),
+      action: "RETRY_FAILED_COLLECTIONS_RECEIPT",
+      details: `Manual retry requested for existing OR ${baseOr}; ${changed.length} delivery record(s) requeued; no financial records changed.`,
+    } });
+    return changed;
+  });
+  if (!retried.length) return { queued: false, message: "No previously attempted failed email deliveries are eligible for retry. Refresh Receipt History." };
+  for (const eventKey of [...new Set(retried.map(item => item.eventKey))]) {
+    scheduleDigitalReceiptDispatch(org.id, eventKey);
+  }
+  return { queued: true, message: `Manually queued ${retried.length} failed receipt email delivery/deliveries. The original receipt and payment were not changed.` };
+}

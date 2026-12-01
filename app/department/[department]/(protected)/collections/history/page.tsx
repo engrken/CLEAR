@@ -143,6 +143,14 @@ export default async function ReceiptHistoryPage({
   const maxPage = Math.max(1, Math.ceil(total / pageSize));
   const page = Math.min(requestedPage, maxPage);
   const receipts = matched.slice((page - 1) * pageSize, page * pageSize);
+  const receiptNumbers = receipts.map(row => row.orNumber);
+  const retryableRows = receiptNumbers.length ? await prisma.digitalReceiptDelivery.findMany({
+    where: { organizationId: org.id, referenceNo: { in: receiptNumbers },
+      documentType: "Official Payment Receipt",
+      status: { in: ["Failed", "Pending", "Sending"] }, attempts: { gt: 0 } },
+    select: { referenceNo: true }, distinct: ["referenceNo"],
+  }) : [];
+  const retryableReceiptNumbers = retryableRows.map(row => row.referenceNo);
   if (profile) {
     console.info('[clear/perf/receipt-history]', {
       dbMs: Math.round(queryDurationMs),
@@ -171,7 +179,7 @@ export default async function ReceiptHistoryPage({
       </div>
       <ReceiptHistoryClient
         key={JSON.stringify([ay,term,q,exactOr,status,category,description,paymentType,from,to,inconsistentOnly,page,pageSize])}
-        department={slug} receipts={receipts} q={q} exactOr={exactOr}
+        department={slug} receipts={receipts} retryableReceiptNumbers={retryableReceiptNumbers} q={q} exactOr={exactOr}
         ay={ay} term={term} statusFilter={status}
         category={category} description={description} paymentType={paymentType}
         from={from} to={to} inconsistentOnly={inconsistentOnly}
