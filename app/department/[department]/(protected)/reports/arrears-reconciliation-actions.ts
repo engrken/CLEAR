@@ -4,7 +4,9 @@ import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { requireTabAccess } from "@/lib/permissions";
 import { configurationForYear, isValidPeriod, type CalendarByYear } from "@/lib/academic-periods";
-import { listHistoricalDebts, olderThan } from "@/lib/student-arrears";
+import { listHistoricalDebts, olderThan, type HistoricalDebt } from "@/lib/student-arrears";
+import { decodeStudentDue, activeCollectibleDue } from "@/app/department/[department]/(protected)/collectibles/due-link";
+import { isClosedPenaltyStatus } from "@/lib/penalty-clearance-status";
 import {
   resolveCollectibleArrearsAmounts,
   resolvePenaltyArrearsAmounts,
@@ -103,7 +105,58 @@ export async function generateArrearsReconciliationReport(
       throw new Error("The selected reporting period is later than the organization's active accounting period.");
     }
 
-    const debts = await listHistoricalDebts(tx, organization.id, asOfAY, asOfTerm);
+    const historicalDebts = await listHistoricalDebts(tx, organization.id, asOfAY, asOfTerm);
+    const [selectedPenalties, selectedCollectibles] = await Promise.all([
+      tx.penalty.findMany({
+        where: { organizationId: organization.id, academicYear: asOfAY, term: asOfTerm, fineAmount: { gt: 0 } },
+        select: { id: true, studentId: true, status: true, activity: true, fineAmount: true },
+      }),
+      tx.collectible.findMany({
+        where: {
+          organizationId: organization.id,
+          academicYear: asOfAY,
+          term: asOfTerm,
+          balanceDue: { gt: 0 },
+          status: { contains: "|SID:", mode: "insensitive" },
+        },
+        select: { id: true, status: true, category: true, balanceDue: true },
+      }),
+    ]);
+
+    const selectedPeriodDebts: HistoricalDebt[] = [];
+    for (const penalty of selectedPenalties) {
+      if (!penalty.studentId || isClosedPenaltyStatus(penalty.status)) continue;
+      selectedPeriodDebts.push({
+        obligationType: "penalty",
+        obligationId: penalty.id,
+        studentId: penalty.studentId,
+        category: "Penalty",
+        itemDescription: penalty.activity,
+        balanceDue: Number(penalty.fineAmount),
+        originAY: asOfAY,
+        originTerm: asOfTerm,
+      });
+    }
+    for (const collectible of selectedCollectibles) {
+      if (!activeCollectibleDue(collectible)) continue;
+      const marker = decodeStudentDue(collectible.status);
+      if (!marker) continue;
+      selectedPeriodDebts.push({
+        obligationType: "collectible",
+        obligationId: collectible.id,
+        studentId: marker.studentId,
+        category: collectible.category,
+        itemDescription: marker.itemDescription,
+        balanceDue: Number(collectible.balanceDue),
+        originAY: asOfAY,
+        originTerm: asOfTerm,
+      });
+    }
+
+    // Include debts originating in the selected period itself as well as all
+    // recognized unpaid obligations from earlier periods. This lets officers
+    // reconcile the period before closing and verify carry-in after rollover.
+    const debts = [...historicalDebts, ...selectedPeriodDebts];
     if (debts.length > 10000) {
       throw new Error("This report contains more than 10,000 outstanding obligations. Narrow the period scope or request a paginated report.");
     }
@@ -284,7 +337,7 @@ export async function generateArrearsReconciliationReport(
         organizationId: organization.id,
         user: actor,
         action: "GENERATE_ARREARS_RECONCILIATION_REPORT",
-        details: "Generated arrears reconciliation report for carry-in period " + asOfTerm + " (" + asOfAY + "). " +
+        details: "Generated arrears reconciliation report through " + asOfTerm + " (" + asOfAY + "). " +
           rows.length + " outstanding obligation(s), " + studentCount + " student(s), PHP " +
           totalOutstanding.toFixed(2) + " outstanding. " + incompleteCount +
           " row(s) need reconciliation review. No financial records were changed.",
