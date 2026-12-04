@@ -71,7 +71,7 @@ export async function generateArrearsReconciliationReport(
   if (!slug) throw new Error("Department is required.");
 
   const officer = await requireTabAccess("tab-reports", slug);
-  const actor = clean((officer as any).fullName || officer.name || officer.email) || "Authorized Officer";
+  const actor = clean(officer.fullName || officer.name || officer.email) || "Authorized Officer";
 
   const organization = await prisma.organization.findUnique({
     where: { subdomain: slug },
