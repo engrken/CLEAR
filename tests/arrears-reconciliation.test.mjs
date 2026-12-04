@@ -73,6 +73,20 @@ test("flags disagreement between the penalty live balance and settlement event t
   assert.match(result.note || "", /does not agree/);
 });
 
+test("flags invalid settlement event amounts even when the stored penalty assessment exists", () => {
+  const result = resolvePenaltyArrearsAmounts({
+    assessedAmount: 500,
+    fineAmount: 300,
+    hoursLate: 2,
+    ratePerHour: 250,
+    settlementAmounts: ["invalid"],
+  });
+  assert.equal(result.assessedAmount, 500);
+  assert.equal(result.settledAmount, 200);
+  assert.equal(result.basisStatus, "REVIEW");
+  assert.match(result.note || "", /invalid amount/);
+});
+
 test("derives collectible assessed and settled values from the matching original fee", () => {
   const result = resolveCollectibleArrearsAmounts("800.00", "300.00");
   assert.equal(result.assessedAmount, 800);

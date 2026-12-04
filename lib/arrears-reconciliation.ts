@@ -92,6 +92,15 @@ export function resolvePenaltyArrearsAmounts(input: {
   }
 
   const settled = assessed - outstanding;
+  if (events.length > 0 && !eventEvidenceValid) {
+    return {
+      assessedAmount: pesos(assessed),
+      settledAmount: pesos(settled),
+      outstandingAmount: pesos(outstanding),
+      basisStatus: "REVIEW",
+      note: "One or more settlement events contains an invalid amount. Review the penalty event history.",
+    };
+  }
   if (events.length > 0 && eventEvidenceValid && Math.abs(netEventCents - settled) > 1) {
     return {
       assessedAmount: pesos(assessed),

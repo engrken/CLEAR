@@ -284,7 +284,7 @@ export async function generateArrearsReconciliationReport(
         organizationId: organization.id,
         user: actor,
         action: "GENERATE_ARREARS_RECONCILIATION_REPORT",
-        details: "Generated arrears reconciliation report as of " + asOfTerm + " (" + asOfAY + "). " +
+        details: "Generated arrears reconciliation report for carry-in period " + asOfTerm + " (" + asOfAY + "). " +
           rows.length + " outstanding obligation(s), " + studentCount + " student(s), PHP " +
           totalOutstanding.toFixed(2) + " outstanding. " + incompleteCount +
           " row(s) need reconciliation review. No financial records were changed.",
