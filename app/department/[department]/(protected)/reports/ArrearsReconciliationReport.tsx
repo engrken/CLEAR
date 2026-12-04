@@ -350,7 +350,7 @@ export default function ArrearsReconciliationReport({
             </div>
 
             {report.rows.length === 0 ? (
-              <div className="alert alert-success">No recognized previous-period penalties or student-linked collectibles are outstanding as of the selected reporting period.</div>
+              <div className="alert alert-success">No recognized student-linked penalties or collectibles from the selected reporting period or earlier periods are outstanding.</div>
             ) : visibleRows.length === 0 ? (
               <div className="alert alert-info">No rows match the current report filters.</div>
             ) : (
