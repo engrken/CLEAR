@@ -179,6 +179,7 @@ export default function DepartmentSidebar({
             <div className="text-uppercase text-secondary fw-bold px-2 pt-3 pb-1" style={{ fontSize: '0.65rem', letterSpacing: '0.05em' }}>Audit & Reporting</div>
           )}
           {canAccess('tab-reports') && <Link href={`${basePath}/reports${queryString}`} onClick={handleNavClick} className={navItemClass('/reports')}><i className="bi bi-bar-chart-line me-3 fs-6"></i>Detailed Reports</Link>}
+          {canAccess('tab-reports') && <Link href={`${basePath}/arrears-reconciliation${queryString}`} onClick={handleNavClick} className={navItemClass('/arrears-reconciliation')}><i className="bi bi-journal-check me-3 fs-6"></i>Arrears Reconciliation Report</Link>}
           {canAccess('tab-report') && <Link href={`${basePath}/summary${queryString}`} onClick={handleNavClick} className={navItemClass('/summary')}><i className="bi bi-file-earmark-text me-3 fs-6"></i>Summary Report</Link>}
           {canAccess('tab-transfer') && <Link href={`${basePath}/realign${queryString}`} onClick={handleNavClick} className={navItemClass('/realign')}><i className="bi bi-arrow-left-right me-3 fs-6"></i>Realign Funds</Link>}
 
