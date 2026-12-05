@@ -83,7 +83,7 @@ test('public CLEAR Support Center includes role-based onboarding and secure stud
     'Close → Carry Over → Open',
     'encrypted backup',
     'cash-sensitive financial posting',
-    'does not grant access'
+    'do not grant access'
   ]) assert.ok(support.toLowerCase().includes(phrase.toLowerCase()), 'Support content missing: ' + phrase);
 
   assert.ok(sidebar.includes('href="/support"'), 'Tenant sidebar needs the Support link.');
