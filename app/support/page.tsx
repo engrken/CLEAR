@@ -3,7 +3,7 @@ import SupportCenter from '@/components/SupportCenter';
 
 export const metadata: Metadata = {
   title: 'CLEAR System Support | Help & guides',
-  description: 'Role-based onboarding, student clearance help, and guides for CLEAR officers, treasurers, auditors, administrators, and global administrators.',
+  description: 'CLEAR onboarding, semester and academic-period transitions, student enrollment, financial reconciliation, audit-safe corrections, and encrypted backup recovery guides.',
 };
 
 export default function SupportPage() {
