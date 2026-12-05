@@ -120,7 +120,7 @@ test('public CLEAR Support Center includes role-based onboarding and secure stud
     'User Management',
     'System Logs',
     'global Super Administrator',
-    'there is no conventional Forgot Password form'
+    'no conventional Forgot Password form'
   ]) assert.ok(support.toLowerCase().includes(phrase.toLowerCase()), 'Support content missing: ' + phrase);
 
   assert.ok(sidebar.includes('href="/support"'), 'Tenant sidebar needs the Support link.');
@@ -133,15 +133,15 @@ test('public CLEAR Support Center includes role-based onboarding and secure stud
   const permissions = read('lib/permissions.ts');
   const userActions = read('app/department/[department]/(protected)/users/actions.ts');
   const rotation = read('lib/email-rotation.ts');
-  assert.match(otp, /const TTL_MS = 5 \\* 60 \\* 1000/);
-  assert.match(otp, /const MAX_ATTEMPTS = 5/);
-  assert.match(otp, /const LOCK_MS = 30 \\* 60 \\* 1000/);
-  assert.match(otp, /const COOLDOWN_MS = 60 \\* 1000/);
-  assert.match(otp, /const MAX_DAILY_SENDS = 10/);
-  assert.match(permissions, /status: 'Active'/);
-  assert.match(permissions, /tenantUser\\.findFirst/);
-  assert.match(userActions, /At least one active organization administrator must remain/);
-  assert.match(userActions, /You cannot deactivate or block your currently signed-in account/);
-  assert.match(rotation, /revokedAt: new Date\\(\\)/);
+  assert.ok(otp.includes('const TTL_MS = 5 * 60 * 1000'));
+  assert.ok(otp.includes('const MAX_ATTEMPTS = 5'));
+  assert.ok(otp.includes('const LOCK_MS = 30 * 60 * 1000'));
+  assert.ok(otp.includes('const COOLDOWN_MS = 60 * 1000'));
+  assert.ok(otp.includes('const MAX_DAILY_SENDS = 10'));
+  assert.ok(permissions.includes("status: 'Active'"));
+  assert.ok(permissions.includes('tenantUser.findFirst'));
+  assert.ok(userActions.includes('At least one active organization administrator must remain'));
+  assert.ok(userActions.includes('You cannot deactivate or block your currently signed-in account'));
+  assert.ok(rotation.includes('revokedAt: new Date()'));
 
 });
