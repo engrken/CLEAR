@@ -108,6 +108,261 @@ const backupRecoveryGuide: Article[] = [
   { title: '7. Know when to request platform-level recovery', text: 'For a deleted tenant, widespread corruption, missing database tables, schema or migration incidents, or a required point-in-time recovery, stop using the tenant merge restore and contact the authorized platform/database administrator. Never attempt a database repair by editing an encrypted backup, changing tenant IDs, or manually modifying production records.' }
 ];
 
+const studentEmailRecoveryGuide: Article[] = [
+  {
+    "title": "1. Open the Student Clearance page for your organization",
+    "text": "Choose the correct school or department from the CLEAR directory, then open its Student Clearance page. Confirm the organization and academic period shown before changing anything. This process updates only the registered email on your own student record."
+  },
+  {
+    "title": "2. Verify the email currently on your student record",
+    "text": "Open Change my email and enter your Student ID and current registered email. Request the six-digit verification code and enter the code sent to that existing mailbox. CLEAR does not accept a name or Student ID alone as proof that you own the record."
+  },
+  {
+    "title": "3. Verify the new email address",
+    "text": "After the current address is verified, enter a different email address that you control and request a second code. Enter the code delivered to the new address to confirm the change. Check spelling carefully before the final confirmation."
+  },
+  {
+    "title": "4. Sign in again using the new address",
+    "text": "After the change succeeds, the new email becomes the address used for future student-clearance verification and related notices. The old-email verification session is revoked. Start a fresh private inquiry using the new address; do not keep using an old browser session."
+  },
+  {
+    "title": "5. Ask an administrator for help if the old mailbox is unavailable",
+    "text": "The self-service process requires access to the current registered email. If you cannot open that mailbox, contact the department administrator and follow the institution's approved identity-verification procedure. The administrator should verify the student against official school records before editing the roster. Do not use a classmate's email or ask anyone to forward an OTP."
+  }
+];
+
+const tenantOnboardingGuide: Article[] = [
+  {
+    "title": "1. Register or open the correct organization",
+    "text": "Use the public CLEAR gateway to register an organization that is not already listed, or select the existing organization from the directory. During self-service registration, provide the official organization details, unique URL identifier, initial administrator, academic year, and calendar mode, then verify the administrator email. Do not create a duplicate tenant to work around an existing workspace."
+  },
+  {
+    "title": "2. Sign in through the Entity Admin Portal",
+    "text": "The initial organization administrator uses the Entity Admin Portal sign-in with the registered email OTP. This is different from Officer Login inside a department workspace and from System SuperAdmin Access. The initial administrator must complete tenant setup through the correct organization account."
+  },
+  {
+    "title": "3. Configure the academic calendar first",
+    "text": "In the tenant workspace, open System Setup and verify the active academic year and calendar mode. Configure the periods that the institution actually uses, such as Full Year, Semester, or Trimester, including Summer only when applicable. Check the active term displayed in the workspace header before creating term-specific funds or fees."
+  },
+  {
+    "title": "4. Create fund pools before collection fees",
+    "text": "Set up the fund pools that will receive money. Review each fund name and purpose before saving. New pools begin with a zero opening allocation; use the authorized Realign Funds process to fund them. Do not enter a fund name in Fee Setup unless that fund exists for the same academic year and term."
+  },
+  {
+    "title": "5. Configure and review the fee schedule",
+    "text": "Open Setup Collection Fees and create the mandatory package items and standalone fees for the active period. Verify each amount, category, package setting, and destination fund. Mandatory package items can affect enrolled students' clearance obligations; standalone fees are assessed individually through Collectibles & Dues. Review the dedicated Fee Setup guide before the first collection."
+  },
+  {
+    "title": "6. Import and verify the student roster",
+    "text": "Import the approved student directory, then check Student IDs, names, registered email addresses, and year levels against the registrar's source. Review period-specific enrollment statuses individually. Use Confirm All Enrolled only after the registrar confirms the complete directory; use Promote Selected only for the approved progression list."
+  },
+  {
+    "title": "7. Create individual staff accounts and configure reports",
+    "text": "In User Management, add each authorized officer with their own institutional email, appropriate role, and only the modules needed for their duties. Keep at least one active organization administrator. Configure the institution's report header, logos, and signatories before distributing printed reports."
+  },
+  {
+    "title": "8. Complete a controlled readiness review",
+    "text": "Before accepting live transactions, have the treasurer and auditor review the calendar, funds, fee schedule, roster, permissions, and report setup together. Confirm how remittance proofs, official receipts, cashier custody, advances, liquidations, and reversals will be handled. Use approved institutional records; do not create fictitious production payments just to test a screen."
+  }
+];
+
+const feeSetupGuide: Article[] = [
+  {
+    "title": "1. Confirm the academic period and create fund pools",
+    "text": "Open System Setup and confirm the organization, academic year, and active term. Create the destination fund pools first. Collection fees are term-specific and each fee must point to an existing fund for that same period. New fund pools start at zero; use Realign Funds if an approved allocation is required."
+  },
+  {
+    "title": "2. Understand mandatory package fees",
+    "text": "A mandatory package item is part of the configured package obligations for eligible enrolled students in that academic period. Review the item name, category, amount, and destination fund before saving. Adding a mandatory package item after financial activity has begun may create a new clearance requirement for students who have already paid or partially paid, so assess the impact before confirming."
+  },
+  {
+    "title": "3. Understand standalone fees",
+    "text": "A standalone fee is not automatically assessed to every student as a package obligation. An authorized officer selects the configured standalone item in Collectibles & Dues and assesses it to an individual student when the obligation is approved. The system prevents a duplicate unpaid assessment for the same student and configured item; check existing records before trying again."
+  },
+  {
+    "title": "4. Check package and fund allocations before the first receipt",
+    "text": "Review how package items split a payment across their configured destination funds. A single official receipt may represent several allocation lines. Confirm that the package total, item amounts, and destination fund names match the institution's approved schedule. Do not create a manual substitute fee just because a package item is not displayed."
+  },
+  {
+    "title": "5. Treat used fee configurations as historical records",
+    "text": "Once financial activity references a fee, CLEAR protects the used configuration from deletion. Mandatory package fees cannot be removed after relevant activity has been recorded for the term. Do not rename, repurpose, or delete an item to correct an already-posted receipt; use an authorized accounting correction and preserve the original history."
+  },
+  {
+    "title": "6. Change a fee schedule only after checking the period state",
+    "text": "A term that has been carried over is closed to ordinary fee changes. Reverse the rollover only through the authorized reversal process and after checking later-period activity. For an open term, review the effect on existing student balances and clearance before adding a fee. If a destination fund is missing, return to System Setup and configure the correct fund first."
+  },
+  {
+    "title": "7. Reconcile the schedule against reports and student obligations",
+    "text": "After configuration, compare the fee list with the approved institutional schedule, then review representative student clearance results and Collectibles & Dues assessments. Make sure mandatory package fees are not separately assessed again as standalone dues. Keep the approved fee schedule as supporting documentation for the period."
+  }
+];
+
+const penaltySettlementGuide: Article[] = [
+  {
+    "title": "1. Confirm the student, penalty reference, and academic period",
+    "text": "Open Penalties & Fines and verify the student identity, activity, penalty type, date, and outstanding amount. A penalty assessment creates an obligation; the assessment itself is not cash income. Do not record a payment merely because a fine has been assessed."
+  },
+  {
+    "title": "2. Distinguish service-eligible penalties from Late Fees",
+    "text": "A Community-Service Eligible penalty may be settled through cash payment or verified community service. A Late Fee is a flat cash-only assessment: it has no service-hour equivalent and cannot be converted into community service. Confirm the type before offering a settlement method."
+  },
+  {
+    "title": "3. Record only community service actually rendered",
+    "text": "For a service-eligible penalty, open its Community Service action and enter the actual verified hours and minutes completed. Do not default to the full assessed duration or enter work that has not taken place. CLEAR limits the credit to the remaining penalty equivalent and records a settlement event with the rendered time, credit, and remaining balance."
+  },
+  {
+    "title": "4. Understand partial and complete service settlement",
+    "text": "When the verified service is less than the amount needed to settle the penalty, CLEAR records a partial service credit and leaves the remaining balance outstanding. When the remaining balance reaches zero, the penalty is settled through community service and the related clearance hold can be removed. Community-service credit is not cash income and must not be included as a collection or official receipt."
+  },
+  {
+    "title": "5. Settle cash through Collections and an official receipt",
+    "text": "From Penalty Logs, choose Pay in Cash for the correct penalty. CLEAR opens Collections with the student and penalty reference preselected. Verify the current outstanding amount, payment type, date, and Penalty Fund allocation, then confirm the payment. The cash settlement must be posted through Collections with the penalty reference and a new official receipt; do not mark a penalty settled manually or record cash only in a note."
+  },
+  {
+    "title": "6. Review transaction history before correcting or voiding",
+    "text": "Use Penalty Transaction History to review the assessment, cash receipts, community-service credits, partial settlements, and reversals. If the payment history looks incomplete or inconsistent, stop and reconcile it before changing the penalty. An administrator's legacy cash reconciliation is an exceptional, evidence-based correction; it does not create a receipt or presume that cash was received."
+  },
+  {
+    "title": "7. Void only with the required authority and evidence",
+    "text": "Voiding a penalty requires the appropriate Void Center permission and a meaningful reason. CLEAR retains the original penalty and its audit record. A penalty with linked cash payments or service credits cannot safely be voided through a shortcut; reconcile the linked transactions first. A closed period also blocks ordinary new penalties, community-service settlements, and penalty voids until an authorized rollover reversal."
+  }
+];
+
+const collectiblesGuide: Article[] = [
+  {
+    "title": "1. Assess only a configured standalone fee",
+    "text": "Open Collectibles & Dues for the correct academic year and term. Select the registered student and an approved standalone fee configured in Setup Collection Fees. Package items are handled by the package and clearance flow and must not be assessed again as individual dues."
+  },
+  {
+    "title": "2. Review the obligation before confirming",
+    "text": "Check the student's identity, fee category, item description, amount, date, and destination fund configured for the period. Confirm that the student has not already been assessed for the same standalone item. The assessment creates an outstanding student balance and a clearance hold until it is paid or properly reversed."
+  },
+  {
+    "title": "3. Record payment through Collections",
+    "text": "When the student pays, use Collections to record the actual amount and issue an official receipt. Partial payments reduce the outstanding balance; do not issue a second assessment to represent the unpaid remainder. Review the receipt and assessment history to confirm the balance after each payment."
+  },
+  {
+    "title": "4. Distinguish individual dues from bulk summaries",
+    "text": "An individually linked student assessment identifies the student and can affect that student's private clearance result. Bulk collectible entries are summary-level receivables and are not a substitute for a student-linked assessment. Do not assume a bulk headcount creates a separate payable balance or clearance hold for every student."
+  },
+  {
+    "title": "5. Reverse a wrong assessment only after its receipts are addressed",
+    "text": "Voiding an assessment is not the same as voiding an official receipt. If any payment has been made, first locate and reverse the related receipt lines through the authorized Void Center workflow, then reconcile the actual cash movement. Only an officer with the required Void Center permission should reverse the assessment with a reason. The original assessment and void history are retained."
+  },
+  {
+    "title": "6. Recheck arrears and clearance after correction",
+    "text": "After a payment or authorized reversal, review the student's assessment history, receipt history, remaining balance, and clearance status for the correct period. Historical qualifying assessments remain linked to their originating period after rollover. A current-period receipt can settle an earlier-period obligation when it is linked to that original assessment."
+  }
+];
+
+const fundManagementGuide: Article[] = [
+  {
+    "title": "1. Understand the purpose of fund pools",
+    "text": "Fund pools separate recorded collection allocations for the organization and academic period. Review the fund names and intended purposes in System Setup before using them. Fee Setup directs each collection item to a configured fund, while the ledger reflects posted receipts, authorized expenses, and fund transfers."
+  },
+  {
+    "title": "2. Create a new pool with a zero opening balance",
+    "text": "In System Setup, add a fund pool for the active academic year and term. A new pool begins with a zero opening allocation. Do not type a made-up opening balance to make it appear funded; use an approved transfer from an existing pool through Realign Funds."
+  },
+  {
+    "title": "3. Transfer between funds using Realign Funds",
+    "text": "Open Realign Funds, select two different source and destination pools in the same active period, enter a positive amount within the source's available balance, and provide a clear justification. Review the transfer preview before confirming. The transfer is recorded in the fund-transfer history and system audit log."
+  },
+  {
+    "title": "4. Distinguish transfers, collections, and cashier custody",
+    "text": "An internal fund realignment moves recorded balance between two fund pools; it does not create new income. A collection records money received and issues an official receipt. A University Cashier deposit or withdrawal records where physical cash is held; it changes cash custody, not recognized income. Do not record one event as another."
+  },
+  {
+    "title": "5. Keep referenced fund pools intact",
+    "text": "Fund pools already referenced by financial activity are protected from casual deletion or renaming. If a fee points to the wrong destination or a balance needs correction, stop and review the linked receipts and transfer history with the authorized treasurer or administrator. Do not change a pool name or manually edit balances to force reports to agree."
+  },
+  {
+    "title": "6. Reconcile before term close",
+    "text": "Before carrying a balance forward, resolve negative fund balances, settle University Cashier custody to zero, and complete or otherwise resolve unliquidated advances. The rollover carries the verified available balance into the next period's General Fund. After a rollover, ordinary fund realignments in the closed source term are blocked until the rollover is reversed through the authorized process."
+  }
+];
+
+const digitalReceiptsGuide: Article[] = [
+  {
+    "title": "1. Understand when CLEAR issues digital transaction emails",
+    "text": "After an eligible financial transaction is committed, CLEAR queues a digital notice for the relevant student or requestor and, where enabled, a duplicate copy for the processing officer. One official receipt may contain multiple package allocation lines but is summarized under its single official receipt number. The email is a notification of the committed record, not a separate payment."
+  },
+  {
+    "title": "2. Find the official record if an email is delayed",
+    "text": "Email delivery can be pending or temporarily fail even when the financial transaction has succeeded. Check Collections → Receipt History for the official receipt and verify its status and amount. Do not record the payment again to try to trigger another email. Ask an administrator to investigate persistent delivery problems using the receipt reference and redacted details."
+  },
+  {
+    "title": "3. Manage your own officer email preferences",
+    "text": "Open My Email Preferences from the tenant workspace. You can separately control notices about transactions involving you and duplicate copies for transactions you process. These preferences apply to your own registered email in that organization; they do not change another recipient's settings."
+  },
+  {
+    "title": "4. Manage student or requestor preferences from the email link",
+    "text": "A routine transaction email may include a signed Manage transaction email preferences link. Open the link and choose whether to receive participant notices and/or processing-officer duplicate copies for that email address. The link is specific to the intended organization and recipient and can expire; use a more recent email if it does."
+  },
+  {
+    "title": "5. Know what opting out does not change",
+    "text": "Turning off optional transaction emails does not delete a digital receipt, change a ledger entry, reverse a payment, remove an assessment, or change a clearance balance. OTP, account-security messages, and legally required communications are outside these optional preferences. The financial record remains available inside CLEAR."
+  },
+  {
+    "title": "6. Report a missing or incorrect notice safely",
+    "text": "Provide the organization, academic period, official receipt or transaction reference, recipient address, and approximate transaction time to the authorized administrator. Never send OTP codes, passwords, bearer tokens, full bank details, or screenshots containing private credentials. Do not ask an officer to create another receipt for the same payment."
+  }
+];
+
+const reportsConfigurationGuide: Article[] = [
+  {
+    "title": "1. Select the correct organization and academic period",
+    "text": "Before opening a report, confirm the workspace organization, academic year, and term. Review the selected report category, year-level filter, and payment-status filter. Reports are scoped to the records and filters shown; a report for one period must not be presented as a whole-year or whole-organization total unless it actually covers that scope."
+  },
+  {
+    "title": "2. Choose the appropriate report",
+    "text": "Detailed Reports provide item-level and student-level views for supported categories. Summary Report aggregates financial totals and categories. Arrears Reconciliation focuses on outstanding assessed obligations. Use the report that matches the question, and confirm important totals against the underlying receipt history, liquidation records, or other source evidence."
+  },
+  {
+    "title": "3. Export a report to CSV carefully",
+    "text": "Where CSV export is available, confirm the report category and filters before exporting. CSV files may contain student identifiers and financial information. Save them only in institution-approved, access-controlled locations and share them only with people authorized for that report. Do not upload unredacted reports to public chats or personal file-sharing links."
+  },
+  {
+    "title": "4. Configure the institution's printed report header",
+    "text": "In the report or liquidation print settings, enter the approved institution name and address and upload the correct logo images where supported. Review the print preview after saving. Use clear, current institutional branding; do not add a personal or unofficial logo that could misrepresent the issuing organization."
+  },
+  {
+    "title": "5. Maintain report signatories",
+    "text": "Add the authorized signatory label, full name, and position/title in the report settings, then save the configuration. Confirm each person's current authority with the institution before printing a report that carries their name. Remove or update outdated signatories when responsibility changes; these settings affect future printouts and do not constitute an electronic signature."
+  },
+  {
+    "title": "6. Print and retain the final document",
+    "text": "Use the print or PDF control and review page breaks, totals, date, period, organization header, and signature blocks before distribution. Keep the final report with its source documents under the school's retention and access policy. A printed report is a presentation of recorded data and does not replace the original receipt or audit trail."
+  }
+];
+
+const maintenanceGuide: Article[] = [
+  {
+    "title": "1. Understand who can schedule maintenance",
+    "text": "Maintenance & Announcements is a privileged Global Super Administrator function, not a tenant officer setting. Open the global administration portal and choose Maintenance Control & Notice Board. Select the intended global or tenant scope carefully; a global maintenance window can take priority over a tenant-specific window."
+  },
+  {
+    "title": "2. Choose announcement-only or service-restricting maintenance",
+    "text": "Choose Announcement only when users should receive information but normal transactions must remain available. Choose a maintenance mode only when service restriction is intended and has been approved. Describe the affected features and expected restoration time without including student, financial, or account-private information."
+  },
+  {
+    "title": "3. Schedule the start and end in Philippine time",
+    "text": "Enter the approved start and end times in the maintenance form, which uses Philippine time. The announcement can be visible before the start. A scheduled restriction activates automatically at its start and expires at its end using server time; no administrator browser session or manual scheduler run is required. Scheduled maintenance windows are limited to seven days."
+  },
+  {
+    "title": "4. Review or change an existing schedule",
+    "text": "Check the scope, status, start, end, service mode, and public notice before publishing. Use the explicit Publish or Reschedule action and its confirmation phrase when changing a notice. Cancel a schedule that should not take effect. An active Global maintenance window takes priority over a tenant window."
+  },
+  {
+    "title": "5. End maintenance early without erasing history",
+    "text": "When service can safely resume before the scheduled end, use End maintenance early and enter the required END_EARLY confirmation. The early restoration is recorded in maintenance history; it does not erase the original schedule. Review the resulting service status after the action."
+  },
+  {
+    "title": "6. Review maintenance history and legacy overrides",
+    "text": "Use Maintenance history to review schedules, rescheduling, cancellations, and early restoration. Older manual maintenance overrides are separate from scheduled notices and are not automatically replaced by them. Restore a legacy override explicitly only after confirming that it is no longer needed. Do not use maintenance mode as a substitute for disabling one compromised tenant user."
+  }
+];
+
 const accountSecurityGuide: Article[] = [
   {
     "title": "1. Understand how CLEAR officer sign-in works",
@@ -171,7 +426,14 @@ const faqs: Article[] = [
   { title: 'Can I complete every finance operation in the Android app?', text: 'No. Some native mobile views are available for authorized review, while cash-sensitive financial posting and other guarded workflows remain on the secure web application. Follow the current app’s messages and open the web workspace for workflows that require it.' },
   { title: 'Does CLEAR have a Forgot Password option?', text: 'CLEAR officer sign-in uses a six-digit email OTP rather than a normal account password. Request a fresh code from Officer Login. If you cannot access the registered mailbox, ask the tenant administrator to verify your identity and update the correct officer record.' },
   { title: 'What should an administrator do when a staff member leaves?', text: 'Arrange the work handover, then set the officer to Inactive in User Management. Use Blocked for urgent access restriction. Keep the account record where possible for accountability, retain at least one active administrator, and review System Logs after the change.' },
-  { title: 'Who should I contact for a correction?', text: 'For student identity, enrollment, and clearance questions, contact the department administrator. For receipt, collection, remittance, or balance discrepancies, contact the authorized treasurer or administrator and provide the period and transaction reference. Never send passwords, OTP codes, or full payment credentials.' }
+  { title: 'Who should I contact for a correction?', text: 'For student identity, enrollment, and clearance questions, contact the department administrator. For receipt, collection, remittance, or balance discrepancies, contact the authorized treasurer or administrator and provide the period and transaction reference. Never send passwords, OTP codes, or full payment credentials.' },
+  { title: "Can I change my registered student email myself?", text: "Yes, when you can access the current registered email. Use Change my email on the Student Clearance page and verify both the current and new addresses. If you cannot access the old mailbox, ask the department administrator to follow the school's identity-verification process." },
+  { title: "What is the difference between a mandatory package and a standalone fee?", text: "Mandatory package items are part of eligible enrolled students' package obligations for the term. Standalone fees are assessed to an individual student through Collectibles & Dues. Do not assess a package item again as a standalone due." },
+  { title: "Can a Late Fee be settled through community service?", text: "No. CLEAR treats Late Fees as flat cash-only assessments. Community-service settlement is available only for service-eligible penalties. Cash settlement must be posted through Collections with the penalty reference and an official receipt." },
+  { title: "Does a fund realignment create new income?", text: "No. Realign Funds moves a balance between two fund pools. A collection records received money, while a University Cashier deposit or withdrawal tracks physical cash custody. These are different accounting events." },
+  { title: "What should I do when a transaction email does not arrive?", text: "Check the official receipt or transaction reference in CLEAR first. Email delivery can be pending or fail independently of a committed financial transaction. Do not post another payment to trigger another email; ask the administrator to investigate using the original reference." },
+  { title: "Can I disable OTP or security emails through email preferences?", text: "No. Optional preferences control routine transaction notices and officer duplicate copies. OTP, account-security messages, and legally required communications are outside those settings." },
+  { title: "Who can schedule a system maintenance window?", text: "Only an authorized Global Super Administrator can use Maintenance Control & Notice Board. Tenant officers cannot schedule global service restrictions from their department workspace." }
 ];
 
 function ArticleList({ articles }: { articles: Article[] }) {
@@ -268,7 +530,16 @@ export default function SupportCenter() {
               { id: 'student-lifecycle', label: 'STUDENT RECORDS', title: 'Roster and enrollment', text: 'CSV imports, term enrollment, selective promotion, and historical arrears.' },
               { id: 'financial-controls', label: 'FINANCIAL CONTROLS', title: 'Reconcile and correct records', text: 'Receipts, remittances, cash custody, advances, liquidations, and reversals.' },
               { id: 'backup-recovery', label: 'DATA RECOVERY', title: 'Backup and restore safely', text: 'Encrypted exports, tenant checks, restore limitations, and post-restore review.' },
-              { id: 'account-security', label: 'ACCOUNT SECURITY', title: 'Recover access and offboard staff', text: 'OTP recovery, email changes, permission reviews, account blocking, and staff handover.' }
+              { id: 'account-security', label: 'ACCOUNT SECURITY', title: 'Recover access and offboard staff', text: 'OTP recovery, email changes, permission reviews, account blocking, and staff handover.' },
+              { id: 'student-email-recovery', label: 'STUDENT ACCESS', title: 'Change a student email safely', text: 'Verify the current and new mailbox, then recover access through the administrator.' },
+              { id: 'tenant-onboarding', label: 'TENANT ONBOARDING', title: 'Prepare a new organization', text: 'Calendar, funds, fees, roster, officers, reports, and readiness checks.' },
+              { id: 'fee-setup', label: 'FEE CONFIGURATION', title: 'Set up fees and packages', text: 'Mandatory package rules, standalone fees, fund mapping, and change safeguards.' },
+              { id: 'penalty-settlement', label: 'PENALTIES & FINES', title: 'Record and settle penalties', text: 'Cash receipts, verified community service, partial settlement, and void safeguards.' },
+              { id: 'collectibles', label: 'STUDENT OBLIGATIONS', title: 'Assess collectibles and dues', text: 'Standalone assessments, partial payments, arrears, and assessment reversals.' },
+              { id: 'fund-management', label: 'FUND MANAGEMENT', title: 'Manage fund pools and transfers', text: 'Zero-opening pools, realignments, custody, and period-close checks.' },
+              { id: 'digital-receipts', label: 'DIGITAL RECEIPTS', title: 'Manage receipts and notifications', text: 'Email delivery, recipient preferences, duplicate copies, and receipt history.' },
+              { id: 'reports-configuration', label: 'REPORTING', title: 'Print and export reports', text: 'Report scope, CSV privacy, institution branding, and authorized signatories.' },
+              { id: 'maintenance', label: 'PLATFORM OPERATIONS', title: 'Schedule maintenance safely', text: 'Global notices, automatic windows, early restoration, and audit history.' }
             ].map(item => (
               <div className="col-12 col-md-6 col-lg-4" key={item.id}>
                 <a href={'#' + item.id} className="clear-support-role-card h-100">
@@ -295,6 +566,15 @@ export default function SupportCenter() {
             <a href="#financial-controls">Financial controls</a>
             <a href="#backup-recovery">Backup &amp; recovery</a>
             <a href="#account-security">Account security &amp; offboarding</a>
+            <a href="#student-email-recovery">Change a student email safely</a>
+            <a href="#tenant-onboarding">Prepare a new organization</a>
+            <a href="#fee-setup">Set up fees and packages</a>
+            <a href="#penalty-settlement">Record and settle penalties</a>
+            <a href="#collectibles">Assess collectibles and dues</a>
+            <a href="#fund-management">Manage fund pools and transfers</a>
+            <a href="#digital-receipts">Manage receipts and notifications</a>
+            <a href="#reports-configuration">Print and export reports</a>
+            <a href="#maintenance">Schedule maintenance safely</a>
             <a href="#mobile">Android app</a>
             <a href="#faqs">FAQs</a>
           </div>
@@ -336,6 +616,35 @@ export default function SupportCenter() {
         <GuideSection id="account-security" title="Account Security, Access Recovery & Staff Offboarding Guide"
           intro="For officers who need account recovery and tenant administrators responsible for identity checks, access permissions, staff departures, and security incidents."
           articles={accountSecurityGuide} />
+
+
+        <GuideSection id="student-email-recovery" title="Student Email Change &amp; Clearance Account Recovery Guide"
+          intro="A two-address verification process for students updating the email linked to their own CLEAR roster record."
+          articles={studentEmailRecoveryGuide} />
+        <GuideSection id="tenant-onboarding" title="First-Time Tenant Onboarding &amp; Readiness Guide"
+          intro="A practical sequence for organization administrators preparing a new CLEAR workspace before normal operations."
+          articles={tenantOnboardingGuide} />
+        <GuideSection id="fee-setup" title="Fee Setup, Mandatory Packages &amp; Standalone Fees Guide"
+          intro="For administrators configuring fee schedules and officers assessing or collecting approved student obligations."
+          articles={feeSetupGuide} />
+        <GuideSection id="penalty-settlement" title="Penalties, Fines &amp; Community-Service Settlement Guide"
+          intro="For authorized officers recording penalties, verified service credits, cash settlement receipts, and audit-safe corrections."
+          articles={penaltySettlementGuide} />
+        <GuideSection id="collectibles" title="Collectibles, Dues &amp; Assessment Reconciliation Guide"
+          intro="For treasury and administrative staff assessing standalone fees, tracking partial payments, and correcting student obligations."
+          articles={collectiblesGuide} />
+        <GuideSection id="fund-management" title="Fund Pools &amp; Internal Realignment Guide"
+          intro="For authorized officers managing fund setup, internal transfers, custody distinctions, and period-end readiness."
+          articles={fundManagementGuide} />
+        <GuideSection id="digital-receipts" title="Digital Receipts &amp; Transaction Email Preferences Guide"
+          intro="For students, requestors, processing officers, and administrators handling receipt emails and notification preferences."
+          articles={digitalReceiptsGuide} />
+        <GuideSection id="reports-configuration" title="Reports, Printing &amp; Institutional Signatories Guide"
+          intro="For authorized staff preparing detailed reports, summaries, exports, and institution-branded printouts."
+          articles={reportsConfigurationGuide} />
+        <GuideSection id="maintenance" title="Maintenance Scheduling &amp; Announcement Guide"
+          intro="For Global Super Administrators scheduling service notices, restricting maintenance windows, and restoring service."
+          articles={maintenanceGuide} />
 
         <section id="mobile" className="card clear-support-section p-3 p-md-4 mb-3">
           <span className="clear-support-kicker">NATIVE APP</span>
