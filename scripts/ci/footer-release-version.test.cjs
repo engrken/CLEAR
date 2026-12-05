@@ -215,7 +215,7 @@ test('Support Center operational guides pass implementation-alignment simulation
     'Penalty Logs → Pay in Cash',
     'Rejection does not create an official receipt',
     'mask personal mobile numbers',
-    'Do not insert a separate reimbursement line',
+    'Do not insert a second reimbursement line',
     'physical cash was handed back',
     'The QR is not a single-use token',
     'Google Gemini',
@@ -262,11 +262,11 @@ test('Support Center operational guides pass implementation-alignment simulation
 
   // AI simulation: paid tier + rollout/approval gates, sensitive-data filter,
   // Gemini acknowledgement, aggregate-only context, and request logging.
-  assert.match(aiPolicy, /tier === 'Pro' \\|\\| tier === 'Corporate'/);
+  assert.ok(aiPolicy.includes("tier === 'Pro' || tier === 'Corporate'"));
   assert.match(aiRoute, /CLEAR_AI_ENABLED/);
   assert.match(aiRoute, /CLEAR_AI_DATA_PROCESSING_APPROVED/);
   assert.match(aiRoute, /Google Gemini data processing/);
-  assert.match(aiPrivacy, /student\\\\s\\*\\(\\?:id/);
+  assert.ok(aiPrivacy.includes('student\\s*(?:id'));
   assert.match(aiAssistant, /aggregate values only; no student identities or receipts/);
   assert.match(aiQuota, /Prompt and response are not stored/);
   assert.match(aiQuota, /Failed calls also count toward quota/);
@@ -281,7 +281,7 @@ test('Support Center operational guides pass implementation-alignment simulation
   assert.match(arrearsReport, /PDF/);
 
   // Tier limits are checked in the provisioning policy, not just described.
-  assert.match(provisioning, /Freemium:\\s*2/);
-  assert.match(provisioning, /Pro:\\s*10/);
-  assert.match(provisioning, /Corporate:\\s*Number\\.MAX_SAFE_INTEGER/);
+  assert.ok(provisioning.includes('Freemium: 2'));
+  assert.ok(provisioning.includes('Pro: 10'));
+  assert.ok(provisioning.includes('Corporate: Number.MAX_SAFE_INTEGER'));
 });
