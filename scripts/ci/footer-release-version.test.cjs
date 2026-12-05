@@ -191,7 +191,10 @@ test('Support Center operational guides pass implementation-alignment simulation
   const liquidationForm = read('app/department/[department]/(protected)/liquidations/LiquidationsForm.tsx');
   const liquidationHistory = read('app/department/[department]/(protected)/liquidations/LiquidationHistory.tsx');
   const voidActions = read('app/department/[department]/(protected)/void/actions.ts');
-  const qrSpec = read('docs/student-owned-clearance-qr.md');
+  const qrUi = read('app/department/[department]/clearance/StudentClearanceInquiry.tsx');
+  const qrApi = read('app/api/mobile/orgs/[org]/clearance/route.ts');
+  const qrToken = read('lib/clearance-opaque-token.ts');
+  const qrVerify = read('app/clearance/verify/page.tsx');
   const aiPolicy = read('lib/ai/policy.ts');
   const aiPrivacy = read('lib/ai/privacy.ts');
   const aiAssistant = read('lib/ai/officer-assistant.ts');
@@ -252,13 +255,20 @@ test('Support Center operational guides pass implementation-alignment simulation
   assert.match(voidActions, /Academic year and term are required when voiding a receipt/);
   assert.match(liquidationHistory, /Original expense items will be retained/);
 
-  // QR simulation: issuance eligibility, expiry, revocation and public data
-  // exposure match the maintained QR specification.
-  assert.match(qrSpec, /registered-email OTP login/);
-  assert.match(qrSpec, /Seven-day certificate duration/);
-  assert.match(qrSpec, /Public verification remains status-only/);
-  assert.match(qrSpec, /physical or official student ID/);
-  assert.match(qrSpec, /clears after two minutes/);
+  // QR simulation: read the shipped implementation rather than the
+  // /docs specification, because Vercel intentionally excludes /docs.
+  assert.match(qrUi, /clearance\/auth\/request-code/);
+  assert.match(qrUi, /clearance\/auth\/verify-code/);
+  assert.match(qrUi, /window\.setTimeout\(\(\) => void finish\(\), 2 \* 60_000\)/);
+  assert.match(qrUi, /visibilitychange/);
+  assert.match(qrUi, /A QR verifies status, not identity\. Show your school ID too\./);
+  assert.match(qrApi, /requireStudentClearanceSession\(req, org\)/);
+  assert.match(qrApi, /result\.isCleared && !closed/);
+  assert.match(qrApi, /isAcademicPeriodClosed\(prisma, org\.id, org\.activeAy, org\.activeTerm\)/);
+  assert.match(qrApi, /issueClearanceCertificate\(/);
+  assert.match(qrToken, /CERTIFICATE_VALIDITY_MS = 7 \* 24 \* 60 \* 60 \* 1000/);
+  assert.match(qrVerify, /This public screen does not display student identities or financial balances/);
+  assert.match(qrVerify, /officers should also check the official student ID/);
 
   // AI simulation: paid tier + rollout/approval gates, sensitive-data filter,
   // Gemini acknowledgement, aggregate-only context, and request logging.
