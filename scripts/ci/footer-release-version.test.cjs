@@ -75,7 +75,8 @@ test('public CLEAR Support Center includes role-based onboarding and secure stud
     'Academic Period, Semester & Term Transition Guide',
     'Student Roster, Enrollment & Arrears Guide',
     'Financial Reconciliation & Corrections Guide',
-    'Encrypted Backup & Recovery Guide'
+    'Encrypted Backup & Recovery Guide',
+    'Account Security, Access Recovery & Staff Offboarding Guide'
   ]) assert.ok(support.includes(phrase), 'Support Center missing: ' + phrase);
 
   for (const phrase of [
@@ -103,7 +104,23 @@ test('public CLEAR Support Center includes role-based onboarding and secure stud
     'Restore Snapshot',
     'AES-256-GCM',
     'merges/upserts supported records',
-    'not a full PostgreSQL or Neon point-in-time restore'
+    'not a full PostgreSQL or Neon point-in-time restore',
+    'No normal account password to reset',
+    'five minutes',
+    '60 seconds',
+    'ten code requests',
+    '30-minute verification lock',
+    'five incorrect code attempts',
+    'My Profile → Change my login email',
+    'Inactive',
+    'Blocked',
+    'Unblock',
+    'last active administrator',
+    'empty allowed-tabs list',
+    'User Management',
+    'System Logs',
+    'global Super Administrator',
+    'there is no conventional Forgot Password form'
   ]) assert.ok(support.toLowerCase().includes(phrase.toLowerCase()), 'Support content missing: ' + phrase);
 
   assert.ok(sidebar.includes('href="/support"'), 'Tenant sidebar needs the Support link.');
@@ -112,4 +129,19 @@ test('public CLEAR Support Center includes role-based onboarding and secure stud
   assert.ok(directory.includes('href="/support"'), 'Organization directory needs the Support link.');
   assert.ok(entityLogin.includes('href="/support"'), 'Entity Admin login needs the Support link.');
   assert.ok(clearance.includes('/support#student-clearance'), 'Student clearance needs the relevant Support link.');
+  const otp = read('lib/department-otp.ts');
+  const permissions = read('lib/permissions.ts');
+  const userActions = read('app/department/[department]/(protected)/users/actions.ts');
+  const rotation = read('lib/email-rotation.ts');
+  assert.match(otp, /const TTL_MS = 5 \\* 60 \\* 1000/);
+  assert.match(otp, /const MAX_ATTEMPTS = 5/);
+  assert.match(otp, /const LOCK_MS = 30 \\* 60 \\* 1000/);
+  assert.match(otp, /const COOLDOWN_MS = 60 \\* 1000/);
+  assert.match(otp, /const MAX_DAILY_SENDS = 10/);
+  assert.match(permissions, /status: 'Active'/);
+  assert.match(permissions, /tenantUser\\.findFirst/);
+  assert.match(userActions, /At least one active organization administrator must remain/);
+  assert.match(userActions, /You cannot deactivate or block your currently signed-in account/);
+  assert.match(rotation, /revokedAt: new Date\\(\\)/);
+
 });
