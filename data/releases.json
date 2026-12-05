@@ -1,5 +1,15 @@
 [
   {
+    "version": "1.4.0-beta.1",
+    "date": "2026-12-05",
+    "kind": "feature",
+    "changes": [
+      "Added an Account Security, Access Recovery & Staff Offboarding guide covering passwordless OTP sign-in, rate limits, mailbox recovery, verified email changes, role and module reviews, account restrictions, and staff departure procedures.",
+      "Documented tenant-admin identity verification, inactive versus blocked access, last-active-administrator safeguards, audit-log review, and the separate Global Super Administrator access path.",
+      "Expanded Support Center regression checks for account-security guidance and tenant access-control safeguards."
+    ]
+  },
+  {
     "version": "1.3.0-beta.1",
     "date": "2026-12-05",
     "kind": "feature",

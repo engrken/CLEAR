@@ -108,6 +108,57 @@ const backupRecoveryGuide: Article[] = [
   { title: '7. Know when to request platform-level recovery', text: 'For a deleted tenant, widespread corruption, missing database tables, schema or migration incidents, or a required point-in-time recovery, stop using the tenant merge restore and contact the authorized platform/database administrator. Never attempt a database repair by editing an encrypted backup, changing tenant IDs, or manually modifying production records.' }
 ];
 
+const accountSecurityGuide: Article[] = [
+  {
+    "title": "1. Understand how CLEAR officer sign-in works",
+    "text": "CLEAR officer accounts use email-based, six-digit one-time verification codes. There is no normal account password to reset and no conventional Forgot Password form. Open the correct organization workspace, choose Officer Login, enter the email currently registered to that tenant account, request a code, and verify it. Do not use the student-clearance inquiry or System SuperAdmin Access as a substitute for Officer Login."
+  },
+  {
+    "title": "2. Use the latest OTP and observe the security limits",
+    "text": "A tenant officer OTP expires after five minutes. Wait at least 60 seconds before requesting another code; up to ten code requests are allowed per account in a rolling 24-hour window. Five incorrect code attempts trigger a temporary 30-minute verification lock. Use only the newest code, check the registered mailbox and spam folder, and never send the code to an administrator, colleague, support agent, or anyone who contacts you unexpectedly."
+  },
+  {
+    "title": "3. Do not use the OTP screen to test whether an account exists",
+    "text": "CLEAR intentionally gives a generic response such as “If the account is registered and active, a verification code has been sent.” This protects account membership from being disclosed. If no code arrives, confirm the exact organization and registered email with its administrator, then check mailbox access, spam/junk, institutional mail filtering, and whether the account is Active. Repeated requests do not bypass the cooldown or daily limit."
+  },
+  {
+    "title": "4. Recover access when you can no longer open your registered mailbox",
+    "text": "First ask your school or email-service administrator to restore access to the original institutional mailbox. If that is not possible, contact a different active tenant administrator and complete the institution’s identity-verification procedure in person or through its approved secure process. The administrator can then open User Management, edit the correct officer record, and update its registered email. Confirm the new address character by character before saving. CLEAR does not provide an identity-verification bypass based only on a name, phone call, chat message, or claimed Student ID."
+  },
+  {
+    "title": "5. Use the verified self-service email change only where supported",
+    "text": "On supported Android officer builds, open My Profile → Change my login email. The workflow first sends a code to the current registered address, then sends a second code to the proposed new address. Both addresses must be verified before the change is committed. The codes are short-lived; an email change also revokes existing officer mobile sessions, so sign in again with the new address. If you cannot access the old mailbox, stop and use the administrator-assisted identity-verification process in the previous step instead."
+  },
+  {
+    "title": "6. Know the difference between an inactive, blocked, and temporarily throttled account",
+    "text": "In User Management, Active permits sign-in for an eligible tenant member; Inactive removes that member’s access; Blocked is an administrator-applied restriction that can be lifted with the Unblock action. A temporary OTP lock after five incorrect guesses is separate from the account status and lasts 30 minutes. Do not repeatedly request codes or ask someone else to sign in as you. If the account is still Inactive or Blocked after the timer, ask the tenant administrator to review its status."
+  },
+  {
+    "title": "7. Assign only the role and modules the officer needs",
+    "text": "Tenant administrators should open User Management → Edit and verify the person, role, account status, and allowed module tabs before saving. Give each staff member an individual account; do not share a treasurer, auditor, or administrator login. Use the least-privilege role and custom tabs needed for the job. Important: an empty allowed-tabs list falls back to that role’s preset permissions; it does not mean “deny every module.” Choose the Viewer role or an explicitly restricted set when that is the intended access."
+  },
+  {
+    "title": "8. Recheck access after any role or permission change",
+    "text": "CLEAR obtains tenant membership, role, and module permissions from the current organization record when protected server requests are made. A stale browser token or a hidden sidebar item is not a permission grant. After an administrator changes a role, email, or module scope, have the officer sign out and sign in again, then verify that only the intended modules are available. Never test permissions using another employee’s account."
+  },
+  {
+    "title": "9. Offboard departing staff without destroying the audit trail",
+    "text": "Before a staff member leaves, identify the person taking over their duties and review any pending remittances, collection follow-ups, advances, liquidation tasks, and reporting responsibilities. In User Management, set the departing officer to Inactive to remove future access while retaining the tenant account record. Use Blocked when access must be stopped urgently, such as a suspected compromise. Deleting the account permanently removes its TenantUser record; reserve Delete for an approved exceptional case after the administrator has checked the audit and handover implications."
+  },
+  {
+    "title": "10. Preserve administrator continuity",
+    "text": "Do not offboard the only active organization administrator. CLEAR prevents an administrator from deactivating, blocking, demoting, or deleting their own current account and prevents removal of the last active administrator. Add and verify a replacement administrator first, confirm that the replacement can sign in and access User Management, and only then change the former administrator’s status or role."
+  },
+  {
+    "title": "11. Respond to a suspected account compromise",
+    "text": "Ask a different active tenant administrator to set the affected officer to Blocked immediately, review the officer’s role and allowed tabs, and inspect System Logs for account, role, and access-management events. Secure the external email mailbox with the school’s mail administrator, including its recovery options and active sessions. Record the organization, account, approximate incident time, and affected modules, then escalate to the authorized platform administrator if a global account or cross-tenant access may be involved. Never forward OTP codes, passwords, bearer tokens, or screenshots containing them."
+  },
+  {
+    "title": "12. Keep global Super Administrator access separate",
+    "text": "System SuperAdmin Access is a separate platform-level account and OTP flow, not a tenant officer role. Tenant User Management cannot edit, deactivate, block, or delete a protected global Super Admin account. Global administrators must use the authorized platform account-management and recovery process; do not create a tenant officer account using a reserved global-administrator email."
+  }
+];
+
 const faqs: Article[] = [
   { title: 'Why can’t I see a module in the sidebar?', text: 'CLEAR displays modules based on the active tenant membership and assigned role/tab permissions. Ask the tenant administrator to confirm your account is active and has the required module. Do not use another person’s account.' },
   { title: 'I cannot sign in or my OTP is rejected.', text: 'Confirm that you are using the email registered for the correct organization and the correct login route. For student clearance, use the latest six-digit code within its five-minute validity window. For officers and administrators, request a fresh code from the appropriate OTP sign-in screen. Check spam/junk folders and never share a code.' },
@@ -118,6 +169,8 @@ const faqs: Article[] = [
   { title: 'Does reprinting or resending an official receipt create another payment?', text: 'No. Reprinting or resending an existing valid receipt does not create a new OR or book additional income. A receipt represents the original committed payment.' },
   { title: 'Can a voided transaction be permanently deleted?', text: 'No. Authorized voids and reversals preserve the original transaction and reason in the audit trail while applying the permitted ledger and obligation corrections.' },
   { title: 'Can I complete every finance operation in the Android app?', text: 'No. Some native mobile views are available for authorized review, while cash-sensitive financial posting and other guarded workflows remain on the secure web application. Follow the current app’s messages and open the web workspace for workflows that require it.' },
+  { title: 'Does CLEAR have a Forgot Password option?', text: 'CLEAR officer sign-in uses a six-digit email OTP rather than a normal account password. Request a fresh code from Officer Login. If you cannot access the registered mailbox, ask the tenant administrator to verify your identity and update the correct officer record.' },
+  { title: 'What should an administrator do when a staff member leaves?', text: 'Arrange the work handover, then set the officer to Inactive in User Management. Use Blocked for urgent access restriction. Keep the account record where possible for accountability, retain at least one active administrator, and review System Logs after the change.' },
   { title: 'Who should I contact for a correction?', text: 'For student identity, enrollment, and clearance questions, contact the department administrator. For receipt, collection, remittance, or balance discrepancies, contact the authorized treasurer or administrator and provide the period and transaction reference. Never send passwords, OTP codes, or full payment credentials.' }
 ];
 
@@ -214,9 +267,10 @@ export default function SupportCenter() {
               { id: 'period-transition', label: 'ACADEMIC PERIODS', title: 'Transition a term or semester', text: 'Calendar setup, rollover checks, fee policy, carry-over, and controlled reversal.' },
               { id: 'student-lifecycle', label: 'STUDENT RECORDS', title: 'Roster and enrollment', text: 'CSV imports, term enrollment, selective promotion, and historical arrears.' },
               { id: 'financial-controls', label: 'FINANCIAL CONTROLS', title: 'Reconcile and correct records', text: 'Receipts, remittances, cash custody, advances, liquidations, and reversals.' },
-              { id: 'backup-recovery', label: 'DATA RECOVERY', title: 'Backup and restore safely', text: 'Encrypted exports, tenant checks, restore limitations, and post-restore review.' }
+              { id: 'backup-recovery', label: 'DATA RECOVERY', title: 'Backup and restore safely', text: 'Encrypted exports, tenant checks, restore limitations, and post-restore review.' },
+              { id: 'account-security', label: 'ACCOUNT SECURITY', title: 'Recover access and offboard staff', text: 'OTP recovery, email changes, permission reviews, account blocking, and staff handover.' }
             ].map(item => (
-              <div className="col-12 col-md-6 col-lg-3" key={item.id}>
+              <div className="col-12 col-md-6 col-lg-4" key={item.id}>
                 <a href={'#' + item.id} className="clear-support-role-card h-100">
                   <span>{item.label}</span>
                   <strong>{item.title}</strong>
@@ -240,6 +294,7 @@ export default function SupportCenter() {
             <a href="#student-lifecycle">Roster &amp; enrollment</a>
             <a href="#financial-controls">Financial controls</a>
             <a href="#backup-recovery">Backup &amp; recovery</a>
+            <a href="#account-security">Account security &amp; offboarding</a>
             <a href="#mobile">Android app</a>
             <a href="#faqs">FAQs</a>
           </div>
@@ -277,6 +332,10 @@ export default function SupportCenter() {
         <GuideSection id="backup-recovery" title="Encrypted Backup & Recovery Guide"
           intro="For tenant administrators who export or restore organization data and need to understand the limits of the restore process."
           articles={backupRecoveryGuide} />
+
+        <GuideSection id="account-security" title="Account Security, Access Recovery & Staff Offboarding Guide"
+          intro="For officers who need account recovery and tenant administrators responsible for identity checks, access permissions, staff departures, and security incidents."
+          articles={accountSecurityGuide} />
 
         <section id="mobile" className="card clear-support-section p-3 p-md-4 mb-3">
           <span className="clear-support-kicker">NATIVE APP</span>
