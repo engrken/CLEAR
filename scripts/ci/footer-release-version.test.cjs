@@ -102,7 +102,7 @@ test('public CLEAR Support Center includes role-based onboarding and secure stud
     'void and reconcile the associated official receipts',
     'Restore Snapshot',
     'AES-256-GCM',
-    'merge/upserts supported records',
+    'merges/upserts supported records',
     'not a full PostgreSQL or Neon point-in-time restore'
   ]) assert.ok(support.toLowerCase().includes(phrase.toLowerCase()), 'Support content missing: ' + phrase);
 
