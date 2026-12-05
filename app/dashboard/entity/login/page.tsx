@@ -157,6 +157,7 @@ export default function EntityAdminLoginPage() {
         )}
 
         <div className="text-center mt-4 pt-2 border-top border-secondary border-opacity-25">
+          <Link href="/support" className="text-info small text-decoration-none me-3">Help &amp; guides</Link>
           <Link href="/dashboard" className="text-secondary small text-decoration-none">
             <i className="bi bi-arrow-left me-1"></i> Back to Main Dashboard
           </Link>
