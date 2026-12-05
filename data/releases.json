@@ -1,5 +1,14 @@
 [
   {
+    "version": "1.6.0-beta.2",
+    "date": "2026-12-05",
+    "kind": "fix",
+    "changes": [
+      "Fixed the production release simulation to inspect the shipped clearance QR implementation instead of the repository documentation directory, which is excluded from Vercel builds.",
+      "Retained coverage for OTP verification, current enrollment and live-clearance eligibility, seven-day certificate expiry, two-minute shared-device clearing, status-only public verification, and officer identity checks."
+    ]
+  },
+  {
     "version": "1.6.0-beta.1",
     "date": "2026-12-05",
     "kind": "feature",
