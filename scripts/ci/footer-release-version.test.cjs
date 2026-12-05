@@ -71,7 +71,11 @@ test('public CLEAR Support Center includes role-based onboarding and secure stud
     'Tenant Administrator Guide',
     'Global Super Administrator Guide',
     'CLEAR for Android',
-    'Frequently Asked Questions'
+    'Frequently Asked Questions',
+    'Academic Period, Semester & Term Transition Guide',
+    'Student Roster, Enrollment & Arrears Guide',
+    'Financial Reconciliation & Corrections Guide',
+    'Encrypted Backup & Recovery Guide'
   ]) assert.ok(support.includes(phrase), 'Support Center missing: ' + phrase);
 
   for (const phrase of [
@@ -83,7 +87,23 @@ test('public CLEAR Support Center includes role-based onboarding and secure stud
     'Close → Carry Over → Open',
     'encrypted backup',
     'cash-sensitive financial posting',
-    'do not grant access'
+    'do not grant access',
+    'Academic Calendar by School Year',
+    'Include Summer term',
+    'pending student remittance',
+    'unliquidated cash advances',
+    'entire verified available source-period balance',
+    'destination period’s General Fund',
+    'Confirm All Enrolled',
+    'Promote Selected',
+    '200 students per batch',
+    'CSV',
+    'physical cash refund',
+    'void and reconcile the associated official receipts',
+    'Restore Snapshot',
+    'AES-256-GCM',
+    'merge/upserts supported records',
+    'not a full PostgreSQL or Neon point-in-time restore'
   ]) assert.ok(support.toLowerCase().includes(phrase.toLowerCase()), 'Support content missing: ' + phrase);
 
   assert.ok(sidebar.includes('href="/support"'), 'Tenant sidebar needs the Support link.');
