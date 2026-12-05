@@ -24,6 +24,7 @@ export default function Footer({ buildId = '' }: { buildId?: string }) {
       </div>
       <div className="text-accent small" style={{ fontSize: '0.75rem' }}>
         All rights reserved • Designed & Developed by <a href="https://www.facebook.com/engrkenmark" target="_blank" rel="noopener noreferrer" className="text-info text-decoration-none">Engr. Bulquerin</a>
+        • <Link href="/support" className="text-info text-decoration-none ms-1">Help &amp; guides</Link>
         • <a href="#privacy" onClick={handleOpenPrivacy} className="text-secondary text-decoration-underline ms-1" style={{ cursor: 'pointer' }}>Privacy Notice</a>
       </div>
     </footer>
