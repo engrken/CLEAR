@@ -230,7 +230,7 @@ test('Support Center operational guides pass implementation-alignment simulation
 
   // Remittance simulation: a duplicate or invalid submission must not silently
   // create a second receipt, and penalties must use the dedicated workflow.
-  assert.match(remittance, /Submission was already reviewed/);
+  assert.match(remittance, /This submission was already reviewed/);
   assert.match(remittance, /Use Penalty Logs → Pay in Cash/);
   assert.match(remittance, /allocateOfficialReceiptNumber/);
   assert.match(remittance, /targetFund/);
