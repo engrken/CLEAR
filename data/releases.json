@@ -1,5 +1,15 @@
 [
   {
+    "version": "1.2.0-beta.1",
+    "date": "2026-12-05",
+    "kind": "feature",
+    "changes": [
+      "Added a public CLEAR System Support Center with role-based onboarding and practical guides for students, officers, treasurers, auditors, tenant administrators, and global administrators.",
+      "Documented private student-clearance OTP, officer sign-in, tenant setup, collections, remittances, cashier custody, advances, liquidations, reports, period rollover, and audit-safe reversals.",
+      "Linked Help & guides from the public gateway, organization directory, officer sidebar, student clearance page, Entity Admin sign-in, and department footer."
+    ]
+  },
+  {
     "version": "1.1.0-beta.1",
     "date": "2026-11-14",
     "kind": "feature",
