@@ -60,6 +60,54 @@ const globalGuide: Article[] = [
   { title: '4. Review access and security records', text: 'Use global administrator account management and Security Audit Logs for their intended platform-level tasks. Treat role changes, tenant provisioning, maintenance controls, and credential changes as privileged operations. Do not use tenant financial accounts for platform administration.' }
 ];
 
+
+const periodTransitionGuide: Article[] = [
+  { title: '1. Confirm the calendar for the incoming school year', text: 'Open System Setup → Academic Calendar by School Year. Select the incoming academic year and choose the correct calendar: Full school year (Full Year), Semester (1st Sem and 2nd Sem, with Summer optional), or Trimester (1st, 2nd, and 3rd Trimester). For a final-term rollover into a new academic year, save that incoming year’s calendar before closing the current term. Review the displayed available periods. Do not rename or reclassify a period that already holds historical transactions; calendar changes are guarded when they could make records inaccessible.' },
+  { title: '2. Check the source and calculated destination', text: 'Confirm the active academic year and term in the tenant workspace. Open Fund Realignments & Term Carry-Over (the tab requires the assigned fund-transfer permission). CLEAR calculates the next period from the calendar configuration; verify both the source and destination shown before continuing. Only the organization’s currently active period can be closed through this workflow.' },
+  { title: '3. Clear all close blockers first', text: 'Resolve every pending student remittance by verifying or rejecting it. Settle University Cashier safekeeping so the source-period custody balance is zero. Complete or otherwise resolve all unliquidated cash advances. Correct every negative fund balance through an authorized, audited realignment. The available balance must be nonnegative. Do not try to bypass a blocker by editing the database or changing the period manually.' },
+  { title: '4. Confirm the destination period is clean', text: 'The calculated destination must not already have an opening balance, an active rollover, or transactions such as collections, penalties, dues, advances, audits, or cashier remittances. If it already contains records, stop and request an accounting administrator’s review; do not delete or move those records to force the transition.' },
+  { title: '5. Choose how the next period’s fees will be prepared', text: 'Choose Retain only when the destination has no configured fees and the previous period’s fee schedule is still appropriate. CLEAR copies the existing fee items, categories, amounts, package flags, and target-fund names, and creates any required destination fund pools with zero opening allocation. Choose Manual when the next period needs a new fee schedule; then configure its fund pools and Fee Setup after opening. Retain is not a fee assessment against students—review the copied schedule before accepting payments.' },
+  { title: '6. Review the full carry-over preview', text: 'Read the destination academic year and term, source fund balances, total available amount, fee policy, and any copied fee count. The workflow carries the entire verified available source-period balance into the destination period’s General Fund; it does not preserve each source fund as a separate carried destination balance. A legitimate zero-balance close is allowed and does not create a fictitious transfer. Enter a clear business reason and keep the resulting rollover reference.' },
+  { title: '7. Confirm the close and activation', text: 'Only an authorized officer with the required fund-transfer access should confirm Close Term and Carry Over. This is a committed accounting action: the source period closes, its verified available funds are carried to the destination General Fund, and the organization’s active academic year and term change together. Ordinary financial posting to the closed source period is blocked. Do not refresh or retry blindly after an uncertain result; check the active period and rollover history first.' },
+  { title: '8. Complete the incoming-period setup', text: 'Confirm that the workspace header now shows the intended destination period. Review the destination fund pools and ledger. If you selected Manual, configure and verify the new period’s funds and Fee Setup before collections or assessments begin. If you selected Retain, inspect the copied fee items, amounts, package settings, and target funds rather than assuming the previous schedule is still correct.' },
+  { title: '9. Reconcile enrollment and historical student obligations', text: 'A financial-period transition is not proof that every student is enrolled. Open Students Roster for the new period and verify actual enrollment statuses against the registrar’s approved list. Qualifying recorded penalties and assessed collectibles remain linked to their original period and may continue to affect clearance. Historical package fees that were never assessed to an individual student are not automatically converted into debt. A payment for an earlier-period obligation is posted with a new official receipt in the active period and linked to the original obligation.' },
+  { title: '10. Treat a reversal as an accounting exception', text: 'Do not reverse a rollover simply to edit the old period. Reversal requires an authorized reason and a review of the destination’s current status and balance. If a later period has already been carried forward, reverse that later rollover first. A destination with subsequent activity or insufficient available General Fund balance may not be eligible for reversal. Where copied fees or destination transactions exist, stop and request an accounting administrator’s reconciliation before taking action.' }
+];
+
+const studentLifecycleGuide: Article[] = [
+  { title: '1. Confirm the active term before editing the roster', text: 'Open Students Roster and verify the academic year and term displayed for the enrollment controls. The roster is the organization’s student directory, while enrollment status is period-specific. A student may exist in the directory without being confirmed as enrolled in the active term.' },
+  { title: '2. Import a prepared CSV carefully', text: 'The CSV header must contain Student ID, Full Name, Year Level, and Email. Review the parsed preview before importing. CLEAR accepts up to 500 records per import; split larger lists into batches and remove duplicate Student IDs from the same file. Confirm that the file belongs to the correct organization and is based on the registrar’s approved directory.' },
+  { title: '3. Protect existing registered email addresses', text: 'A CSV import updates an existing student’s name and year level but deliberately preserves the existing registered email used for student OTP. It will not repair or replace that email. For an email correction, verify the student’s identity against official records and use Edit Student; never replace an OTP destination merely to make an import pass.' },
+  { title: '4. Review enrollment one student at a time when needed', text: 'Use the period-specific enrollment status control to mark the student as Enrolled or Inactive for the displayed term. This change may affect mandatory-fee eligibility and clearance, but does not erase previous financial records. Recheck the student identity and term before confirming the change.' },
+  { title: '5. Use Confirm All Enrolled only after a full roster check', text: 'Confirm All Enrolled applies the enrolled status to every student in the directory for the selected academic year and term. Use it only when the registrar has confirmed that every listed student is enrolled. Otherwise, update only the verified students individually; do not use this button as a substitute for enrollment validation.' },
+  { title: '6. Promote only the students approved for year-level advancement', text: 'Use Promote Selected after checking the selected names and the school’s approved progression list. The action advances only selected eligible students by one year level; 4th Year students become Graduated / Alumni. Promotion is limited to 200 students per batch and is not the same as confirming enrollment in the new term. Never use a guessed or blanket promotion list.' },
+  { title: '7. Retain students who have financial history', text: 'Do not physically delete a student with linked financial activity. Use the supported Inactive status or archive workflow when the student should no longer appear as active. Deletion is blocked when financial records require the student identity to remain available for the audit trail.' },
+  { title: '8. Reconcile clearance and arrears after a new period opens', text: 'Review students marked NOT ENROLLED THIS TERM and correct the period-specific enrollment only after registrar confirmation. Qualifying unpaid recorded penalties and assessed collectibles remain associated with their original assessment period. Check the assessment and receipt history before changing a balance; never create a second student identity to work around a mismatch.' }
+];
+
+const financialControlsGuide: Article[] = [
+  { title: '1. Check the tenant, student, period, and fee before collection', text: 'Before recording a payment, verify the correct organization workspace, active academic year and term, Student ID, configured fee or package, amount, and destination fund. Review package allocations before submitting because one official receipt can contain multiple fund-allocation lines.' },
+  { title: '2. Treat an official receipt as a committed payment record', text: 'An official receipt represents a recorded payment. Verify the amount and allocation before submitting and retain its reference for reconciliation. Reprinting or resending an existing receipt does not create another payment or additional income.' },
+  { title: '3. Reconcile online remittances separately from collections', text: 'In Remittance Queue, compare the student’s submitted proof, payment date, amount, and configured fee/package before approving or rejecting it. A pending remittance is not yet a verified collection. An approved remittance is linked to the issued receipt; a rejected proof is not income. Clear all pending remittances before closing a period.' },
+  { title: '4. Separate cash custody from recognized income', text: 'University Cashier Deposit records cash placed with or withdrawn from the university cashier. Match deposits and withdrawals to actual custody evidence and reconcile the remaining custody balance to zero before period close. A cashier deposit is not a new collection and must not be added to recognized income again.' },
+  { title: '5. Keep advances and liquidation records distinct', text: 'A cash advance is an authorized disbursement, not a student payment and not yet a reviewed expense liquidation. Match its supporting documents and itemized liquidation to the correct advance and fund. Resolve all outstanding unliquidated advances before term carry-over; they are excluded from the available balance and block closing.' },
+  { title: '6. Review arrears using the originating assessment', text: 'Use Collectibles & Dues and Penalties & Fines to review the original assessment, payment history, and remaining amount. Only recorded unpaid assessments carry forward as historical obligations; do not treat every unused fee-package item as a student debt. A payment on an old obligation is recorded in the active period with a new official receipt linked to the original debt.' },
+  { title: '7. Use Void Center for an authorized receipt reversal', text: 'A void requires the appropriate module permission, a specific reason, and the confirmation shown by CLEAR. Voiding a receipt reverses its allocated fund lines and any linked penalty settlement. It is an accounting reversal, not evidence that cash was physically refunded. Reconcile the actual cash movement separately and retain the audit reference.' },
+  { title: '8. Reverse an assessment only after its receipts are reconciled', text: 'Voiding a collectible assessment is not the same as voiding a receipt. If the assessment has received payments, first void and reconcile the associated official receipts through Void Center. Only then should an appropriately authorized officer consider the assessment reversal. Do not reverse a debt while its receipt allocations remain active.' },
+  { title: '9. Compare reports to source evidence', text: 'Use Detailed Reports for item-level transaction review and Summary Report for category aggregates. Compare totals with receipt history, cashier custody, advance/liquidation evidence, and fund balances. A summary is not a substitute for original receipts or supporting documents.' },
+  { title: '10. Escalate discrepancies without rewriting history', text: 'Record the organization, period, affected receipt or transaction reference, expected result, actual result, and redacted supporting evidence. Ask an authorized treasurer or administrator to investigate. Do not delete records, create duplicate receipts, reassign funds informally, or alter a source entry simply to make a report balance.' }
+];
+
+const backupRecoveryGuide: Article[] = [
+  { title: '1. Export from the correct tenant workspace', text: 'Open System Setup and confirm the organization name before using Database Backup & Export. The export and Restore Snapshot controls are restricted to an active tenant administrator or an authorized platform administrator. The downloaded file is an encrypted CLEAR backup named for the organization and export date.' },
+  { title: '2. Store the encrypted file as confidential financial data', text: 'CLEAR exports an authenticated encrypted backup, not an editable plaintext spreadsheet. Store the file in an access-controlled location with the organization’s approved retention policy. Do not edit it, rename it to another tenant, send it through public chat, or share it with ordinary officers or students.' },
+  { title: '3. Understand what Restore Snapshot actually does', text: 'The tenant restore feature validates the encrypted file and merges/upserts supported records for the same organization. Matching financial records may be overwritten by the backup data; existing user accounts and system audit logs are preserved. This is not a full PostgreSQL or Neon point-in-time restore, and it is not a safe way to undo one incorrect receipt.' },
+  { title: '4. Complete the restore preflight before uploading', text: 'Obtain approval from the organization’s accounting administrator, verify the target organization, and take a fresh database recovery point through the authorized database process first. Confirm that the backup belongs to exactly the same tenant. The restore endpoint rejects modified files, wrong keys, wrong-tenant files, plaintext legacy files, files larger than 12 MB, and unsupported record sets.' },
+  { title: '5. Restore only through the protected Setup control', text: 'Use Restore Snapshot in System Setup and select the original encrypted CLEAR backup. Read the confirmation carefully: the restore can merge and overwrite matching financial records. Do not repeat the upload after an uncertain response; first check the restore result and current records with an authorized administrator.' },
+  { title: '6. Verify the restored organization before resuming work', text: 'After a successful restore, reload the page and have the treasurer and auditor compare representative receipt references, exact fund balances, cash advances, liquidations, student records, enrollment periods, and reports with the approved recovery source. Record any mismatch and stop financial posting until it is reconciled.' },
+  { title: '7. Know when to request platform-level recovery', text: 'For a deleted tenant, widespread corruption, missing database tables, schema or migration incidents, or a required point-in-time recovery, stop using the tenant merge restore and contact the authorized platform/database administrator. Never attempt a database repair by editing an encrypted backup, changing tenant IDs, or manually modifying production records.' }
+];
+
 const faqs: Article[] = [
   { title: 'Why can’t I see a module in the sidebar?', text: 'CLEAR displays modules based on the active tenant membership and assigned role/tab permissions. Ask the tenant administrator to confirm your account is active and has the required module. Do not use another person’s account.' },
   { title: 'I cannot sign in or my OTP is rejected.', text: 'Confirm that you are using the email registered for the correct organization and the correct login route. For student clearance, use the latest six-digit code within its five-minute validity window. For officers and administrators, request a fresh code from the appropriate OTP sign-in screen. Check spam/junk folders and never share a code.' },
@@ -154,6 +202,32 @@ export default function SupportCenter() {
           </div>
         </section>
 
+
+        <section className="mb-4" aria-labelledby="clear-support-operations">
+          <div className="mb-3">
+            <span className="clear-support-kicker">CRITICAL OPERATIONS</span>
+            <h2 id="clear-support-operations" className="h4 fw-bold mt-1 mb-1">Guides for important accounting and school-year tasks</h2>
+            <p className="text-secondary small mb-0">Use these procedures before changing periods, student enrollment, financial records, or recovery data.</p>
+          </div>
+          <div className="row g-3">
+            {[
+              { id: 'period-transition', label: 'ACADEMIC PERIODS', title: 'Transition a term or semester', text: 'Calendar setup, rollover checks, fee policy, carry-over, and controlled reversal.' },
+              { id: 'student-lifecycle', label: 'STUDENT RECORDS', title: 'Roster and enrollment', text: 'CSV imports, term enrollment, selective promotion, and historical arrears.' },
+              { id: 'financial-controls', label: 'FINANCIAL CONTROLS', title: 'Reconcile and correct records', text: 'Receipts, remittances, cash custody, advances, liquidations, and reversals.' },
+              { id: 'backup-recovery', label: 'DATA RECOVERY', title: 'Backup and restore safely', text: 'Encrypted exports, tenant checks, restore limitations, and post-restore review.' }
+            ].map(item => (
+              <div className="col-12 col-md-6 col-lg-3" key={item.id}>
+                <a href={'#' + item.id} className="clear-support-role-card h-100">
+                  <span>{item.label}</span>
+                  <strong>{item.title}</strong>
+                  <small>{item.text}</small>
+                  <em>Read guide <i className="bi bi-arrow-right" aria-hidden="true" /></em>
+                </a>
+              </div>
+            ))}
+          </div>
+        </section>
+
         <nav className="clear-support-index card p-3 mb-4" aria-label="Support sections">
           <div className="d-flex flex-wrap gap-3">
             <a href="#student-clearance">Student clearance</a>
@@ -162,6 +236,10 @@ export default function SupportCenter() {
             <a href="#auditor">Auditor</a>
             <a href="#administrator">Tenant administrator</a>
             <a href="#global-admin">Global administrator</a>
+            <a href="#period-transition">Period transition</a>
+            <a href="#student-lifecycle">Roster &amp; enrollment</a>
+            <a href="#financial-controls">Financial controls</a>
+            <a href="#backup-recovery">Backup &amp; recovery</a>
             <a href="#mobile">Android app</a>
             <a href="#faqs">FAQs</a>
           </div>
@@ -185,6 +263,20 @@ export default function SupportCenter() {
         <GuideSection id="global-admin" title="Global Super Administrator Guide"
           intro="For authorized platform-level provisioning and institutional group administration."
           articles={globalGuide} />
+
+
+        <GuideSection id="period-transition" title="Academic Period, Semester & Term Transition Guide"
+          intro="A controlled checklist for moving from one school term to the next, including semester, trimester, Summer, and academic-year rollover."
+          articles={periodTransitionGuide} />
+        <GuideSection id="student-lifecycle" title="Student Roster, Enrollment & Arrears Guide"
+          intro="For administrators and authorized staff maintaining the directory and verifying each student's enrollment for the active period."
+          articles={studentLifecycleGuide} />
+        <GuideSection id="financial-controls" title="Financial Reconciliation & Corrections Guide"
+          intro="A practical control guide for treasurers and auditors handling receipts, remittances, custody, advances, liquidations, and reversals."
+          articles={financialControlsGuide} />
+        <GuideSection id="backup-recovery" title="Encrypted Backup & Recovery Guide"
+          intro="For tenant administrators who export or restore organization data and need to understand the limits of the restore process."
+          articles={backupRecoveryGuide} />
 
         <section id="mobile" className="card clear-support-section p-3 p-md-4 mb-3">
           <span className="clear-support-kicker">NATIVE APP</span>
