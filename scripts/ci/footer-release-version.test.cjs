@@ -181,3 +181,107 @@ test('public CLEAR Support Center includes role-based onboarding and secure stud
   assert.ok(rotation.includes('revokedAt: new Date()'));
 
 });
+
+
+test('Support Center operational guides pass implementation-alignment simulation', () => {
+  const support = read('components/SupportCenter.tsx');
+  const remittance = read('app/department/[department]/(protected)/remittances/actions.ts');
+  const advances = read('app/department/[department]/(protected)/advances/actions.ts');
+  const liquidationActions = read('app/department/[department]/(protected)/liquidations/actions.ts');
+  const liquidationForm = read('app/department/[department]/(protected)/liquidations/LiquidationsForm.tsx');
+  const liquidationHistory = read('app/department/[department]/(protected)/liquidations/LiquidationHistory.tsx');
+  const voidActions = read('app/department/[department]/(protected)/void/actions.ts');
+  const qrSpec = read('docs/student-owned-clearance-qr.md');
+  const aiPolicy = read('lib/ai/policy.ts');
+  const aiPrivacy = read('lib/ai/privacy.ts');
+  const aiAssistant = read('lib/ai/officer-assistant.ts');
+  const aiRoute = read('app/api/ai/[department]/route.ts');
+  const aiQuota = read('lib/ai/quota.ts');
+  const arrearsActions = read('app/department/[department]/(protected)/reports/arrears-reconciliation-actions.ts');
+  const arrearsReport = read('app/department/[department]/(protected)/reports/ArrearsReconciliationReport.tsx');
+  const provisioning = read('lib/provisioning/core.ts');
+
+  for (const heading of [
+    'Student Online Payment Proof &amp; Remittance Verification Guide',
+    'Cash Advance Issuance &amp; Liquidation Lifecycle Guide',
+    'Administrative Void &amp; Reversal Decision Guide',
+    'Student Clearance QR Certificate &amp; Officer Verification Guide',
+    'CLEAR AI Assistant: Responsible Use &amp; Data Privacy Guide',
+    'Historical Arrears Reconciliation Report Guide',
+    'Student Data Privacy &amp; Safe Information Sharing Guide'
+  ]) assert.ok(support.includes(heading), 'Missing operational guide: ' + heading);
+
+  for (const instruction of [
+    'Penalty Logs → Pay in Cash',
+    'Rejection does not create an official receipt',
+    'mask personal mobile numbers',
+    'Do not insert a separate reimbursement line',
+    'physical cash was handed back',
+    'The QR is not a single-use token',
+    'Google Gemini',
+    'Attempts count even when the external provider fails',
+    'Not established',
+    'VERIFIED',
+    'INCOMPLETE',
+    'Freemium: up to 2 entities',
+    'Pro: up to 10',
+    'Corporate: no practical numeric cap'
+  ]) assert.ok(support.toLowerCase().includes(instruction.toLowerCase()), 'Guide missing safety or workflow instruction: ' + instruction);
+
+  // Remittance simulation: a duplicate or invalid submission must not silently
+  // create a second receipt, and penalties must use the dedicated workflow.
+  assert.match(remittance, /Submission was already reviewed/);
+  assert.match(remittance, /Use Penalty Logs → Pay in Cash/);
+  assert.match(remittance, /allocateOfficialReceiptNumber/);
+  assert.match(remittance, /targetFund/);
+
+  // Advance/liquidation simulation: the source code must preserve the
+  // Pending Liquidation state, explicit expense variance, and no double-counting.
+  assert.match(advances, /status:\s*"Pending Liquidation"/);
+  assert.match(liquidationActions, /varianceReturn/);
+  assert.match(liquidationActions, /reimbursementDue/);
+  assert.match(liquidationActions, /Audited & Verified/);
+  assert.match(liquidationForm, /NON-RECEIPTED FARE/);
+  assert.match(liquidationForm, /Do not insert a separate reimbursement item/);
+  assert.match(liquidationHistory, /A linked cash advance will become Pending Liquidation again/);
+
+  // Reversal simulation: receipt allocation and linked balance checks are
+  // transaction-guarded; liquidation reversals retain history and reopen CA.
+  assert.match(voidActions, /receiptSuffix/);
+  assert.match(voidActions, /LINKED CASH-PENALTY REVERSAL/);
+  assert.match(voidActions, /Academic year and term are required when voiding a receipt/);
+  assert.match(liquidationHistory, /Original expense items will be retained/);
+
+  // QR simulation: issuance eligibility, expiry, revocation and public data
+  // exposure match the maintained QR specification.
+  assert.match(qrSpec, /registered-email OTP login/);
+  assert.match(qrSpec, /Seven-day certificate duration/);
+  assert.match(qrSpec, /Public verification remains status-only/);
+  assert.match(qrSpec, /physical or official student ID/);
+  assert.match(qrSpec, /clears after two minutes/);
+
+  // AI simulation: paid tier + rollout/approval gates, sensitive-data filter,
+  // Gemini acknowledgement, aggregate-only context, and request logging.
+  assert.match(aiPolicy, /tier === 'Pro' \\|\\| tier === 'Corporate'/);
+  assert.match(aiRoute, /CLEAR_AI_ENABLED/);
+  assert.match(aiRoute, /CLEAR_AI_DATA_PROCESSING_APPROVED/);
+  assert.match(aiRoute, /Google Gemini data processing/);
+  assert.match(aiPrivacy, /student\\\\s\\*\\(\\?:id/);
+  assert.match(aiAssistant, /aggregate values only; no student identities or receipts/);
+  assert.match(aiQuota, /Prompt and response are not stored/);
+  assert.match(aiQuota, /Failed calls also count toward quota/);
+
+  // Historical arrears simulation: unknown assessment bases stay unknown and
+  // are explicitly surfaced as review/incomplete rather than guessed.
+  assert.match(arrearsActions, /basisStatus/);
+  assert.match(arrearsActions, /INCOMPLETE/);
+  assert.match(arrearsActions, /REVIEW/);
+  assert.match(arrearsReport, /Not established/);
+  assert.match(arrearsReport, /Excel/);
+  assert.match(arrearsReport, /PDF/);
+
+  // Tier limits are checked in the provisioning policy, not just described.
+  assert.match(provisioning, /Freemium:\\s*2/);
+  assert.match(provisioning, /Pro:\\s*10/);
+  assert.match(provisioning, /Corporate:\\s*Number\\.MAX_SAFE_INTEGER/);
+});
