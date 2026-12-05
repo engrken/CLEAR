@@ -113,6 +113,7 @@ export default async function DashboardPage() {
               Entity Admin Portal
             </Link>
             <Link href="/register/organization" className="btn btn-outline-info fw-bold px-4 py-2 shadow"><i className="bi bi-building-add me-2"></i>Organization / School not listed? Register here</Link>
+            <Link href="/support" className="btn btn-outline-info fw-bold px-4 py-2 shadow"><i className="bi bi-question-circle me-2" />Help &amp; guides</Link>
           </div>
         </div>
       </div>

@@ -74,6 +74,7 @@ export default async function RootPage() {
           </div>
 
           <div className="d-flex align-items-center gap-3">
+            <Link href="/support" className="small text-info text-decoration-none fw-semibold d-none d-sm-inline">Help &amp; guides</Link>
             <Link 
               href={dashboardUrl} 
               className="btn btn-info btn-sm fw-bold px-3 py-2 shadow-sm d-flex align-items-center gap-2"

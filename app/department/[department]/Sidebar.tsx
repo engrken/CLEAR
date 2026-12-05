@@ -190,6 +190,8 @@ export default function DepartmentSidebar({
           {canAccess('tab-users') && <Link href={`${basePath}/users${queryString}`} onClick={handleNavClick} className={navItemClass('/users')}><i className="bi bi-person-gear me-3 fs-6"></i>User Management</Link>}
           {isAdmin && <Link href={`${basePath}/logs${queryString}`} onClick={handleNavClick} className={navItemClass('/logs')}><i className="bi bi-journal-text me-3 fs-6"></i>System Logs</Link>}
           {canAccess('tab-setup') && <Link href={`${basePath}/setup${queryString}`} onClick={handleNavClick} className={navItemClass('/setup')}><i className="bi bi-sliders me-3 fs-6"></i>System Setup</Link>}
+          <div className="border-top border-secondary opacity-50 my-2" />
+          <Link href="/support" onClick={handleNavClick} className={navItemClass("/support")}><i className="bi bi-question-circle me-3 fs-6" />Help &amp; guides</Link>
         </div>
       </nav>
     </>

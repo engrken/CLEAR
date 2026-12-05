@@ -50,3 +50,46 @@ test('What is New page shows package version, build and release history', () => 
   assert.match(page, /releases\.map\(/);
   assert.match(page, /Asia\/Manila/);
 });
+
+
+test('public CLEAR Support Center includes role-based onboarding and secure student clearance guidance', () => {
+  const page = read('app/support/page.tsx');
+  const support = read('components/SupportCenter.tsx');
+  const sidebar = read('app/department/[department]/Sidebar.tsx');
+  const footer = read('app/department/[department]/components/Footer.tsx');
+  const publicHome = read('app/page.tsx');
+  const directory = read('app/dashboard/page.tsx');
+  const entityLogin = read('app/dashboard/entity/login/page.tsx');
+  const clearance = read('app/department/[department]/clearance/page.tsx');
+
+  assert.match(page, /SupportCenter/);
+  for (const phrase of [
+    'Student Clearance Guide',
+    'Officer & Staff Onboarding',
+    'Treasurer Guide',
+    'Auditor Guide',
+    'Tenant Administrator Guide',
+    'Global Super Administrator Guide',
+    'CLEAR for Android',
+    'Frequently Asked Questions'
+  ]) assert.ok(support.includes(phrase), 'Support Center missing: ' + phrase);
+
+  for (const phrase of [
+    'five minutes',
+    'Finish private inquiry',
+    'NOT ENROLLED THIS TERM',
+    'official receipt',
+    'Cashier',
+    'Close → Carry Over → Open',
+    'encrypted backup',
+    'cash-sensitive financial posting',
+    'do not grant access'
+  ]) assert.ok(support.toLowerCase().includes(phrase.toLowerCase()), 'Support content missing: ' + phrase);
+
+  assert.ok(sidebar.includes('href="/support"'), 'Tenant sidebar needs the Support link.');
+  assert.ok(footer.includes('href="/support"'), 'Department footer needs the Support link.');
+  assert.ok(publicHome.includes('href="/support"'), 'Public gateway needs the Support link.');
+  assert.ok(directory.includes('href="/support"'), 'Organization directory needs the Support link.');
+  assert.ok(entityLogin.includes('href="/support"'), 'Entity Admin login needs the Support link.');
+  assert.ok(clearance.includes('/support#student-clearance'), 'Student clearance needs the relevant Support link.');
+});

@@ -215,6 +215,7 @@ npm run dev
 Open `http://localhost:3000`. Useful pages:
 
 - `/dashboard` — tenant directory / administrative access.
+- `/support` — public role-based onboarding, student clearance help, and administrator guides.
 - `/dashboard/provisions` — Super Admin provisioning.
 - `/department/<tenant>` — department landing/workspace.
 - `/department/<tenant>/setup` — funds and academic calendar.

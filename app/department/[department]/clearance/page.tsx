@@ -234,6 +234,7 @@ export default async function ClearancePage({
         {!hasSession && <PublicHeader organizationName={organization.name} />}
         <main className="flex-grow-1 p-3 p-md-5 mx-auto w-100" style={{ maxWidth: '760px' }}>
           <StudentClearanceGuide department={cleanDepartment} />
+          <div className="d-flex justify-content-end mt-2"><Link href="/support#student-clearance" className="small text-info text-decoration-none"><i className="bi bi-question-circle me-1" />CLEAR System Support</Link></div>
           <StudentClearanceInquiry
             department={cleanDepartment}
             organizationName={organization.name}
