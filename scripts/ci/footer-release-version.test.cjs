@@ -89,7 +89,7 @@ test('public CLEAR Support Center includes role-based onboarding and secure stud
     'cash-sensitive financial posting',
     'do not grant access',
     'Academic Calendar by School Year',
-    'Include Summer term',
+    'optional Summer term',
     'pending student remittance',
     'unliquidated cash advances',
     'entire verified available source-period balance',
