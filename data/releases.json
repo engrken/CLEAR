@@ -1,5 +1,15 @@
 [
   {
+    "version": "1.6.0-beta.1",
+    "date": "2026-12-05",
+    "kind": "feature",
+    "changes": [
+      "Added operational guides for online payment-proof verification, cash advances and liquidation, administrative voids and reversals, student clearance QR certificates, CLEAR AI responsible use, and historical arrears reconciliation.",
+      "Added a practical student-data privacy guide and documented institutional-group subscription limits and tier inheritance.",
+      "Added implementation-alignment regression checks that simulate critical guide paths against live workflow safeguards, with no financial data mutation."
+    ]
+  },
+  {
     "version": "1.5.0-beta.1",
     "date": "2026-12-05",
     "kind": "feature",
