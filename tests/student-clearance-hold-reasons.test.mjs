@@ -110,7 +110,7 @@ test('clearance itemizes each outstanding penalty without merging amounts', () =
     { category: 'Penalty', itemDescription: 'Late Laboratory Submission', balanceDue: 121.67 },
     { category: 'Penalty', itemDescription: 'Library Damage', balanceDue: 100 },
   ]);
-  assert.equal(items.reduce((sum, item) => sum + item.balanceDue, 0), 521.67);
+  assert.equal(items.reduce((sum, item) => sum + Math.round(item.balanceDue * 100), 0), 52167);
 
   const web = read('app/department/[department]/clearance/page.tsx');
   const mobile = read('lib/clearance.ts');
