@@ -346,7 +346,7 @@ export default function StudentClearanceInquiry({
                           <span className="badge bg-warning text-dark">Action required</span>
                         )}
                       </div>
-                      {reason.hoursLate !== undefined && (
+                      {reason.hoursLate !== undefined && formatPenaltyDuration(reason.hoursLate) && (
                         <p className="small text-muted mb-1">
                           Assessed duration: {formatPenaltyDuration(reason.hoursLate)} late
                         </p>
