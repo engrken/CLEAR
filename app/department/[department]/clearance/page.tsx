@@ -19,7 +19,7 @@ import { Metadata } from 'next';
 import { decodeStudentDue, activeCollectibleDue } from '../(protected)/collectibles/due-link';
 import { getPeriodLedger, isAcademicPeriodClosed } from '../(protected)/realign/ledger';
 import { listHistoricalDebts, type HistoricalDebt } from '@/lib/student-arrears';
-import { isOutstandingPenalty, isCanonicalPenaltyReceipt } from '@/lib/penalty-clearance-status';
+import { buildOutstandingPenaltyItems, isCanonicalPenaltyReceipt } from '@/lib/penalty-clearance-status';
 
 export const dynamic = 'force-dynamic';
 
@@ -390,25 +390,13 @@ export default async function ClearancePage({
       }
     });
 
-    const myPenalties = penalties.filter((p) => {
-      const pSid = String(p.studentId || '').trim().toLowerCase();
-      return (
-        (pSid === studentNumKey || pSid === studentDbIdKey) &&
-        isOutstandingPenalty(p)
-      );
-    });
-
-    if (myPenalties.length > 0) {
-      const totalPen = money(
-        myPenalties.reduce((sum, p) => sum + (Number(p.fineAmount) || 0), 0)
-      );
-      if (totalPen > 0) {
-        unpaidItems.push({
-          category: 'Penalty',
-          itemDescription: 'Unsettled Fine / Arrears',
-          balanceDue: totalPen,
-        });
-      }
+    // Keep each outstanding penalty as a separate obligation row. The helper
+    // filters by this student and excludes settled, voided and cancelled fines.
+    for (const penaltyItem of buildOutstandingPenaltyItems(student, penalties)) {
+      unpaidItems.push({
+        ...penaltyItem,
+        balanceDue: money(penaltyItem.balanceDue),
+      });
     }
 
     const myAdvances = advances.filter((ca) => {

@@ -61,3 +61,38 @@ export function isCanonicalPenaltyReceipt(
       Number.isFinite(amount) && amount >= 0;
   });
 }
+
+/** One clearance row per outstanding penalty record. This deliberately does not
+ * aggregate fines: the live fineAmount is the authoritative remaining balance
+ * after recorded cash/service settlements. */
+export type ClearancePenaltyRecord = {
+  studentId?: unknown;
+  activity?: unknown;
+  penaltyId?: unknown;
+  fineAmount?: unknown;
+  status?: unknown;
+};
+
+export function buildOutstandingPenaltyItems(
+  student: { id: string; studentId: string },
+  penalties: ClearancePenaltyRecord[],
+): { category: "Penalty"; itemDescription: string; balanceDue: number }[] {
+  const studentKeys = new Set(
+    [student.studentId, student.id]
+      .map((value) => String(value ?? "").trim().toLowerCase())
+      .filter(Boolean),
+  );
+
+  return penalties.flatMap((penalty) => {
+    const penaltyStudentId = String(penalty.studentId ?? "").trim().toLowerCase();
+    if (!studentKeys.has(penaltyStudentId) || !isOutstandingPenalty(penalty)) return [];
+
+    const activity = String(penalty.activity ?? "").trim();
+    const penaltyId = String(penalty.penaltyId ?? "").trim();
+    return [{
+      category: "Penalty" as const,
+      itemDescription: activity || (penaltyId ? `Fine ${penaltyId}` : "Outstanding fine"),
+      balanceDue: Number(penalty.fineAmount),
+    }];
+  });
+}

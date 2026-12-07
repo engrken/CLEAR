@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { buildVerifiedStudentReasons } from '../lib/student-clearance-reasons.ts';
+import { buildOutstandingPenaltyItems } from '../lib/penalty-clearance-status.ts';
 
 const read = path => readFileSync(new URL('../' + path, import.meta.url), 'utf8');
 // Synthetic values only. Verify exact centavos and no silent truncation.
@@ -90,4 +91,31 @@ test('the privacy notices accurately describe OTP-only account visibility', () =
   assert.match(noticeWeb, /other students/);
   // Existing installed Android app uses status-only wording; the staged app PR expands it.
   assert.match(noticeApp, /Students can view only their own clearance status|students may see their/);
+});
+
+
+test('clearance itemizes each outstanding penalty without merging amounts', () => {
+  const student = { id: 'student-cuid-1', studentId: '24-CECE1-0007' };
+  const items = buildOutstandingPenaltyItems(student, [
+    { studentId: '24-CECE1-0007', penaltyId: 'PEN-001', activity: 'Late Laboratory Submission', fineAmount: 300, status: 'Unsettled' },
+    { studentId: '24-CECE1-0007', penaltyId: 'PEN-002', activity: 'Late Laboratory Submission', fineAmount: 121.67, status: 'Unsettled' },
+    { studentId: 'student-cuid-1', penaltyId: 'PEN-003', activity: 'Library Damage', fineAmount: 100, status: 'Unsettled' },
+    { studentId: '24-CECE1-0007', penaltyId: 'PEN-004', activity: 'Already settled', fineAmount: 50, status: 'Settled' },
+    { studentId: '24-CECE1-9999', penaltyId: 'PEN-005', activity: 'Another student fine', fineAmount: 75, status: 'Unsettled' },
+    { studentId: '24-CECE1-0007', penaltyId: 'PEN-006', activity: 'Voided fine', fineAmount: 25, status: 'VOID' },
+  ]);
+
+  assert.deepEqual(items, [
+    { category: 'Penalty', itemDescription: 'Late Laboratory Submission', balanceDue: 300 },
+    { category: 'Penalty', itemDescription: 'Late Laboratory Submission', balanceDue: 121.67 },
+    { category: 'Penalty', itemDescription: 'Library Damage', balanceDue: 100 },
+  ]);
+  assert.equal(items.reduce((sum, item) => sum + Math.round(item.balanceDue * 100), 0), 52167);
+
+  const web = read('app/department/[department]/clearance/page.tsx');
+  const mobile = read('lib/clearance.ts');
+  assert.match(web, /buildOutstandingPenaltyItems\(student, penalties\)/);
+  assert.match(mobile, /buildOutstandingPenaltyItems\(student, penalties\)/);
+  assert.doesNotMatch(web, /Unsettled Fine \/ Arrears|totalPen/);
+  assert.doesNotMatch(mobile, /Unsettled Fine \/ Arrears|totalPen/);
 });
