@@ -72,8 +72,6 @@ export async function loadPenaltyClearanceHistory(
     orderBy: [{ date: "asc" }, { id: "asc" }],
   });
 
-  if (!penalties.length) return { penalties: [], unlinkedReceipts: [] };
-
   const penaltyIds = penalties.map(p => p.id);
   const references = penalties.map(p => p.penaltyId);
   const penaltyByReference = new Map(penalties.map(p => [p.penaltyId.toLowerCase(), p]));
@@ -121,7 +119,10 @@ export async function loadPenaltyClearanceHistory(
     prisma.collection.findMany({
       where: {
         organizationId,
-        studentId: studentDbId,
+        OR: [
+          { studentId: studentDbId },
+          { studentId: { equals: studentId, mode: "insensitive" } },
+        ],
         penaltySettlementEvents: { none: {} },
         arrearPaymentLinks: { none: {} },
         OR: [
