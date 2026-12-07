@@ -79,6 +79,8 @@ function validPenaltyHistory(value: unknown): value is StudentPenaltyHistoryItem
   return Array.isArray(value) && value.length <= 1000 && value.every(item => {
     if (!item || typeof item !== 'object') return false;
     const row = item as Record<string, unknown>;
+    if (['penaltyId', 'assessedAmountCentavos', 'currentStatus', 'receiptNumber', 'balanceBefore', 'balanceAfter', 'recordedBy', 'note']
+      .some(key => Object.hasOwn(row, key))) return false;
     const dateIsValid = (date: unknown) =>
       typeof date === 'string' && date.length <= 40 && Number.isFinite(Date.parse(date));
     const hoursValid = row.hoursLate === undefined ||
@@ -90,6 +92,8 @@ function validPenaltyHistory(value: unknown): value is StudentPenaltyHistoryItem
     return row.transactions.every(transaction => {
       if (!transaction || typeof transaction !== 'object') return false;
       const tx = transaction as Record<string, unknown>;
+      if (['method', 'receiptNumber', 'balanceBeforeCentavos', 'balanceAfterCentavos', 'recordedBy', 'note', 'penaltyId']
+        .some(key => Object.hasOwn(tx, key))) return false;
       return dateIsValid(tx.date) &&
         ['cash_payment', 'cash_reversal', 'community_service'].includes(String(tx.type)) &&
         typeof tx.amountCentavos === 'number' && Number.isSafeInteger(tx.amountCentavos) &&
