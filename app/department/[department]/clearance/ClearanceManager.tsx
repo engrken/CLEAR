@@ -4,7 +4,7 @@
 import { clearAlert, clearConfirm, clearPrompt } from "@/lib/clear-dialogs";
 
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { fmt } from "@/lib/utils";
 import { formatPenaltyDuration } from "@/lib/penalty-clearance-status";
 import type { PenaltyClearanceHistory } from "@/lib/penalty-clearance-history";
@@ -42,6 +42,7 @@ export default function ClearanceManager({
   const [penaltyHistory, setPenaltyHistory] = useState<PenaltyClearanceHistory | null>(null);
   const [historyLoading, setHistoryLoading] = useState(false);
   const [historyError, setHistoryError] = useState("");
+  const historyRequestRef = useRef(0);
 
   const [showProofModal, setShowProofModal] = useState(false);
   const [studentId, setStudentId] = useState("");
@@ -73,6 +74,12 @@ export default function ClearanceManager({
 
   const handleSearch = async (e: React.FormEvent) => {
     e.preventDefault();
+    const requestId = ++historyRequestRef.current;
+    setActiveStudent(null);
+    setPenaltyHistory(null);
+    setHistoryError("");
+    setHistoryLoading(false);
+
     const match = students.find(s =>
       s.studentId.toLowerCase() === searchQuery.toLowerCase() ||
       (s.email && s.email.toLowerCase() === searchQuery.toLowerCase())
@@ -93,9 +100,11 @@ export default function ClearanceManager({
       const history = await getClearancePenaltySettlementHistory(department, match.studentId);
       setPenaltyHistory(history);
     } catch (error) {
-      setHistoryError(error instanceof Error ? error.message : "Penalty settlement history is unavailable.");
+      if (historyRequestRef.current === requestId) {
+        setHistoryError(error instanceof Error ? error.message : "Penalty settlement history is unavailable.");
+      }
     } finally {
-      setHistoryLoading(false);
+      if (historyRequestRef.current === requestId) setHistoryLoading(false);
     }
   };
 
@@ -246,7 +255,7 @@ export default function ClearanceManager({
                           <tr className="text-muted small">
                             <th>Date</th><th>Transaction</th><th>Official Receipt</th>
                             <th className="text-end">Payment / Credit</th><th>Service Rendered</th>
-                            <th className="text-end">Balance After</th><th>Status</th>
+                            <th className="text-end">Balance Before</th><th className="text-end">Balance After</th><th>Status</th>
                           </tr>
                         </thead>
                         <tbody>
@@ -267,6 +276,7 @@ export default function ClearanceManager({
                                   {transaction.amount < 0 ? "−" : ""}{fmt(Math.abs(transaction.amount))}
                                 </td>
                                 <td>{minutes > 0 ? formatPenaltyDuration(minutes / 60) : "—"}</td>
+                                <td className="text-end">{transaction.balanceBefore === undefined ? "—" : fmt(transaction.balanceBefore)}</td>
                                 <td className="text-end">{transaction.balanceAfter === undefined ? "—" : fmt(transaction.balanceAfter)}</td>
                                 <td>
                                   <span className={`badge ${transaction.status === "voided" || transaction.status === "reversed" ? "bg-warning text-dark" : "bg-success"}`}>
