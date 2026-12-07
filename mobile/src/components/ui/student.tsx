@@ -116,7 +116,7 @@ function PenaltySettlementHistory({
               : isReversal ? 'Cash payment reversal' : /LEGACY/.test(method) ? 'Historical cash receipt' : 'Cash payment';
             const amount = Number(transaction.amountCentavos || 0);
             const minutes = Number(transaction.minutesRendered || 0);
-            const period = [transaction.accountingTerm, transaction.accountingAY].filter(Boolean).join(' · ');
+            const period = [transaction.accountingTerm || transaction.term, transaction.accountingAY || transaction.academicYear].filter(Boolean).join(' · ');
             return (
               <View key={transactionIndex} style={[styles.item, { alignItems: 'flex-start' }]}>
                 <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
@@ -135,7 +135,7 @@ function PenaltySettlementHistory({
                   ) : null}
                   {transaction.balanceAfterCentavos !== undefined ? (
                     <Text variant="caption" color="inkMuted">
-                      Balance after: <Money value={transaction.balanceAfterCentavos / 100} size="xs" />
+                      Balance after: <Money value={transaction.balanceAfterCentavos / 100} size="sm" />
                     </Text>
                   ) : null}
                   {transaction.status !== 'recorded' ? (
