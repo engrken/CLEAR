@@ -62,7 +62,10 @@ export async function loadPenaltyClearanceHistory(
   const penalties = await prisma.penalty.findMany({
     where: {
       organizationId,
-      studentId: { equals: studentId, mode: "insensitive" },
+      OR: [
+        { studentId: { equals: studentId, mode: "insensitive" } },
+        { studentId: studentDbId },
+      ],
     },
     select: {
       id: true, penaltyId: true, activity: true, penaltyType: true,
