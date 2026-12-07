@@ -269,10 +269,9 @@ export async function loadPenaltyClearanceHistory(
     });
   }
 
-  const explicitlyLinkedReceiptIds = new Set([
-    ...usedReceiptIds,
-    ...receiptRows.map(r => r.id),
-  ]);
+  // Only receipts actually linked by a structured event or a resolved
+  // penalty/reference pair are suppressed from the unlinked evidence list.
+  const explicitlyLinkedReceiptIds = usedReceiptIds;
   const unlinkedReceipts: UnlinkedPenaltyReceipt[] = unlinkedRows
     .filter(row => !explicitlyLinkedReceiptIds.has(row.id))
     .map(row => ({
