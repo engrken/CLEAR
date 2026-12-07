@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { toStudentPenaltyHistory } from '../lib/penalty-clearance-history.ts';
+import { toStudentPenaltyHistory } from '../lib/penalty-clearance-history-view.ts';
 
 const read = path => readFileSync(new URL('../' + path, import.meta.url), 'utf8');
 
