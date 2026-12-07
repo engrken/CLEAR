@@ -98,7 +98,7 @@ export default function ClearanceManager({
     setHistoryLoading(true);
     try {
       const history = await getClearancePenaltySettlementHistory(department, match.studentId);
-      setPenaltyHistory(history);
+      if (historyRequestRef.current === requestId) setPenaltyHistory(history);
     } catch (error) {
       if (historyRequestRef.current === requestId) {
         setHistoryError(error instanceof Error ? error.message : "Penalty settlement history is unavailable.");
