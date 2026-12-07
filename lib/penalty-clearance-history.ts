@@ -101,7 +101,6 @@ export async function loadPenaltyClearanceHistory(
 
   const penaltyIds = penalties.map(p => p.id);
   const references = penalties.map(p => p.penaltyId);
-  const penaltyById = new Map(penalties.map(p => [p.id, p]));
   const penaltyByReference = new Map(penalties.map(p => [p.penaltyId.toLowerCase(), p]));
 
   const [events, receiptRows, arrearLinks, serviceLogs, unlinkedRows] = await Promise.all([
@@ -142,7 +141,7 @@ export async function loadPenaltyClearanceHistory(
         OR: references.map(reference => ({ details: { contains: reference } })),
       },
       orderBy: [{ timestamp: "asc" }, { id: "asc" }],
-      select: { id: true, timestamp: true, details: true, user: true },
+      select: { id: true, timestamp: true, details: true },
     }),
     prisma.collection.findMany({
       where: {
