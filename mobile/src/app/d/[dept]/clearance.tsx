@@ -16,7 +16,7 @@ function unpaidLines(items: UnpaidItem[] | null | undefined, ay: string, term: s
   return items.map((it) => {
     const earlier = (it.academicYear && it.academicYear !== ay) || (it.term && it.term !== term);
     const period = earlier ? [it.academicYear, it.term].filter(Boolean).join(' · ') : undefined;
-    return { label: it.label, amount: fromCentavos(it.amount), period: period || undefined };
+    return { label: it.label, amount: fromCentavos(it.amount), period: period || undefined, hoursLate: it.hoursLate };
   });
 }
 
