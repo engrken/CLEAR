@@ -146,11 +146,11 @@ export async function loadPenaltyClearanceHistory(
   const transactionsByPenalty = new Map<string, PenaltyClearanceTransaction[]>(
     penaltyIds.map(id => [id, []]),
   );
-  // Structured payments own their receipt line. A separate reversal entry is
-  // retained as its own transaction, so the original payment remains visible.
-  const eventReceiptIds = new Set(
-    events.filter(e => e.method === "CASH_PAYMENT").map(e => e.receiptId).filter(Boolean),
-  );
+  // Deduplicate by penalty+receipt, not receipt alone: one official receipt
+  // may allocate payments to multiple previous-period penalties.
+  const linkedPenaltyReceiptPairs = new Set<string>();
+  const receiptPairKey = (penaltyRecordId: string, receiptId: string) =>
+    `${penaltyRecordId}:${receiptId}`;
   const usedReceiptIds = new Set<string>();
 
   for (const event of events) {
@@ -176,14 +176,21 @@ export async function loadPenaltyClearanceHistory(
       balanceBefore: Number(event.balanceBefore),
       balanceAfter: Number(event.balanceAfter),
     });
-    if (event.receiptId) usedReceiptIds.add(event.receiptId);
+    if (event.receiptId) {
+      usedReceiptIds.add(event.receiptId);
+      linkedPenaltyReceiptPairs.add(receiptPairKey(event.penaltyRecordId, event.receiptId));
+    }
   }
 
   for (const receipt of receiptRows) {
-    if (eventReceiptIds.has(receipt.id) || usedReceiptIds.has(receipt.id)) continue;
     const match = receipt.itemDescription.match(/^Penalty Fine\s*\[([^\]]+)\]:/i);
     const penalty = match ? penaltyByReference.get(match[1].toLowerCase()) : undefined;
     if (!penalty) continue;
+    const pair = receiptPairKey(penalty.id, receipt.id);
+    if (linkedPenaltyReceiptPairs.has(pair)) {
+      usedReceiptIds.add(receipt.id);
+      continue;
+    }
     transactionsByPenalty.get(penalty.id)?.push({
       date: receipt.date.toISOString(),
       method: "LEGACY_CASH",
@@ -194,11 +201,16 @@ export async function loadPenaltyClearanceHistory(
       accountingTerm: receipt.term,
       receiptNumber: receipt.orNumber,
     });
+    linkedPenaltyReceiptPairs.add(pair);
     usedReceiptIds.add(receipt.id);
   }
 
   for (const link of arrearLinks) {
-    if (usedReceiptIds.has(link.receiptId)) continue;
+    const pair = receiptPairKey(link.obligationId, link.receiptId);
+    if (linkedPenaltyReceiptPairs.has(pair)) {
+      usedReceiptIds.add(link.receiptId);
+      continue;
+    }
     const receipt = link.receipt;
     transactionsByPenalty.get(link.obligationId)?.push({
       date: receipt.date.toISOString(),
@@ -210,6 +222,7 @@ export async function loadPenaltyClearanceHistory(
       accountingTerm: receipt.term,
       receiptNumber: receipt.orNumber,
     });
+    linkedPenaltyReceiptPairs.add(pair);
     usedReceiptIds.add(link.receiptId);
   }
 
