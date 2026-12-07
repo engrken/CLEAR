@@ -10,6 +10,8 @@ export type HistoricalDebt = {
   category: string;
   itemDescription: string;
   balanceDue: number;
+  /** Original penalty duration; omitted for flat cash-only late fees. */
+  hoursLate?: number;
   originAY: string;
   originTerm: string;
 };
@@ -38,7 +40,7 @@ export async function listHistoricalDebts(
       where: { organizationId, fineAmount: { gt: 0 },
         ...(studentId ? { studentId: { equals: studentId, mode: "insensitive" as const } } : {}) },
       select: { id: true, studentId: true, status: true, academicYear: true, term: true,
-        activity: true, fineAmount: true },
+        activity: true, hoursLate: true, penaltyType: true, fineAmount: true },
     }),
     db.collectible.findMany({
       // Only rows with the existing recognized student-assessment marker can
@@ -61,9 +63,15 @@ export async function listHistoricalDebts(
   for (const pen of penalties) {
     if (!pen.studentId || /VOID|CANCEL|^SETTLED/i.test(pen.status || "")) continue;
     if (!olderThan(pen.academicYear, pen.term, currentAY, currentTerm, calendars)) continue;
+    const hoursLate = Number(pen.hoursLate);
+    const hasRecordedDuration =
+      String(pen.penaltyType ?? "").trim().toUpperCase() !== "LATE_FEE" &&
+      Number.isFinite(hoursLate) && hoursLate > 0;
     out.push({ obligationType: "penalty", obligationId: pen.id,
       studentId: pen.studentId, category: "Penalty", itemDescription: pen.activity,
-      balanceDue: Number(pen.fineAmount), originAY: pen.academicYear, originTerm: pen.term });
+      balanceDue: Number(pen.fineAmount),
+      ...(hasRecordedDuration ? { hoursLate } : {}),
+      originAY: pen.academicYear, originTerm: pen.term });
   }
   for (const due of dues) {
     if (!activeCollectibleDue(due)) continue;
