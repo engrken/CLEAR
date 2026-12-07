@@ -73,12 +73,16 @@ test('web and shared mobile certificate verifiers reject malformed signatures be
   assert.match(web, /if \(!isOfficer && !\(sigParam && q\)\)/);
 });
 
-test('both website and Android server clearance skip only validated canonical penalty payment receipts', () => {
+test('web and mobile clearance use shared penalty itemization while preserving canonical receipt and status rules', () => {
   const page = read('app/department/[department]/clearance/page.tsx');
   const mobile = read('lib/clearance.ts');
+  const penaltyStatus = read('lib/penalty-clearance-status.ts');
   for (const code of [page, mobile]) {
     assert.match(code, /isCanonicalPenaltyReceipt\(c, student, penalties\)/);
-    assert.match(code, /isOutstandingPenalty\(p\)/);
+    assert.match(code, /buildOutstandingPenaltyItems\(student, penalties\)/);
     assert.match(code, /isPackageCollection\(desc\)/);
   }
+  // Status filtering is intentionally centralized in the shared itemizer so
+  // the web and mobile evaluators cannot drift or accidentally count receipts.
+  assert.match(penaltyStatus, /isOutstandingPenalty\(penalty\)/);
 });
