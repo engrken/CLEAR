@@ -67,7 +67,7 @@ function VerifiedHoldReasons({ reasons }: { reasons?: StudentHoldReason[] }) {
               ? <Money value={reason.amountCentavos / 100} size="sm" />
               : <Text variant="caption" color="inkMuted">Action required</Text>}
           </View>
-          {reason.hoursLate !== undefined
+          {reason.hoursLate !== undefined && formatPenaltyHours(reason.hoursLate)
             ? <Text variant="caption" color="inkMuted">Assessed duration: {formatPenaltyHours(reason.hoursLate)} late</Text>
             : null}
           {reason.academicYear || reason.term
@@ -135,7 +135,7 @@ export function ClearanceCard({ studentName, studentId, status, outstanding = nu
               <View key={`${it.label}-${it.period ?? ''}-${i}`} style={styles.item}>
                 <View style={{ flex: 1, minWidth: 0 }}>
                   <Text variant="bodyStrong">{it.label}</Text>
-                  {it.hoursLate !== undefined ? <Text variant="caption" color="inkMuted">Assessed duration: {formatPenaltyHours(it.hoursLate)} late</Text> : null}
+                  {it.hoursLate !== undefined && formatPenaltyHours(it.hoursLate) ? <Text variant="caption" color="inkMuted">Assessed duration: {formatPenaltyHours(it.hoursLate)} late</Text> : null}
                   {it.period ? <Text variant="caption" color="inkMuted">{it.period}</Text> : null}
                 </View>
                 <Money value={it.amount} size="sm" />
@@ -171,7 +171,7 @@ export function ClearanceCard({ studentName, studentId, status, outstanding = nu
             <View key={`${it.label}-${it.period ?? ''}-${i}`} style={styles.item}>
               <View style={{ flex: 1, minWidth: 0 }}>
                 <Text variant="bodyStrong" style={{ fontSize: 15 }}>{it.label}</Text>
-                {it.hoursLate !== undefined ? <Text variant="caption" color="inkMuted">Assessed duration: {formatPenaltyHours(it.hoursLate)} late</Text> : null}
+                {it.hoursLate !== undefined && formatPenaltyHours(it.hoursLate) ? <Text variant="caption" color="inkMuted">Assessed duration: {formatPenaltyHours(it.hoursLate)} late</Text> : null}
                 {it.period ? <Text variant="caption" color="inkMuted">{it.period}</Text> : null}
               </View>
               <Money value={it.amount} size="sm" />
