@@ -246,6 +246,8 @@ export default function Clearance() {
             term={result.term}
             unpaidItems={unpaidLines(result.unpaidItems, result.ay, result.term)}
             holdReasons={!officerMode ? result.holdReasons : undefined}
+            penaltyHistory={result.penaltyHistory}
+            unlinkedPenaltyReceipts={officerMode ? result.unlinkedPenaltyReceipts : undefined}
           />
           {!officerMode ? (
             <Button block variant="secondary" onPress={restart}>Finish secure inquiry</Button>

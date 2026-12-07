@@ -11,6 +11,7 @@ import { getStudentClearance } from '@/lib/clearance';
 import { issueClearanceCertificate } from '@/lib/clearance-opaque-token';
 import { prisma } from '@/lib/prisma';
 import { isAcademicPeriodClosed } from '@/app/department/[department]/(protected)/realign/ledger';
+import { loadPenaltyClearanceHistory, toStudentPenaltyHistory } from '@/lib/penalty-clearance-history';
 
 type Ctx = { params: Promise<{ org: string }> };
 
@@ -30,6 +31,7 @@ export const GET = handler(async (req: Request, { params }: Ctx) => {
     const result = await getStudentClearance(org.id, query, org.activeAy, org.activeTerm);
     if (!result) throw new ApiFailure(404, 'not_found', 'Student not found in this tenant.');
     const outstanding = result.unpaidItems.reduce((sum, i) => sum + toCentavos(i.balanceDue), 0);
+    const penaltyHistory = await loadPenaltyClearanceHistory(org.id, result.student.id, result.student.studentId);
     return {
       studentName: result.student.fullName,
       studentId: result.student.studentId,
@@ -40,6 +42,25 @@ export const GET = handler(async (req: Request, { params }: Ctx) => {
         kind: i.category,
         ...(i.hoursLate !== undefined ? { hoursLate: i.hoursLate } : {}),
         ...(i.originAy ? { academicYear: i.originAy, term: i.originTerm } : {}),
+      })),
+      penaltyHistory: penaltyHistory.penalties.map(p => ({
+        penaltyId: p.penaltyId, label: p.label, penaltyType: p.penaltyType,
+        assessedDate: p.assessedDate, assessedAmountCentavos: toCentavos(p.assessedAmount),
+        ...(p.hoursLate !== undefined ? { hoursLate: p.hoursLate } : {}),
+        academicYear: p.academicYear, term: p.term, currentStatus: p.currentStatus,
+        transactions: p.transactions.map(t => ({
+          date: t.date, method: t.method, amountCentavos: toCentavos(t.amount),
+          minutesRendered: t.minutesRendered, status: t.status,
+          accountingAY: t.accountingAY, accountingTerm: t.accountingTerm,
+          ...(t.receiptNumber ? { receiptNumber: t.receiptNumber } : {}),
+          ...(t.balanceBefore !== undefined ? { balanceBeforeCentavos: toCentavos(t.balanceBefore) } : {}),
+          ...(t.balanceAfter !== undefined ? { balanceAfterCentavos: toCentavos(t.balanceAfter) } : {}),
+        })),
+      })),
+      unlinkedPenaltyReceipts: penaltyHistory.unlinkedReceipts.map(r => ({
+        date: r.date, receiptNumber: r.receiptNumber, amountCentavos: toCentavos(r.amount),
+        description: r.description, category: r.category, status: r.status,
+        academicYear: r.accountingAY, term: r.accountingTerm,
       })),
       // Officer checks a QR presented by the OTP-verified student, never issues it.
       qrToken: null,
@@ -73,6 +94,7 @@ export const GET = handler(async (req: Request, { params }: Ctx) => {
   const holdReasons = result.isCleared
     ? []
     : buildVerifiedStudentReasons(result.isEnrolled, result.unpaidItems, toCentavos);
+  const privatePenaltyHistory = await loadPenaltyClearanceHistory(org.id, result.student.id, result.student.studentId);
   // Server-Timing contains only durations, no account, OTP, QR or ledger data.
   const finishedAt = performance.now();
   const response = json(req, {
@@ -82,6 +104,9 @@ export const GET = handler(async (req: Request, { params }: Ctx) => {
     outstandingCentavos: null,
     unpaidItems: null,
     holdReasons,
+    // Only the student's own verified session receives this privacy-safe history:
+    // no receipt numbers, penalty IDs, internal notes or officer identities.
+    penaltyHistory: toStudentPenaltyHistory(privatePenaltyHistory.penalties),
     // Student identifier and balances remain private; URL contains opaque ciphertext.
     qrToken: studentQrUrl,
     ay: org.activeAy, term: org.activeTerm,

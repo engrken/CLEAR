@@ -203,6 +203,50 @@ export type StudentHoldReason = {
   term?: string;
 };
 
+export type PenaltyHistoryTransaction = {
+  date: string;
+  /** Officer projection uses method; student projection uses a privacy-safe type. */
+  method?: string;
+  type?: 'cash_payment' | 'cash_reversal' | 'community_service';
+  amountCentavos: number;
+  minutesRendered: number;
+  status: 'recorded' | 'reversed' | 'voided' | 'historical';
+  accountingAY?: string;
+  accountingTerm?: string;
+  /** Student-safe period fields; present instead of officer accounting field names. */
+  academicYear?: string;
+  term?: string;
+  /** Officer-only. Omitted from the student's OTP-verified projection. */
+  receiptNumber?: string;
+  balanceBeforeCentavos?: number;
+  balanceAfterCentavos?: number;
+};
+
+export type PenaltyHistoryItem = {
+  /** Omitted from a student's own history. */
+  penaltyId?: string;
+  label: string;
+  penaltyType?: string;
+  assessedDate: string;
+  assessedAmountCentavos?: number;
+  hoursLate?: number;
+  academicYear: string;
+  term: string;
+  currentStatus?: string;
+  transactions: PenaltyHistoryTransaction[];
+};
+
+export type UnlinkedPenaltyReceipt = {
+  date: string;
+  receiptNumber: string;
+  amountCentavos: number;
+  description: string;
+  category: string;
+  status: 'recorded' | 'voided';
+  academicYear: string;
+  term: string;
+};
+
 export type ClearanceResult = {
   /** Hidden on anonymous public lookups; present for authorized officers. */
   studentName: string | null;
@@ -221,6 +265,10 @@ export type ClearanceResult = {
   unpaidItems?: UnpaidItem[] | null;
   /** Student-only after registered-email OTP; omitted for officer lookups and older servers. */
   holdReasons?: StudentHoldReason[];
+  /** Read-only payment/service history for this student’s own penalties. */
+  penaltyHistory?: PenaltyHistoryItem[];
+  /** Officer-only receipts that cannot be linked to an individual penalty. */
+  unlinkedPenaltyReceipts?: UnlinkedPenaltyReceipt[];
 };
 
 /** One unpaid fee or penalty behind an on-hold clearance. */
