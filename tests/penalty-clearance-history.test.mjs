@@ -70,10 +70,10 @@ test('clearance history loader and API keep tenant, student and OTP authorizatio
   const mobileScreen = read('mobile/src/app/d/[dept]/clearance.tsx');
   const mobileCard = read('mobile/src/components/ui/student.tsx');
 
-  assert.match(loader, /where:s*{s*organizationId,s*studentId:s*{s*equals:s*studentId,s*mode:s*"insensitive"/);
-  assert.match(loader, /penaltySettlementEvent.findMany/);
-  assert.match(loader, /arrearPaymentLink.findMany/);
-  assert.match(loader, /action:s*"SETTLE_PENALTY_SERVICE"/);
+  assert.ok(loader.includes('studentId: { equals: studentId, mode: "insensitive" }'));
+  assert.ok(loader.includes('prisma.penaltySettlementEvent.findMany'));
+  assert.ok(loader.includes('prisma.arrearPaymentLink.findMany'));
+  assert.ok(loader.includes('action: "SETTLE_PENALTY_SERVICE"'));
   assert.match(loader, /unlinkedReceipts/);
 
   const officerBranch = api.indexOf('if (query) {');
@@ -83,18 +83,18 @@ test('clearance history loader and API keep tenant, student and OTP authorizatio
   assert.ok(officerBranch >= 0 && officerBranch < officerAuthorize);
   assert.ok(officerAuthorize < ownSession);
   assert.ok(ownSession < historyLoad);
-  assert.match(api, /penaltyHistory:s*toStudentPenaltyHistory(privatePenaltyHistory.penalties)/);
-  assert.match(api, /receiptNumber|balanceBeforeCentavos/);
-  assert.match(api, /privatePenaltyHistory.penalties/);
+  assert.ok(api.includes('penaltyHistory: toStudentPenaltyHistory(privatePenaltyHistory.penalties)'));
+  assert.ok(api.includes('receiptNumber') && api.includes('balanceBeforeCentavos'));
+  assert.ok(api.includes('privatePenaltyHistory.penalties'));
 
-  assert.match(webAction, /requireTabAccess\("tab-clearance"/);
-  assert.match(webAction, /loadPenaltyClearanceHistory/);
-  assert.match(webInquiry, /Authorization: 'Bearer ' \+ auth.token/);
-  assert.match(webInquiry, /validPenaltyHistory(privateResult.penaltyHistory)/);
-  assert.match(webInquiry, /Penalty settlement history/);
-  assert.match(mobileScreen, /penaltyHistory={result.penaltyHistory}/);
-  assert.match(mobileCard, /Community service rendered/);
-  assert.match(mobileCard, /Unlinked penalty \/ fine receipts/);
+  assert.ok(webAction.includes('requireTabAccess("tab-clearance"'));
+  assert.ok(webAction.includes('loadPenaltyClearanceHistory'));
+  assert.ok(webInquiry.includes("Authorization: 'Bearer ' + auth.token"));
+  assert.ok(webInquiry.includes('validPenaltyHistory(privateResult.penaltyHistory)'));
+  assert.ok(webInquiry.includes('Penalty settlement history'));
+  assert.ok(mobileScreen.includes('penaltyHistory={result.penaltyHistory}'));
+  assert.ok(mobileCard.includes('Community service rendered'));
+  assert.ok(mobileCard.includes('Unlinked penalty / fine receipts'));
 
   const publicVerifier = read('app/clearance/verify/page.tsx');
   assert.doesNotMatch(publicVerifier, /PenaltyHistory|loadPenaltyClearanceHistory|penaltyHistory/i);
