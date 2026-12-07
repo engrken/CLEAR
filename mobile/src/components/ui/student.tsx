@@ -3,7 +3,7 @@ import { Pressable, StyleSheet, View } from 'react-native';
 import QRCode from 'react-native-qrcode-svg';
 
 import { radius, spacing, useTheme } from '@/theme';
-import type { StudentHoldReason } from '@/api/types';
+import type { PenaltyHistoryItem, StudentHoldReason, UnlinkedPenaltyReceipt } from '@/api/types';
 import { IconWell, ResultBlock } from './blocks';
 import { TermChip } from './cards';
 import { Icon } from './icon';
@@ -30,6 +30,10 @@ type ClearanceProps = {
   unpaidItems?: UnpaidLine[];
   /** Server-filtered explanations for this student's OTP session only. */
   holdReasons?: StudentHoldReason[];
+  /** History of linked penalty payments and community-service credits. */
+  penaltyHistory?: PenaltyHistoryItem[];
+  /** Only returned to authorized officers; ambiguous receipts are not assigned to a fine. */
+  unlinkedPenaltyReceipts?: UnlinkedPenaltyReceipt[];
 };
 
 const resolutionSteps: Record<StudentHoldReason['kind'], string> = {
@@ -83,8 +87,100 @@ function VerifiedHoldReasons({ reasons }: { reasons?: StudentHoldReason[] }) {
   );
 }
 
+function PenaltySettlementHistory({
+  items,
+  unlinkedReceipts,
+}: {
+  items?: PenaltyHistoryItem[];
+  unlinkedReceipts?: UnlinkedPenaltyReceipt[];
+}) {
+  if (!items?.length && !unlinkedReceipts?.length) return null;
+  return (
+    <View style={[styles.inset, styles.items]} accessibilityLabel="Penalty payment and community-service history">
+      <Text variant="bodyStrong">Penalty settlement history</Text>
+      {items?.map((item, index) => (
+        <View key={`${item.label}-${item.assessedDate}-${index}`} style={{ gap: 6 }}>
+          <Text variant="bodyStrong">{item.label}</Text>
+          <Text variant="caption" color="inkMuted">
+            {[item.term, item.academicYear].filter(Boolean).join(' · ')}
+            {item.hoursLate !== undefined && formatPenaltyHours(item.hoursLate)
+              ? ` · Originally ${formatPenaltyHours(item.hoursLate)} late`
+              : ''}
+          </Text>
+          {item.transactions.map((transaction, transactionIndex) => {
+            const method = String(transaction.method || transaction.type || '').toUpperCase();
+            const isService = /COMMUNITY_SERVICE|SERVICE/.test(method);
+            const isReversal = /REVERSAL/.test(method);
+            const methodLabel = isService
+              ? 'Community service rendered'
+              : isReversal ? 'Cash payment reversal' : /LEGACY/.test(method) ? 'Historical cash receipt' : 'Cash payment';
+            const amount = Number(transaction.amountCentavos || 0);
+            const minutes = Number(transaction.minutesRendered || 0);
+            const period = [transaction.accountingTerm, transaction.accountingAY].filter(Boolean).join(' · ');
+            return (
+              <View key={transactionIndex} style={[styles.item, { alignItems: 'flex-start' }]}>
+                <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
+                  <Text variant="bodySm">{methodLabel}</Text>
+                  <Text variant="caption" color="inkMuted">
+                    {new Date(transaction.date).toLocaleString('en-PH')}
+                    {period ? ` · ${period}` : ''}
+                  </Text>
+                  {minutes > 0 ? (
+                    <Text variant="caption" color="inkMuted">
+                      Verified service: {formatPenaltyHours(minutes / 60)}
+                    </Text>
+                  ) : null}
+                  {transaction.receiptNumber ? (
+                    <Text variant="caption" color="inkMuted">OR: {transaction.receiptNumber}</Text>
+                  ) : null}
+                  {transaction.balanceAfterCentavos !== undefined ? (
+                    <Text variant="caption" color="inkMuted">
+                      Balance after: <Money value={transaction.balanceAfterCentavos / 100} size="xs" />
+                    </Text>
+                  ) : null}
+                  {transaction.status !== 'recorded' ? (
+                    <Text variant="caption" color="inkMuted">
+                      {transaction.status === 'voided' ? 'Receipt voided' : transaction.status === 'reversed' ? 'Reversal recorded' : 'Historical record'}
+                    </Text>
+                  ) : null}
+                </View>
+                <View style={{ alignItems: 'flex-end' }}>
+                  {amount < 0 ? <Text variant="caption" color="inkMuted">−</Text> : null}
+                  <Money value={Math.abs(amount) / 100} size="sm" />
+                </View>
+              </View>
+            );
+          })}
+        </View>
+      ))}
+      {unlinkedReceipts?.length ? (
+        <View style={{ gap: 4 }}>
+          <Text variant="bodyStrong">Unlinked penalty / fine receipts</Text>
+          <Text variant="caption" color="inkMuted">
+            These student receipts do not identify a specific penalty and are not treated as settlement of an individual fine.
+          </Text>
+          {unlinkedReceipts.map((receipt, index) => (
+            <View key={index} style={styles.item}>
+              <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
+                <Text variant="bodySm">{receipt.description}</Text>
+                <Text variant="caption" color="inkMuted">
+                  {new Date(receipt.date).toLocaleDateString('en-PH')} · OR {receipt.receiptNumber}
+                </Text>
+                <Text variant="caption" color="inkMuted">
+                  {[receipt.term, receipt.academicYear].filter(Boolean).join(' · ')} · {receipt.status === 'voided' ? 'Voided' : 'Not linked to a specific penalty'}
+                </Text>
+              </View>
+              <Money value={receipt.amountCentavos / 100} size="sm" />
+            </View>
+          ))}
+        </View>
+      ) : null}
+    </View>
+  );
+}
+
 /** The lookup result as a full-colour block: mint when cleared (with the QR), coral when on hold. */
-export function ClearanceCard({ studentName, studentId, status, outstanding = null, qrToken, ay, term, unpaidItems, holdReasons }: ClearanceProps) {
+export function ClearanceCard({ studentName, studentId, status, outstanding = null, qrToken, ay, term, unpaidItems, holdReasons, penaltyHistory, unlinkedPenaltyReceipts }: ClearanceProps) {
   const { c } = useTheme();
   const cleared = status === 'cleared';
   const items = unpaidItems?.length ? unpaidItems : null;
@@ -110,6 +206,7 @@ export function ClearanceCard({ studentName, studentId, status, outstanding = nu
             </View>
           </View>
         ) : null}
+        <PenaltySettlementHistory items={penaltyHistory} />
         <TermChip ay={ay} term={term} onColor />
       </ResultBlock>
     );
@@ -144,6 +241,7 @@ export function ClearanceCard({ studentName, studentId, status, outstanding = nu
           </View>
         ) : null}
         <VerifiedHoldReasons reasons={holdReasons} />
+        <PenaltySettlementHistory items={penaltyHistory} unlinkedReceipts={unlinkedPenaltyReceipts} />
         <TermChip ay={ay} term={term} onColor />
       </ResultBlock>
     );
@@ -180,6 +278,7 @@ export function ClearanceCard({ studentName, studentId, status, outstanding = nu
         </View>
       ) : null}
       <VerifiedHoldReasons reasons={holdReasons} />
+      <PenaltySettlementHistory items={penaltyHistory} unlinkedReceipts={unlinkedPenaltyReceipts} />
       <TermChip ay={ay} term={term} onColor />
     </ResultBlock>
   );
