@@ -7,6 +7,17 @@ import {api,type ClearanceResult} from '@/api';
 import {Banner,Button,Card,Screen,Text} from '@/components/ui';
 import {useOfficerSession,useSession} from '@/lib/session';
 import {formatPeso,fromCentavos} from '@/lib/money';
+
+function formatPenaltyHours(value?: number) {
+ if (value === undefined || !Number.isFinite(value) || value <= 0) return null;
+ const minutes = Math.round(value * 60);
+ if (!Number.isSafeInteger(minutes) || minutes <= 0) return null;
+ const hours = Math.floor(minutes / 60), remainder = minutes % 60;
+ return [
+  hours ? `${hours} hr${hours === 1 ? '' : 's'}` : '',
+  remainder ? `${remainder} min${remainder === 1 ? '' : 's'}` : '',
+ ].filter(Boolean).join(' ');
+}
 import {openDepartmentModule} from '@/lib/links';
 import {TAB_BAR_SPACE} from '@/lib/tab-bar';
 import {radius,spacing,useTheme} from '@/theme';
@@ -66,7 +77,10 @@ export default function OfficerClearance(){
       Remaining obligation: {formatPeso(fromCentavos(result.outstandingCentavos))}
     </Text>:null}
     {(result.unpaidItems??[]).map((row,i)=><View key={i} style={styles.item}>
-      <Text variant="bodySm">{row.label}</Text>
+      <View style={{flex:1}}>
+       <Text variant="bodySm">{row.label}</Text>
+       {formatPenaltyHours(row.hoursLate) ? <Text variant="caption" color="inkMuted">Assessed duration: {formatPenaltyHours(row.hoursLate)} late</Text> : null}
+      </View>
       <Text variant="bodyStrong">{formatPeso(fromCentavos(row.amount))}</Text>
       {row.academicYear||row.term?<Text variant="caption" color="inkMuted">
         {[row.academicYear,row.term].filter(Boolean).join(' · ')}
