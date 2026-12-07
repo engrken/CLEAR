@@ -43,35 +43,10 @@ export type PenaltyClearanceHistory = {
   unlinkedReceipts: UnlinkedPenaltyReceipt[];
 };
 
-export type StudentPenaltyHistoryTransaction = {
-  date: string;
-  type: "cash_payment" | "cash_reversal" | "community_service";
-  amountCentavos: number;
-  minutesRendered: number;
-  status: "recorded" | "reversed" | "voided" | "historical";
-  academicYear: string;
-  term: string;
-};
-
-export type StudentPenaltyHistoryItem = {
-  label: string;
-  hoursLate?: number;
-  assessedDate: string;
-  academicYear: string;
-  term: string;
-  transactions: StudentPenaltyHistoryTransaction[];
-};
-
 function receiptStatus(status: unknown, paymentType: unknown): "recorded" | "voided" {
   return /VOID|CANCEL/i.test(`${String(status || "")} ${String(paymentType || "")}`)
     ? "voided"
     : "recorded";
-}
-
-function studentType(method: string): StudentPenaltyHistoryTransaction["type"] {
-  if (/COMMUNITY_SERVICE|SERVICE/i.test(method)) return "community_service";
-  if (/REVERSAL/i.test(method)) return "cash_reversal";
-  return "cash_payment";
 }
 
 /**
@@ -297,24 +272,4 @@ export async function loadPenaltyClearanceHistory(
   return { penalties: historyItems, unlinkedReceipts };
 }
 
-/** A limited, safe projection for the student's own OTP-verified history view. */
-export function toStudentPenaltyHistory(
-  items: PenaltyClearanceHistoryItem[],
-): StudentPenaltyHistoryItem[] {
-  return items.map(item => ({
-    label: item.label,
-    ...(item.hoursLate !== undefined ? { hoursLate: item.hoursLate } : {}),
-    assessedDate: item.assessedDate,
-    academicYear: item.academicYear,
-    term: item.term,
-    transactions: item.transactions.map(transaction => ({
-      date: transaction.date,
-      type: studentType(transaction.method),
-      amountCentavos: Math.round(transaction.amount * 100),
-      minutesRendered: transaction.minutesRendered,
-      status: transaction.status,
-      academicYear: transaction.accountingAY,
-      term: transaction.accountingTerm,
-    })),
-  }));
-}
+export { toStudentPenaltyHistory } from "./penalty-clearance-history-view";
