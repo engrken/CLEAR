@@ -14,6 +14,25 @@ type HoldReason = {
   term?: string;
 };
 
+type StudentPenaltyHistoryTransaction = {
+  date: string;
+  type: 'cash_payment' | 'cash_reversal' | 'community_service';
+  amountCentavos: number;
+  minutesRendered: number;
+  status: 'recorded' | 'reversed' | 'voided' | 'historical';
+  academicYear: string;
+  term: string;
+};
+
+type StudentPenaltyHistoryItem = {
+  label: string;
+  hoursLate?: number;
+  assessedDate: string;
+  academicYear: string;
+  term: string;
+  transactions: StudentPenaltyHistoryTransaction[];
+};
+
 type StudentClearance = {
   status: 'cleared' | 'hold' | 'not_enrolled';
   ay: string;
@@ -23,6 +42,7 @@ type StudentClearance = {
   outstandingCentavos: null;
   unpaidItems: null;
   holdReasons: HoldReason[];
+  penaltyHistory?: StudentPenaltyHistoryItem[];
   qrToken: string | null;
 };
 
@@ -52,6 +72,34 @@ function validReasons(value: unknown): value is HoldReason[] {
       (r.term === undefined || (typeof r.term === 'string' && r.term.length <= 110)) &&
       (r.kind !== 'cash_advance' || r.amountCentavos === null) &&
       (r.kind !== 'enrollment' || r.amountCentavos === null);
+  });
+}
+
+function validPenaltyHistory(value: unknown): value is StudentPenaltyHistoryItem[] {
+  return Array.isArray(value) && value.length <= 1000 && value.every(item => {
+    if (!item || typeof item !== 'object') return false;
+    const row = item as Record<string, unknown>;
+    const dateIsValid = (date: unknown) =>
+      typeof date === 'string' && date.length <= 40 && Number.isFinite(Date.parse(date));
+    const hoursValid = row.hoursLate === undefined ||
+      (typeof row.hoursLate === 'number' && Number.isFinite(row.hoursLate) && row.hoursLate > 0 && row.hoursLate <= 100000);
+    if (typeof row.label !== 'string' || row.label.length < 1 || row.label.length > 200 ||
+        !dateIsValid(row.assessedDate) || typeof row.academicYear !== 'string' ||
+        row.academicYear.length > 110 || typeof row.term !== 'string' || row.term.length > 110 ||
+        !hoursValid || !Array.isArray(row.transactions) || row.transactions.length > 500) return false;
+    return row.transactions.every(transaction => {
+      if (!transaction || typeof transaction !== 'object') return false;
+      const tx = transaction as Record<string, unknown>;
+      return dateIsValid(tx.date) &&
+        ['cash_payment', 'cash_reversal', 'community_service'].includes(String(tx.type)) &&
+        typeof tx.amountCentavos === 'number' && Number.isSafeInteger(tx.amountCentavos) &&
+        Math.abs(tx.amountCentavos) <= Number.MAX_SAFE_INTEGER &&
+        typeof tx.minutesRendered === 'number' && Number.isSafeInteger(tx.minutesRendered) &&
+        tx.minutesRendered >= 0 && tx.minutesRendered <= 1000000 &&
+        ['recorded', 'reversed', 'voided', 'historical'].includes(String(tx.status)) &&
+        typeof tx.academicYear === 'string' && tx.academicYear.length <= 110 &&
+        typeof tx.term === 'string' && tx.term.length <= 110;
+    });
   });
 }
 
@@ -194,6 +242,7 @@ export default function StudentClearanceInquiry({
         privateResult.studentName !== null || privateResult.unpaidItems !== null ||
         privateResult.studentId !== null || privateResult.outstandingCentavos !== null ||
         !validReasons(privateResult.holdReasons) ||
+        (privateResult.penaltyHistory !== undefined && !validPenaltyHistory(privateResult.penaltyHistory)) ||
         (privateResult.status === 'cleared' && privateResult.holdReasons.length !== 0) ||
         (privateResult.status !== 'cleared' && privateResult.holdReasons.length === 0) ||
         (privateResult.status === 'not_enrolled' &&
@@ -368,6 +417,56 @@ export default function StudentClearanceInquiry({
               </section>
             </>
           )}
+          {result.penaltyHistory?.length ? (
+            <section className="card border-secondary bg-body p-3 mb-3" aria-label="Penalty payment and community-service history">
+              <h2 className="h6 fw-bold mb-2">Penalty settlement history</h2>
+              <p className="small text-muted">
+                Recorded payments and verified community service for your penalties, as available in CLEAR.
+              </p>
+              {result.penaltyHistory.map((penalty, index) => (
+                <div key={index} className="border-top py-3">
+                  <strong>{penalty.label}</strong>
+                  <p className="small text-muted mb-2">
+                    {[penalty.term, penalty.academicYear].filter(Boolean).join(' · ')}
+                    {penalty.hoursLate !== undefined && formatPenaltyDuration(penalty.hoursLate)
+                      ? ` · Originally ${formatPenaltyDuration(penalty.hoursLate)} late`
+                      : ''}
+                  </p>
+                  <ul className="list-group list-group-flush">
+                    {penalty.transactions.map((transaction, txIndex) => {
+                      const methodLabel = transaction.type === 'community_service'
+                        ? 'Community service rendered'
+                        : transaction.type === 'cash_reversal' ? 'Cash payment reversal' : 'Cash payment';
+                      const prefix = transaction.amountCentavos < 0 ? '−' : '';
+                      const period = [transaction.term, transaction.academicYear].filter(Boolean).join(' · ');
+                      return (
+                        <li key={txIndex} className="list-group-item bg-transparent px-0 py-2">
+                          <div className="d-flex justify-content-between align-items-start gap-2 flex-wrap">
+                            <strong className="small">{methodLabel}</strong>
+                            <strong className="small">{prefix}{moneyLabel(Math.abs(transaction.amountCentavos))}</strong>
+                          </div>
+                          <p className="small text-muted mb-0">
+                            {new Date(transaction.date).toLocaleString('en-PH')}
+                            {period ? ` · ${period}` : ''}
+                          </p>
+                          {transaction.minutesRendered > 0 ? (
+                            <p className="small text-muted mb-0">
+                              Verified service rendered: {formatPenaltyDuration(transaction.minutesRendered / 60)}
+                            </p>
+                          ) : null}
+                          {transaction.status !== 'recorded' ? (
+                            <p className="small text-muted mb-0">
+                              {transaction.status === 'voided' ? 'Receipt voided' : transaction.status === 'reversed' ? 'Reversal recorded' : 'Historical record'}
+                            </p>
+                          ) : null}
+                        </li>
+                      );
+                    })}
+                  </ul>
+                </div>
+              ))}
+            </section>
+          ) : null}
           {lookupTiming && (
             <p className="small text-muted" aria-label="Clearance request loading time">
               Loaded in {(lookupTiming.totalMs / 1000).toFixed(2)} seconds
