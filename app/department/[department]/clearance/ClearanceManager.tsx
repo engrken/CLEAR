@@ -7,6 +7,8 @@ import { clearAlert, clearConfirm, clearPrompt } from "@/lib/clear-dialogs";
 import { useState } from "react";
 import { fmt } from "@/lib/utils";
 import { formatPenaltyDuration } from "@/lib/penalty-clearance-status";
+import type { PenaltyClearanceHistory } from "@/lib/penalty-clearance-history";
+import { getClearancePenaltySettlementHistory } from "./actions";
 import { submitOnlineRemittance } from "../(protected)/remittances/actions";
 
 interface StudentClearance {
@@ -37,6 +39,9 @@ export default function ClearanceManager({
 }) {
   const [searchQuery, setSearchQuery] = useState("");
   const [activeStudent, setActiveStudent] = useState<StudentClearance | null>(null);
+  const [penaltyHistory, setPenaltyHistory] = useState<PenaltyClearanceHistory | null>(null);
+  const [historyLoading, setHistoryLoading] = useState(false);
+  const [historyError, setHistoryError] = useState("");
 
   const [showProofModal, setShowProofModal] = useState(false);
   const [studentId, setStudentId] = useState("");
@@ -66,19 +71,31 @@ export default function ClearanceManager({
     }
   };
 
-  const handleSearch = (e: React.FormEvent) => {
+  const handleSearch = async (e: React.FormEvent) => {
     e.preventDefault();
-    const match = students.find(s => 
+    const match = students.find(s =>
       s.studentId.toLowerCase() === searchQuery.toLowerCase() ||
       (s.email && s.email.toLowerCase() === searchQuery.toLowerCase())
     );
-    if (match) {
-      setActiveStudent(match);
-      setStudentId(match.studentId);
-      setFullName(match.fullName);
-      setEmail(match.email || "");
-    } else {
+    if (!match) {
       void clearAlert("Student record not found in clearance roster.");
+      return;
+    }
+
+    setActiveStudent(match);
+    setStudentId(match.studentId);
+    setFullName(match.fullName);
+    setEmail(match.email || "");
+    setPenaltyHistory(null);
+    setHistoryError("");
+    setHistoryLoading(true);
+    try {
+      const history = await getClearancePenaltySettlementHistory(department, match.studentId);
+      setPenaltyHistory(history);
+    } catch (error) {
+      setHistoryError(error instanceof Error ? error.message : "Penalty settlement history is unavailable.");
+    } finally {
+      setHistoryLoading(false);
     }
   };
 
@@ -197,6 +214,100 @@ export default function ClearanceManager({
               </table>
             </div>
           )}
+
+          <section className="mt-4" aria-label="Penalty payment and community service history">
+            <h6 className="text-muted small fw-semibold mb-2">Penalty Settlement History</h6>
+            {historyLoading ? (
+              <p className="small text-muted mb-0">Loading recorded payments and community-service transactions…</p>
+            ) : historyError ? (
+              <p className="small text-danger mb-0">{historyError}</p>
+            ) : (
+              <>
+                {penaltyHistory?.penalties.length ? penaltyHistory.penalties.map(penalty => (
+                  <div key={penalty.penaltyId} className="border rounded p-3 mb-3">
+                    <div className="d-flex justify-content-between flex-wrap gap-2 mb-2">
+                      <div>
+                        <strong>{penalty.label}</strong>
+                        <div className="small text-muted">
+                          {penalty.penaltyId} · Assessed {new Date(penalty.assessedDate).toLocaleDateString("en-PH")} · {penalty.term}, {penalty.academicYear}
+                        </div>
+                        {penalty.hoursLate !== undefined ? (
+                          <div className="small text-muted">Original duration: {formatPenaltyDuration(penalty.hoursLate)} late</div>
+                        ) : null}
+                      </div>
+                      <div className="small text-muted text-end">
+                        <div>Original assessment: <strong>{fmt(penalty.assessedAmount)}</strong></div>
+                        <div>Current penalty status: {penalty.currentStatus}</div>
+                      </div>
+                    </div>
+                    <div className="table-responsive">
+                      <table className="table table-sm align-middle mb-0 text-body">
+                        <thead>
+                          <tr className="text-muted small">
+                            <th>Date</th><th>Transaction</th><th>Official Receipt</th>
+                            <th className="text-end">Payment / Credit</th><th>Service Rendered</th>
+                            <th className="text-end">Balance After</th><th>Status</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {penalty.transactions.map((transaction, index) => {
+                            const method = transaction.method.toUpperCase();
+                            const service = /COMMUNITY_SERVICE|SERVICE/.test(method);
+                            const reversal = /REVERSAL/.test(method);
+                            const methodLabel = service
+                              ? "Community service rendered"
+                              : reversal ? "Cash payment reversal" : /LEGACY/.test(method) ? "Historical cash receipt" : "Cash payment";
+                            const minutes = transaction.minutesRendered || 0;
+                            return (
+                              <tr key={index}>
+                                <td className="small">{new Date(transaction.date).toLocaleString("en-PH")}</td>
+                                <td>{methodLabel}</td>
+                                <td className="font-monospace small">{transaction.receiptNumber || "—"}</td>
+                                <td className="text-end fw-semibold">
+                                  {transaction.amount < 0 ? "−" : ""}{fmt(Math.abs(transaction.amount))}
+                                </td>
+                                <td>{minutes > 0 ? formatPenaltyDuration(minutes / 60) : "—"}</td>
+                                <td className="text-end">{transaction.balanceAfter === undefined ? "—" : fmt(transaction.balanceAfter)}</td>
+                                <td>
+                                  <span className={`badge ${transaction.status === "voided" || transaction.status === "reversed" ? "bg-warning text-dark" : "bg-success"}`}>
+                                    {transaction.status === "voided" ? "Voided" : transaction.status === "reversed" ? "Reversed" : transaction.status === "historical" ? "Historical" : "Recorded"}
+                                  </span>
+                                </td>
+                              </tr>
+                            );
+                          })}
+                        </tbody>
+                      </table>
+                    </div>
+                  </div>
+                )) : (
+                  <p className="small text-muted">No linked payment or community-service transactions are recorded for this student’s penalties.</p>
+                )}
+                {penaltyHistory?.unlinkedReceipts.length ? (
+                  <div className="border border-warning rounded p-3 mt-3">
+                    <h6 className="small fw-semibold text-warning-emphasis">Unlinked penalty / fine receipts</h6>
+                    <p className="small text-muted">These receipts belong to the student but do not identify a specific penalty. They are shown as evidence only and are not treated as settlement of an individual fine.</p>
+                    <div className="table-responsive">
+                      <table className="table table-sm align-middle mb-0 text-body">
+                        <thead><tr><th>Date</th><th>Receipt</th><th>Description</th><th className="text-end">Amount</th><th>Status</th></tr></thead>
+                        <tbody>
+                          {penaltyHistory.unlinkedReceipts.map((receipt, index) => (
+                            <tr key={index}>
+                              <td>{new Date(receipt.date).toLocaleDateString("en-PH")}</td>
+                              <td className="font-monospace">{receipt.receiptNumber}</td>
+                              <td>{receipt.description}</td>
+                              <td className="text-end">{fmt(receipt.amount)}</td>
+                              <td>{receipt.status === "voided" ? "Voided" : "Not linked"}</td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  </div>
+                ) : null}
+              </>
+            )}
+          </section>
         </div>
       ) : (
         <div className="text-center text-muted py-5">
