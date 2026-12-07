@@ -13,6 +13,8 @@ export type StudentHoldReason = {
   kind: 'enrollment' | 'package' | 'penalty' | 'collectible' | 'previous_period' | 'cash_advance' | 'assessment';
   label: string;
   amountCentavos: number | null;
+  /** Original assessed hours for a duration-based penalty. */
+  hoursLate?: number;
   academicYear?: string;
   term?: string;
 };
@@ -21,6 +23,7 @@ export type ClearanceUnpaidReasonSource = {
   category: string;
   itemDescription: string;
   balanceDue: number;
+  hoursLate?: number;
   originAy?: string;
   originTerm?: string;
 };
@@ -72,10 +75,17 @@ export function buildVerifiedStudentReasons(
     if (amountCentavos !== null && (!Number.isSafeInteger(amountCentavos) || amountCentavos < 0)) {
       throw new Error('Invalid student clearance obligation amount.');
     }
+    const recordedHours = Number(unpaid.hoursLate);
+    const hoursLate =
+      (category.includes('penalty') || category.includes('fine')) &&
+      Number.isFinite(recordedHours) && recordedHours > 0
+        ? recordedHours
+        : undefined;
     reasons.push({
       kind,
       label,
       amountCentavos,
+      ...(hoursLate !== undefined ? { hoursLate } : {}),
       ...(previous && unpaid.originAy ? { academicYear: shortLabel(unpaid.originAy, '') } : {}),
       ...(previous && unpaid.originTerm ? { term: shortLabel(unpaid.originTerm, '') } : {}),
     });
