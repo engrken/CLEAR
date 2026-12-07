@@ -206,7 +206,7 @@ export function ClearanceCard({ studentName, studentId, status, outstanding = nu
             </View>
           </View>
         ) : null}
-        <PenaltySettlementHistory items={penaltyHistory} />
+        <PenaltySettlementHistory items={penaltyHistory} unlinkedReceipts={unlinkedPenaltyReceipts} />
         <TermChip ay={ay} term={term} onColor />
       </ResultBlock>
     );
