@@ -79,9 +79,11 @@ test('clearance history loader and API keep tenant, student and OTP authorizatio
   const officerBranch = api.indexOf('if (query) {');
   const officerAuthorize = api.indexOf("requireMobileOfficer(req, slug, 'tab-clearance')");
   const ownSession = api.indexOf('requireStudentClearanceSession(req, org)');
-  const historyLoad = api.indexOf('loadPenaltyClearanceHistory');
+  const officerHistoryLoad = api.indexOf('const penaltyHistory = await loadPenaltyClearanceHistory');
+  const historyLoad = api.indexOf('const privatePenaltyHistory = await loadPenaltyClearanceHistory');
   assert.ok(officerBranch >= 0 && officerBranch < officerAuthorize);
-  assert.ok(officerAuthorize < ownSession);
+  assert.ok(officerAuthorize < officerHistoryLoad);
+  assert.ok(officerHistoryLoad < ownSession);
   assert.ok(ownSession < historyLoad);
   assert.ok(api.includes('penaltyHistory: toStudentPenaltyHistory(privatePenaltyHistory.penalties)'));
   assert.ok(api.includes('receiptNumber') && api.includes('balanceBeforeCentavos'));
