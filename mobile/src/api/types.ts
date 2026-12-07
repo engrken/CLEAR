@@ -197,6 +197,8 @@ export type StudentHoldReason = {
   label: string;
   /** Null for non-payable requirements, including cash advances awaiting liquidation. */
   amountCentavos: number | null;
+  /** Original recorded late duration for duration-based penalties. */
+  hoursLate?: number;
   academicYear?: string;
   term?: string;
 };
@@ -230,6 +232,8 @@ export type UnpaidItem = {
   term?: string;
   /** The fee category, or 'Penalty'. Display only. */
   kind?: string;
+  /** Original recorded late duration for duration-based penalties. */
+  hoursLate?: number;
 };
 
 export type LedgerEntry = {
