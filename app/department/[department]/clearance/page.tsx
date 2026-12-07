@@ -19,7 +19,7 @@ import { Metadata } from 'next';
 import { decodeStudentDue, activeCollectibleDue } from '../(protected)/collectibles/due-link';
 import { getPeriodLedger, isAcademicPeriodClosed } from '../(protected)/realign/ledger';
 import { listHistoricalDebts, type HistoricalDebt } from '@/lib/student-arrears';
-import { buildOutstandingPenaltyItems, isCanonicalPenaltyReceipt } from '@/lib/penalty-clearance-status';
+import { buildOutstandingPenaltyItems, formatPenaltyDuration, isCanonicalPenaltyReceipt } from '@/lib/penalty-clearance-status';
 
 export const dynamic = 'force-dynamic';
 
@@ -311,7 +311,7 @@ export default async function ClearancePage({
     advances: any[],
     collectibles: any[] = []
   ) => {
-    const unpaidItems: { category: string; itemDescription: string; balanceDue: number }[] = [];
+    const unpaidItems: { category: string; itemDescription: string; balanceDue: number; hoursLate?: number }[] = [];
     const studentDbIdKey = String(student.id || '').trim().toLowerCase();
     const studentNumKey = String(student.studentId || '').trim().toLowerCase();
     const studentNameKey = String(student.fullName || '').trim().toLowerCase();
@@ -448,6 +448,7 @@ export default async function ClearancePage({
         category: `${debt.category} — Previous Period`,
         itemDescription: `${debt.itemDescription} (${debt.originTerm}, ${debt.originAY})`,
         balanceDue: money(debt.balanceDue),
+        ...(debt.hoursLate !== undefined ? { hoursLate: debt.hoursLate } : {}),
       });
     }
     return unpaidItems;
@@ -460,7 +461,7 @@ export default async function ClearancePage({
     const isCryptoValid = verifyClearanceSignature(organization.id, q, ay, term, sigParam);
     let isLiveCleared = false;
     let verifiedStudent: any = null;
-    let liveUnpaid: { category: string; itemDescription: string; balanceDue: number }[] = [];
+    let liveUnpaid: { category: string; itemDescription: string; balanceDue: number; hoursLate?: number }[] = [];
 
     if (isCryptoValid) {
       // 🚀 SECURITY FIX (F49): Verify live database status so revoked/voided clearances cannot pass verification
@@ -576,7 +577,12 @@ export default async function ClearancePage({
                     <ul className="list-group list-group-flush small">
                       {liveUnpaid.map((item, idx) => (
                         <li key={idx} className="list-group-item bg-transparent d-flex justify-content-between px-0 py-1">
-                          <span><strong>{item.category}:</strong> {item.itemDescription}</span>
+                          <span>
+                            <strong>{item.category}:</strong> {item.itemDescription}
+                            {formatPenaltyDuration(item.hoursLate) ? (
+                              <small className="d-block text-muted">Assessed duration: {formatPenaltyDuration(item.hoursLate)} late</small>
+                            ) : null}
+                          </span>
                           <span className="text-danger fw-bold">{fmt(item.balanceDue)}</span>
                         </li>
                       ))}

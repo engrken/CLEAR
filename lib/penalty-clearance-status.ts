@@ -69,14 +69,38 @@ export type ClearancePenaltyRecord = {
   studentId?: unknown;
   activity?: unknown;
   penaltyId?: unknown;
+  hoursLate?: unknown;
+  penaltyType?: unknown;
   fineAmount?: unknown;
   status?: unknown;
 };
 
+export type OutstandingPenaltyItem = {
+  category: "Penalty";
+  itemDescription: string;
+  balanceDue: number;
+  /** Original recorded late duration; absent for flat cash-only late fees. */
+  hoursLate?: number;
+};
+
+export function formatPenaltyDuration(hoursLate: unknown): string | null {
+  const hours = Number(hoursLate);
+  if (!Number.isFinite(hours) || hours <= 0) return null;
+  const totalMinutes = Math.round(hours * 60);
+  if (!Number.isSafeInteger(totalMinutes) || totalMinutes <= 0) return null;
+
+  const wholeHours = Math.floor(totalMinutes / 60);
+  const remainingMinutes = totalMinutes % 60;
+  return [
+    wholeHours > 0 ? `${wholeHours} hr${wholeHours === 1 ? "" : "s"}` : "",
+    remainingMinutes > 0 ? `${remainingMinutes} min${remainingMinutes === 1 ? "" : "s"}` : "",
+  ].filter(Boolean).join(" ");
+}
+
 export function buildOutstandingPenaltyItems(
   student: { id: string; studentId: string },
   penalties: ClearancePenaltyRecord[],
-): { category: "Penalty"; itemDescription: string; balanceDue: number }[] {
+): OutstandingPenaltyItem[] {
   const studentKeys = new Set(
     [student.studentId, student.id]
       .map((value) => String(value ?? "").trim().toLowerCase())
@@ -89,10 +113,17 @@ export function buildOutstandingPenaltyItems(
 
     const activity = String(penalty.activity ?? "").trim();
     const penaltyId = String(penalty.penaltyId ?? "").trim();
+    const hoursLate = Number(penalty.hoursLate);
+    const hasRecordedDuration =
+      String(penalty.penaltyType ?? "").trim().toUpperCase() !== "LATE_FEE" &&
+      Number.isFinite(hoursLate) &&
+      hoursLate > 0;
+
     return [{
       category: "Penalty" as const,
       itemDescription: activity || (penaltyId ? `Fine ${penaltyId}` : "Outstanding fine"),
       balanceDue: Number(penalty.fineAmount),
+      ...(hasRecordedDuration ? { hoursLate } : {}),
     }];
   });
 }

@@ -38,6 +38,7 @@ export const GET = handler(async (req: Request, { params }: Ctx) => {
       unpaidItems: result.unpaidItems.map(i => ({
         label: i.itemDescription, amount: toCentavos(i.balanceDue),
         kind: i.category,
+        ...(i.hoursLate !== undefined ? { hoursLate: i.hoursLate } : {}),
         ...(i.originAy ? { academicYear: i.originAy, term: i.originTerm } : {}),
       })),
       // Officer checks a QR presented by the OTP-verified student, never issues it.

@@ -30,6 +30,8 @@ export type UnpaidItem = {
   category: string;
   itemDescription: string;
   balanceDue: number;
+  /** Original penalty duration, only present for duration-based penalties. */
+  hoursLate?: number;
   originAy?: string;
   originTerm?: string;
 };
@@ -249,6 +251,7 @@ export function evaluateStudentObligations(
       category: `${debt.category} — Previous Period`,
       itemDescription: `${debt.itemDescription} (${debt.originTerm}, ${debt.originAY})`,
       balanceDue: money(debt.balanceDue),
+      ...(debt.hoursLate !== undefined ? { hoursLate: debt.hoursLate } : {}),
       originAy: debt.originAY,
       originTerm: debt.originTerm,
     });

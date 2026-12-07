@@ -12,7 +12,7 @@ import { Text } from './text';
 
 // ------------------------------------------------------------------ ClearanceCard
 /** One unpaid item on an on-hold clearance, in pesos. `period` marks arrears from an earlier term. */
-export type UnpaidLine = { label: string; amount: number; period?: string };
+export type UnpaidLine = { label: string; amount: number; period?: string; hoursLate?: number };
 
 type ClearanceProps = {
   /** Kept for API compatibility; the department shows in the screen header now. */
@@ -42,6 +42,18 @@ const resolutionSteps: Record<StudentHoldReason['kind'], string> = {
   assessment: 'Check the assessment with your department treasurer.',
 };
 
+function formatPenaltyHours(value: number): string | null {
+  if (!Number.isFinite(value) || value <= 0) return null;
+  const totalMinutes = Math.round(value * 60);
+  if (!Number.isSafeInteger(totalMinutes) || totalMinutes <= 0) return null;
+  const hours = Math.floor(totalMinutes / 60);
+  const minutes = totalMinutes % 60;
+  return [
+    hours ? `${hours} hr${hours === 1 ? '' : 's'}` : '',
+    minutes ? `${minutes} min${minutes === 1 ? '' : 's'}` : '',
+  ].filter(Boolean).join(' ');
+}
+
 function VerifiedHoldReasons({ reasons }: { reasons?: StudentHoldReason[] }) {
   if (!Array.isArray(reasons) || !reasons.length) return null;
   return (
@@ -55,6 +67,9 @@ function VerifiedHoldReasons({ reasons }: { reasons?: StudentHoldReason[] }) {
               ? <Money value={reason.amountCentavos / 100} size="sm" />
               : <Text variant="caption" color="inkMuted">Action required</Text>}
           </View>
+          {reason.hoursLate !== undefined && formatPenaltyHours(reason.hoursLate)
+            ? <Text variant="caption" color="inkMuted">Assessed duration: {formatPenaltyHours(reason.hoursLate)} late</Text>
+            : null}
           {reason.academicYear || reason.term
             ? <Text variant="caption" color="inkMuted">{[reason.term, reason.academicYear].filter(Boolean).join(' · ')}</Text>
             : null}
@@ -120,6 +135,7 @@ export function ClearanceCard({ studentName, studentId, status, outstanding = nu
               <View key={`${it.label}-${it.period ?? ''}-${i}`} style={styles.item}>
                 <View style={{ flex: 1, minWidth: 0 }}>
                   <Text variant="bodyStrong">{it.label}</Text>
+                  {it.hoursLate !== undefined && formatPenaltyHours(it.hoursLate) ? <Text variant="caption" color="inkMuted">Assessed duration: {formatPenaltyHours(it.hoursLate)} late</Text> : null}
                   {it.period ? <Text variant="caption" color="inkMuted">{it.period}</Text> : null}
                 </View>
                 <Money value={it.amount} size="sm" />
@@ -155,6 +171,7 @@ export function ClearanceCard({ studentName, studentId, status, outstanding = nu
             <View key={`${it.label}-${it.period ?? ''}-${i}`} style={styles.item}>
               <View style={{ flex: 1, minWidth: 0 }}>
                 <Text variant="bodyStrong" style={{ fontSize: 15 }}>{it.label}</Text>
+                {it.hoursLate !== undefined && formatPenaltyHours(it.hoursLate) ? <Text variant="caption" color="inkMuted">Assessed duration: {formatPenaltyHours(it.hoursLate)} late</Text> : null}
                 {it.period ? <Text variant="caption" color="inkMuted">{it.period}</Text> : null}
               </View>
               <Money value={it.amount} size="sm" />

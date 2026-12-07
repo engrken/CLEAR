@@ -6,6 +6,7 @@ import { clearAlert, clearConfirm, clearPrompt } from "@/lib/clear-dialogs";
 
 import { useState } from "react";
 import { fmt } from "@/lib/utils";
+import { formatPenaltyDuration } from "@/lib/penalty-clearance-status";
 import { submitOnlineRemittance } from "../(protected)/remittances/actions";
 
 interface StudentClearance {
@@ -180,7 +181,7 @@ export default function ClearanceManager({
               <table className="table table-sm align-middle text-body border-secondary">
                 <thead>
                   <tr className="text-muted small border-bottom border-secondary">
-                    <th>Category</th><th>Description</th><th className="text-end">Balance Due</th>
+                    <th>Category</th><th>Description</th><th className="text-end">Hours Late</th><th className="text-end">Balance Due</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -188,6 +189,7 @@ export default function ClearanceManager({
                     <tr key={idx}>
                       <td>{item.category}</td>
                       <td>{item.itemDescription}</td>
+                      <td className="text-end">{formatPenaltyDuration(item.hoursLate) || "—"}</td>
                       <td className="text-end text-danger fw-bold">{fmt(item.balanceDue)}</td>
                     </tr>
                   ))}
