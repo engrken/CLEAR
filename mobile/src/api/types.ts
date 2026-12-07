@@ -211,8 +211,11 @@ export type PenaltyHistoryTransaction = {
   amountCentavos: number;
   minutesRendered: number;
   status: 'recorded' | 'reversed' | 'voided' | 'historical';
-  accountingAY: string;
-  accountingTerm: string;
+  accountingAY?: string;
+  accountingTerm?: string;
+  /** Student-safe period fields; present instead of officer accounting field names. */
+  academicYear?: string;
+  term?: string;
   /** Officer-only. Omitted from the student's OTP-verified projection. */
   receiptNumber?: string;
   balanceBeforeCentavos?: number;
