@@ -205,7 +205,9 @@ export type StudentHoldReason = {
 
 export type PenaltyHistoryTransaction = {
   date: string;
-  method: string;
+  /** Officer projection uses method; student projection uses a privacy-safe type. */
+  method?: string;
+  type?: 'cash_payment' | 'cash_reversal' | 'community_service';
   amountCentavos: number;
   minutesRendered: number;
   status: 'recorded' | 'reversed' | 'voided' | 'historical';
