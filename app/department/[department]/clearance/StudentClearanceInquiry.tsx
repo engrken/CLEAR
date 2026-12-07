@@ -2,12 +2,14 @@
 
 import { useEffect, useRef, useState } from 'react';
 import FirstPartyClearanceQr from './FirstPartyClearanceQr';
+import { formatPenaltyDuration } from '@/lib/penalty-clearance-status';
 
 type Stage = 'identity' | 'code' | 'result';
 type HoldReason = {
   kind: 'enrollment' | 'package' | 'penalty' | 'collectible' | 'previous_period' | 'cash_advance' | 'assessment';
   label: string;
   amountCentavos: number | null;
+  hoursLate?: number;
   academicYear?: string;
   term?: string;
 };
@@ -45,6 +47,7 @@ function validReasons(value: unknown): value is HoldReason[] {
       typeof r.label === 'string' && r.label.length > 0 && r.label.length <= 110 &&
       (r.amountCentavos === null ||
         (typeof r.amountCentavos === 'number' && Number.isSafeInteger(r.amountCentavos) && r.amountCentavos >= 0)) &&
+      (r.hoursLate === undefined || (typeof r.hoursLate === 'number' && Number.isFinite(r.hoursLate) && r.hoursLate > 0 && r.hoursLate <= 100000)) &&
       (r.academicYear === undefined || (typeof r.academicYear === 'string' && r.academicYear.length <= 110)) &&
       (r.term === undefined || (typeof r.term === 'string' && r.term.length <= 110)) &&
       (r.kind !== 'cash_advance' || r.amountCentavos === null) &&
@@ -343,6 +346,11 @@ export default function StudentClearanceInquiry({
                           <span className="badge bg-warning text-dark">Action required</span>
                         )}
                       </div>
+                      {reason.hoursLate !== undefined && (
+                        <p className="small text-muted mb-1">
+                          Assessed duration: {formatPenaltyDuration(reason.hoursLate)} late
+                        </p>
+                      )}
                       {(reason.academicYear || reason.term) && (
                         <p className="small text-muted mb-1">
                           Previous period: {[reason.term, reason.academicYear].filter(Boolean).join(' · ')}
