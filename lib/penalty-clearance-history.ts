@@ -122,16 +122,22 @@ export async function loadPenaltyClearanceHistory(
     prisma.collection.findMany({
       where: {
         organizationId,
-        OR: [
-          { studentId: studentDbId },
-          { studentId: { equals: studentId, mode: "insensitive" } },
-        ],
-        penaltySettlementEvents: { none: {} },
-        arrearPaymentLinks: { none: {} },
-        OR: [
-          { category: { contains: "penalty", mode: "insensitive" } },
-          { itemDescription: { contains: "penalty", mode: "insensitive" } },
-          { itemDescription: { contains: "fine", mode: "insensitive" } },
+        AND: [
+          {
+            OR: [
+              { studentId: studentDbId },
+              { studentId: { equals: studentId, mode: "insensitive" } },
+            ],
+          },
+          { penaltySettlementEvents: { none: {} } },
+          { arrearPaymentLinks: { none: {} } },
+          {
+            OR: [
+              { category: { contains: "penalty", mode: "insensitive" } },
+              { itemDescription: { contains: "penalty", mode: "insensitive" } },
+              { itemDescription: { contains: "fine", mode: "insensitive" } },
+            ],
+          },
         ],
       },
       select: {
