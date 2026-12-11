@@ -2,6 +2,7 @@
 import { prisma } from "@/lib/prisma";
 import { requireTabAccess } from "@/lib/permissions";
 import RealignManager from "./RealignManager";
+import ActivateNextPeriodButton from "./ActivateNextPeriodButton";
 import { CARRIED_GENERAL_FUND, getNextPeriod, getPeriodLedger } from "./ledger";
 import type { Metadata } from "next";
 import { followingAcademicYear, type CalendarByYear } from "@/lib/academic-periods";
@@ -105,6 +106,17 @@ export default async function RealignPage({
         </p>
       </div>
 
+      {organization.activeAy === ay && organization.activeTerm === term && (
+        <ActivateNextPeriodButton
+          department={cleanDepartment}
+          sourceAY={ay}
+          sourceTerm={term}
+          destinationAY={nextPeriod.ay}
+          destinationTerm={nextPeriod.term}
+          ready={destFeeCount > 0 && nextFundRows.length > 0 && !nextLedger.activeRollover &&
+            Math.abs(nextLedger.totalRemaining) < 0.005}
+        />
+      )}
       <RealignManager
         department={cleanDepartment}
         ay={ay}
