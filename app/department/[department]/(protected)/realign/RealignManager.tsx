@@ -121,11 +121,14 @@ export default function RealignManager({
   function destinationForSource(sourceFund: string): string {
     return destinationPlan.mappings.find(mapping =>
       mapping.sourceFund.trim().toLowerCase() === sourceFund.trim().toLowerCase()
-    )?.destinationFund || (
-      destinationPlan.fallbackSources.some(name => name.trim().toLowerCase() === sourceFund.trim().toLowerCase())
-        ? destinationPlan.fallbackFundName
-        : ""
-    );
+    )?.destinationFund ||
+      effectiveDestinationFunds.find(destination =>
+        destination.name.trim().toLowerCase() === sourceFund.trim().toLowerCase()
+      )?.name || (
+        destinationPlan.fallbackSources.some(name => name.trim().toLowerCase() === sourceFund.trim().toLowerCase())
+          ? destinationPlan.fallbackFundName
+          : ""
+      );
   }
 
   function openTransferPreview(event: FormEvent<HTMLFormElement>) {
