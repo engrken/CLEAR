@@ -122,3 +122,29 @@ test('cashier and online remittance flows can target any configured open term', 
   assert.match(submit, /assertAcademicPeriod\(tx, orgId, data\.ay, data\.term\)/);
   assert.match(submit, /selected term has been closed/);
 });
+
+
+test('regular financial writes are limited to the active term or explicitly open previous term', () => {
+  const guard = read('lib/academic-period-guard.ts');
+  const posting = read('lib/financial/authorized-payment.ts');
+  const remittances = read('app/department/[department]/(protected)/remittances/actions.ts');
+  const cash = read('app/department/[department]/(protected)/cashier-remittance/actions.ts');
+  const realign = read('app/department/[department]/(protected)/realign/actions.ts');
+  assert.match(guard, /export async function assertOpenCollectionPeriod/);
+  assert.match(guard, /transition\?\.destinationAY === organization\.activeAy/);
+  assert.match(guard, /transition\?\.destinationTerm === organization\.activeTerm/);
+  assert.match(posting, /assertOpenCollectionPeriod\(tx, org\.id, ay, term\)/);
+  assert.match(remittances, /assertOpenCollectionPeriod/);
+  assert.match(cash, /assertOpenCollectionPeriod/);
+  assert.match(realign, /Direct one-step term closure is disabled/);
+});
+
+test('current student account preserves closed-term historical obligations', () => {
+  const view = read('app/department/[department]/clearance/page.tsx');
+  const debts = read('lib/student-arrears.ts');
+  const closeout = read('app/department/[department]/(protected)/realign/actions.ts');
+  assert.match(view, /listHistoricalDebts\(prisma, organization\.id, ay, term\)/);
+  assert.match(view, /historicalByStudent/);
+  assert.match(closeout, /snapshotHistoricalPackageBalances/);
+  assert.match(closeout, /studentId: student\.studentId/);
+});
