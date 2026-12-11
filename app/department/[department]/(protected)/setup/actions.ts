@@ -515,7 +515,10 @@ export async function reverseRollover(
       return !metadata || metadata.groupId !== groupId || metadata.deferred !== true ||
         metadata.sourceAY !== firstMetadata?.sourceAY || metadata.sourceTerm !== firstMetadata?.sourceTerm ||
         metadata.totalAmountCents !== firstMetadata?.totalAmountCents ||
-        metadata.destinationBalanceBeforeCents === undefined;
+        metadata.destinationBalanceBeforeCents === undefined ||
+        metadata.fallbackFundName !== firstMetadata?.fallbackFundName ||
+        JSON.stringify(metadata.fallbackSources ?? []) !== JSON.stringify(firstMetadata?.fallbackSources ?? []) ||
+        metadata.fallbackDestinationBalanceBeforeCents !== firstMetadata?.fallbackDestinationBalanceBeforeCents;
     }))) {
       throw new Error("Deferred rollover metadata is incomplete or inconsistent. No records were changed.");
     }
@@ -609,6 +612,18 @@ export async function reverseRollover(
         if (currentCents < requiredCents) {
           throw new Error(
             `Cannot reverse the rollover safely: ${transfer.destinationFund} now has ₱${fromCents(currentCents).toFixed(2)}, but at least ₱${fromCents(requiredCents).toFixed(2)} must remain to restore its pre-rollover balance.`
+          );
+        }
+      }
+      if (firstMetadata?.fallbackFundName) {
+        const fallbackPool = destination.funds.find(f =>
+          f.name.trim().toLowerCase() === firstMetadata.fallbackFundName!.trim().toLowerCase()
+        );
+        const currentFallbackCents = toCents(fallbackPool?.balance ?? 0);
+        const fallbackBeforeCents = firstMetadata.fallbackDestinationBalanceBeforeCents ?? 0;
+        if (currentFallbackCents < fallbackBeforeCents) {
+          throw new Error(
+            `Cannot reverse the close-out safely: fallback pool ${firstMetadata.fallbackFundName} has ₱${fromCents(currentFallbackCents).toFixed(2)}, below its pre-close balance of ₱${fromCents(fallbackBeforeCents).toFixed(2)}.`
           );
         }
       }
