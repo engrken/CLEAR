@@ -406,7 +406,7 @@ export default function RealignManager({
             {selectedPeriodIsActive ? (
               <>
                 <p className="small text-muted mb-2">
-                  Keep {term} ({ay}) open for its own collections. First prepare the next term's
+                  Keep {term} ({ay}) open for its own collections. First prepare the next term&apos;s
                   zero-opening funds and fee schedule, then use <strong>Activate Next Period — Keep Current Period Open</strong>
                   above. Activation does not close this term or transfer any balance.
                 </p>
