@@ -142,7 +142,7 @@ export async function transferFunds(department: string, data: TransferRequest) {
  * Disabled legacy single-step rollover. New term activation and previous-term
  * close-out must happen as two explicit officer-controlled operations.
  */
-export async function carryOverTermBalance(department: string, _data: CarryRequest) {
+export async function carryOverTermBalance(department: string) {
   await authorize(department);
   throw new Error(
     "Direct one-step term closure is disabled. Activate the next period while keeping this term open, then use Close Previous Period & Carry Into Active Term after report generation and reconciliation."
