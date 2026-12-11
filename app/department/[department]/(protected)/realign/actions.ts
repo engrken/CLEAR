@@ -466,6 +466,24 @@ export async function carryOverPreviousPeriod(department: string, data: Deferred
     if (destinationNames.some(name => !configuredNames.has(name))) {
       throw new Error("A selected destination pool is not configured for the active period. Configure its zero-opening pool first; no rollover was posted.");
     }
+    const configuredByFoldedName = new Map(configuredDestinationFunds.map(f => [f.fundName.trim().toLowerCase(), f.fundName]));
+    const selectedBySource = new Map(normalizedMappings.map(row => [row.sourceFund, row.destinationFund]));
+    for (const source of sourceBalances) {
+      const selected = selectedBySource.get(source.name);
+      const matching = configuredByFoldedName.get(source.name.trim().toLowerCase());
+      if (matching && selected !== matching) {
+        throw new Error(`The destination period has a matching ${matching} pool. Its balance must remain in that designated fund.`);
+      }
+      if (source.name.trim().toLowerCase() === "general fund") {
+        const generalFund = configuredByFoldedName.get("general fund");
+        if (!generalFund) {
+          throw new Error("Create a zero-opening General Fund pool in the destination period before closing; unrestricted balances cannot be silently assigned to another fund.");
+        }
+        if (selected !== generalFund) {
+          throw new Error("Unrestricted General Fund balances must be carried into the destination General Fund.");
+        }
+      }
+    }
 
     const groupId = randomUUID();
     const total = mappingPlan.totalCents;
@@ -530,4 +548,82 @@ export async function carryOverPreviousPeriod(department: string, data: Deferred
 
   revalidateModule(cleanDepartment);
   return { success: true, ...record };
+}
+
+
+type ActivateNextPeriodRequest = { sourceAY: string; sourceTerm: string; reason: string };
+
+/**
+ * Activate the immediate next academic period for new collections without
+ * closing the current period. The source remains open for ordinary receipts;
+ * no funds or student balances are moved by this operation.
+ */
+export async function activateNextPeriodForCollections(
+  department: string,
+  data: ActivateNextPeriodRequest,
+) {
+  const { cleanDepartment, orgId, actor } = await authorize(department);
+  const sourceAY = textValue(data.sourceAY);
+  const sourceTerm = textValue(data.sourceTerm);
+  const reason = textValue(data.reason);
+  if (!sourceAY || !sourceTerm) throw new Error("Select the currently active source period.");
+  if (!reason || reason.length > 500) throw new Error("An activation reason of 1–500 characters is required.");
+
+  const activatedPeriod = await serializable(async tx => {
+    const upcomingAY = followingAcademicYear(sourceAY);
+    const rows = await tx.academicPeriodConfig.findMany({
+      where: { organizationId: orgId, academicYear: { in: [sourceAY, upcomingAY] } },
+      select: { academicYear: true, mode: true, includeSummer: true },
+    });
+    const calendars: CalendarByYear = Object.fromEntries(rows.map(row => [row.academicYear, {
+      mode: row.mode as "Semester" | "Trimester" | "FullYear", includeSummer: row.includeSummer,
+    }]));
+    if (!isValidPeriod(sourceAY, sourceTerm, configurationForYear(sourceAY, calendars))) {
+      throw new Error("The selected source term is not enabled in the organization's academic calendar.");
+    }
+    const next = getNextPeriod(sourceAY, sourceTerm, calendars);
+    const orgState = await tx.organization.findUnique({
+      where: { id: orgId }, select: { activeAy: true, activeTerm: true },
+    });
+    if (!orgState || orgState.activeAy !== sourceAY || orgState.activeTerm !== sourceTerm) {
+      throw new Error("Only the currently active term can activate its immediate successor.");
+    }
+    const sourceLedger = await getPeriodLedger(tx, orgId, sourceAY, sourceTerm);
+    if (sourceLedger.activeRollover) throw new Error("The current term is already closed by a carry-over.");
+    const destinationLedger = await getPeriodLedger(tx, orgId, next.ay, next.term);
+    if (destinationLedger.activeRollover || toCents(destinationLedger.totalRemaining) !== 0) {
+      throw new Error("The next term must have zero opening fund balances and no prior rollover before it can be activated.");
+    }
+    const [fundCount, feeCount, collections, penalties, collectibles, advances, audits, cashier, remittances, closure] = await Promise.all([
+      tx.fund.count({ where: { organizationId: orgId, academicYear: next.ay, term: next.term } }),
+      tx.collectionSetup.count({ where: { organizationId: orgId, academicYear: next.ay, term: next.term } }),
+      tx.collection.count({ where: { organizationId: orgId, academicYear: next.ay, term: next.term } }),
+      tx.penalty.count({ where: { organizationId: orgId, academicYear: next.ay, term: next.term } }),
+      tx.collectible.count({ where: { organizationId: orgId, academicYear: next.ay, term: next.term } }),
+      tx.cashAdvance.count({ where: { organizationId: orgId, academicYear: next.ay, term: next.term } }),
+      tx.audit.count({ where: { organizationId: orgId, academicYear: next.ay, term: next.term } }),
+      tx.cashierRemittance.count({ where: { organizationId: orgId, academicYear: next.ay, term: next.term } }),
+      tx.onlineRemittance.count({ where: { organizationId: orgId, academicYear: next.ay, term: next.term } }),
+      tx.academicPeriodTransition.findFirst({ where: { organizationId: orgId, sourceAY: next.ay, sourceTerm: next.term, status: "Closed" }, select: { id: true } }),
+    ]);
+    if (closure) throw new Error("The next term has a previous close-out. An authorized reversal is required before activation.");
+    if (fundCount === 0 || feeCount === 0) {
+      throw new Error("Prepare the next term's zero-opening fund pools and fee schedule in System Setup before activating collections.");
+    }
+    if ([collections, penalties, collectibles, advances, audits, cashier, remittances].some(count => count > 0)) {
+      throw new Error("The next term already contains financial transactions or remittances. Reconcile it before activation; no period was changed.");
+    }
+    const changed = await tx.organization.updateMany({
+      where: { id: orgId, activeAy: sourceAY, activeTerm: sourceTerm },
+      data: { activeAy: next.ay, activeTerm: next.term },
+    });
+    if (changed.count !== 1) throw new Error("The active period changed concurrently. Activation was rolled back.");
+    await tx.systemLog.create({ data: {
+      organizationId: orgId, user: actor, action: "ACTIVATE_NEXT_PERIOD_FOR_COLLECTIONS",
+      details: `Activated ${next.term} (${next.ay}) while ${sourceTerm} (${sourceAY}) remains open for regular collections. No previous-period balance was carried over. Reason: ${reason}`,
+    } });
+    return next;
+  });
+  revalidateModule(cleanDepartment);
+  return { success: true, academicYear: activatedPeriod.ay, term: activatedPeriod.term };
 }
