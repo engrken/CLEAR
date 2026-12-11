@@ -1,4 +1,4 @@
-/** Historic assessed debt. No imaginary package fees are generated for prior periods. */
+/** Historical student-linked balances: penalties, collectible assessments, and mandatory package balances materialized at period close. Unlinked organization-wide dues are never assigned to students by inference. */
 import type { Prisma } from "@prisma/client";
 import { academicYearStart, configurationForYear, periodsFor, type CalendarByYear } from "@/lib/academic-periods";
 import { decodeStudentDue, activeCollectibleDue } from "@/app/department/[department]/(protected)/collectibles/due-link";
