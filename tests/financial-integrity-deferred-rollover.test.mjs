@@ -216,6 +216,8 @@ test('Realign UI previews matching pools and automatic previous-term General Fun
   assert.match(client, /deferredRolloverAvailable/);
   assert.match(client, /carryOverPreviousPeriod/);
   assert.match(client, /resolveDeferredFundDestinations/);
+  assert.match(client, /effectiveDestinationFunds/);
+  assert.match(client, /PENALTY_FUND_NAME/);
   assert.match(client, /General Fund fallback/);
   assert.match(client, /destinationGroups/);
   assert.match(client, /Existing active-term\s+receipts, expenses, opening balances and collection fees are preserved/i);
@@ -224,6 +226,7 @@ test('Realign UI previews matching pools and automatic previous-term General Fun
   assert.match(action, /deferredGeneralFundPoolName/);
   assert.match(action, /initialAllocation: 0/);
   assert.match(action, /fallbackPoolCreated/);
+  assert.match(action, /PENALTY_FUND_NAME/);
   assert.match(action, /fallbackDestinationBalanceBeforeCents/);
   const policy = read('app/department/[department]/(protected)/setup/fund-policy.ts');
   assert.match(policy, /meta\.fallbackFundName/);
