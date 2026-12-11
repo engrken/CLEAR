@@ -66,3 +66,79 @@ export function groupDeferredRolloverPools(
   }
   return { totalCents, destinations };
 }
+
+export type DeferredFundDestinationPlan = {
+  fallbackFundName: string;
+  fallbackRequired: boolean;
+  fallbackSources: string[];
+  mappings: DeferredFundMapping[];
+};
+
+/**
+ * One fallback General Fund per closed source period. Including the AY avoids
+ * merging identically named semesters from different academic years.
+ */
+export function deferredGeneralFundPoolName(sourceTerm: string, sourceAY: string): string {
+  const term = String(sourceTerm ?? "").trim();
+  const ay = String(sourceAY ?? "").trim();
+  if (!term || !ay) throw new Error("A source term and academic year are required for the fallback General Fund.");
+  return `General Fund (${term}, ${ay})`;
+}
+
+/**
+ * Resolve every source fund deterministically. Matching active-term pools keep
+ * their identity; all unmatched funds share one source-period General Fund.
+ * Zero-balance pools participate in fallback creation so historical arrears
+ * still have a valid destination even when no cash was left in that pool.
+ */
+export function resolveDeferredFundDestinations(
+  sourceFundNames: string[],
+  positiveBalances: DeferredSourceBalance[],
+  configuredDestinationNames: string[],
+  fallbackName: string,
+): DeferredFundDestinationPlan {
+  if (!Array.isArray(sourceFundNames) || sourceFundNames.length === 0) {
+    throw new Error("Source fund pools are required to resolve deferred destinations.");
+  }
+  const destinations = new Map<string, string>();
+  for (const value of configuredDestinationNames) {
+    const name = String(value ?? "").trim();
+    const key = name.toLowerCase();
+    if (!name) continue;
+    if (destinations.has(key)) throw new Error(`Duplicate destination fund name: ${name}.`);
+    destinations.set(key, name);
+  }
+  const seen = new Set<string>();
+  for (const value of sourceFundNames) {
+    const name = String(value ?? "").trim();
+    const key = name.toLowerCase();
+    if (!name || seen.has(key)) throw new Error("Source fund names must be non-empty and unique.");
+    seen.add(key);
+  }
+  const canonicalFallback = destinations.get(String(fallbackName ?? "").trim().toLowerCase()) ||
+    String(fallbackName ?? "").trim();
+  if (!canonicalFallback) throw new Error("The fallback General Fund name is invalid.");
+  const fallbackSources = sourceFundNames
+    .map(name => String(name).trim())
+    .filter(name => !destinations.has(name.toLowerCase()));
+  const mappings = positiveBalances.map(source => {
+    const name = String(source?.name ?? "").trim();
+    const cents = source?.cents;
+    if (!seen.has(name.toLowerCase()) || !Number.isSafeInteger(cents) || cents <= 0) {
+      throw new Error("Positive source balances must match a configured source pool and use whole centavos.");
+    }
+    return {
+      sourceFund: name,
+      destinationFund: destinations.get(name.toLowerCase()) || canonicalFallback,
+    };
+  });
+  if (new Set(mappings.map(row => row.sourceFund.toLowerCase())).size !== mappings.length) {
+    throw new Error("A positive source fund is mapped more than once.");
+  }
+  return {
+    fallbackFundName: canonicalFallback,
+    fallbackRequired: fallbackSources.length > 0,
+    fallbackSources,
+    mappings,
+  };
+}
