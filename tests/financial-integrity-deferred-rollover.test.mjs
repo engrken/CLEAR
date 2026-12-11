@@ -229,7 +229,7 @@ test('Realign UI previews matching pools and automatic previous-term General Fun
   assert.match(action, /fallbackPoolCreated/);
   assert.match(action, /PENALTY_FUND_NAME/);
   assert.match(action, /fallbackDestinationBalanceBeforeCents/);
-  assert.match(action, /sourceTotalCents >= 0/);
+  assert.match(action, /sourceTotalCents < 0/);
   assert.match(action, /amountCents: 0, splits: \[\]/);
   assert.match(client, /zeroValueMarker/);
   const policy = read('app/department/[department]/(protected)/setup/fund-policy.ts');
