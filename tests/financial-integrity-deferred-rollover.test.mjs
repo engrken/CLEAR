@@ -116,16 +116,22 @@ test('group reversal is all-or-nothing and does not roll the active period backw
   assert.match(reverse, /Prisma\.TransactionIsolationLevel\.Serializable/);
 });
 
-test('Realign UI offers deferred pool mapping only for an active immediate successor', () => {
+test('Realign UI requires identically named fund pools for an active immediate successor', () => {
   const page = read('app/department/[department]/(protected)/realign/page.tsx');
   const client = read('app/department/[department]/(protected)/realign/RealignManager.tsx');
   assert.match(page, /organization\.activeAy === nextPeriod\.ay/);
   assert.match(page, /organization\.activeTerm === nextPeriod\.term/);
   assert.match(client, /deferredRolloverAvailable/);
   assert.match(client, /carryOverPreviousPeriod/);
-  assert.match(client, /Select destination pool/);
+  assert.match(client, /destinationForSource/);
+  assert.match(client, /identically named fund/);
+  assert.match(client, /missingDestinationFunds/);
+  assert.doesNotMatch(client, /setDeferredMappings/);
   assert.match(client, /destinationGroups/);
-  assert.match(client, /existing destination fee configuration, collections, expenses and opening balances are not replaced/i);
+  assert.match(client, /Existing active-term\s+receipts, expenses, opening balances and collection fees are preserved/i);
+  const action = read('app/department/[department]/(protected)/realign/actions.ts');
+  assert.match(action, /Create an identically named/);
+  assert.match(action, /Every designated pool must continue, even when its remaining balance is zero/);
 });
 
 test('Setup shows a grouped rollover and Vercel skips a preview for this accounting patch branch', () => {
@@ -134,4 +140,5 @@ test('Setup shows a grouped rollover and Vercel skips a preview for this account
   assert.match(setup, /metadata\?\.groupId \|\| transfer\.id/);
   assert.match(setup, /fullyReversed/);
   assert.equal(config.git.deploymentEnabled['feat/clear-deferred-semester-rollover-20261211'], false);
+  assert.equal(config.git.deploymentEnabled['feat/clear-dual-term-collection-20261211'], false);
 });

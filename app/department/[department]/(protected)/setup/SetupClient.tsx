@@ -405,8 +405,8 @@ export default function SetupClient({
           </div>
         </div>
         <p className="small text-muted mt-2 mb-0">
-          Select the period you want to reconcile or close. When its immediate next period is already active,
-          Realignment will offer a deferred close-out that maps the remaining balances into the active term&apos;s existing fund pools.
+          Select the period you want to reconcile or close. The previous period remains open for collections after the next term is activated.
+          Realignment offers a manual close-out when the officer has generated its report and is ready to carry each balance into the identically named active-term fund pool.
         </p>
       </div>
 

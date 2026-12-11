@@ -96,7 +96,7 @@ Each tenant can configure its calendar **per academic year**:
 
 - Calendars are set during tenant provisioning and can be configured for future academic years.
 - Financially active historical periods cannot be renamed or silently reclassified.
-- The **Close → Carry Over → Open** workflow records the source-period closure, carries verified *available* funds into the next period's **General Fund**, and activates the destination academic year and term. A legitimate zero-balance close does not fabricate a transfer.
+- **Dual-term collection:** activate the immediate next academic period while the prior term remains open for regular payments in its own ledger. An authorized officer later generates the prior-term report, reconciles it, and manually carries each remaining balance into the identically named fund pool in the active term. The prior term closes only after a successful carry-over; it does not switch the active period backwards or consolidate designated funds into General Fund.
 - A rollover may retain eligible fee settings or leave the destination period for manual Fee Setup; applicable accounting and authorization guards still apply.
 - Ordinary financial posting to formally closed periods is blocked.
 - Unpaid **recorded** penalties and assessed collectibles remain tied to their originating period and can hold clearance in later terms or years. Paying an earlier debt posts a **new OR in the active period** and links it to the original obligation.
@@ -454,7 +454,7 @@ Additional `scripts/test-*.cjs`, `scripts/verify-*.cjs`, and read-only audit uti
 ### Manual acceptance checklist (staging test data)
 
 - [ ] Tenant onboarding: create Full Year, Semester, and Trimester test organizations; verify first period and permissions.
-- [ ] Academic-year transition: close a period, carry available funds to next General Fund, activate the correct period; ensure old-period posting is blocked.
+- [ ] Dual-term collection transition: activate the immediate next period while the prior period remains open for regular payments; later close it only after manual report reconciliation and fund carry-over. Preserve designated pools and retain unpaid student obligations as linked historical balances.
 - [ ] Historical arrears: unpaid prior-year assessed penalties/collectibles hold clearance; current-year OR settles the original obligation.
 - [ ] Fee Setup: standalone/package funds align with Collections and Collectibles.
 - [ ] Collections: split payments, OR uniqueness, fund posting, correct student, and receipt history reprint.

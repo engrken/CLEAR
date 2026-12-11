@@ -7,7 +7,7 @@ import { revalidatePath } from "next/cache";
 import { randomUUID } from "node:crypto";
 import { Prisma } from "@prisma/client";
 import { getPeriodLedger, toCents } from "../realign/ledger";
-import { assertAcademicPeriod } from "@/lib/academic-period-guard";
+import { assertOpenCollectionPeriod } from "@/lib/academic-period-guard";
 import { enqueueAccountingNotice, scheduleDigitalReceiptDispatch } from "@/lib/digital-receipts";
 
 function parseMoney(value: unknown): number {
@@ -60,7 +60,7 @@ export async function issueCashAdvance(
   const advanceId = `CA-${randomUUID().split("-")[0].toUpperCase()}-${Date.now().toString(36).toUpperCase()}`;
 
   await prisma.$transaction(async (tx) => {
-    await assertAcademicPeriod(tx, organization.id, ay, term);
+    await assertOpenCollectionPeriod(tx, organization.id, ay, term);
     const ledger = await getPeriodLedger(tx, organization.id, ay, term);
     if (ledger.activeRollover) throw new Error("This term has been carried forward. Reverse its rollover before posting new advances.");
     const source = ledger.funds.find((f) => f.name === fundSource);

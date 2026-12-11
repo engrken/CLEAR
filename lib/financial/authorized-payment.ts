@@ -14,7 +14,7 @@ import { getPeriodLedger, toCents } from "@/app/department/[department]/(protect
 import { applyPaymentToStudentCollectibles } from "@/app/department/[department]/(protected)/collectibles/due-link";
 import { PENALTY_FUND_NAME } from "@/lib/penalty-fund";
 import { ensurePenaltyFund } from "@/lib/penalty-fund.server";
-import { assertAcademicPeriod } from "@/lib/academic-period-guard";
+import { assertOpenCollectionPeriod } from "@/lib/academic-period-guard";
 
 const PACKAGE_NAME = "Departmental Fee Package (All Items)";
 
@@ -99,7 +99,7 @@ export async function postAuthorizedPayment(
         paymentType: string; itemDescription: string;
       };
     }
-    await assertAcademicPeriod(tx, org.id, ay, term);
+    await assertOpenCollectionPeriod(tx, org.id, ay, term);
     const ledger = await getPeriodLedger(tx, org.id, ay, term);
     if (ledger.activeRollover) throw new Error("This academic term is closed by a carry-over. Reverse the rollover before recording payments.");
 
@@ -329,11 +329,19 @@ export async function postAuthorizedPayment(
         details: `Penalty ${penalty.penaltyId}; OR ${orNumber}; student ${student.studentId}; collected ₱${paid.toFixed(2)}; before ₱${(before / 100).toFixed(2)}; after ₱${(after / 100).toFixed(2)}; ${newStatus}; ${ay} ${term}.`,
       } });
     }
-    if (!penaltyId && itemDescription !== PACKAGE_NAME) {
-      await applyPaymentToStudentCollectibles(tx, {
-        organizationId: org.id, academicYear: ay, term,
-        studentId: student.studentId, category: category, itemDescription, amountCents: paidCents,
-      });
+    if (!penaltyId) {
+      // If a previously closed term is formally reopened, ordinary cashier
+      // payments must reduce the same student-linked historical collectibles
+      // that were materialized at the prior close-out. Apply each package line
+      // separately so balances remain tied to their original fee item.
+      for (const entry of entries) {
+        await applyPaymentToStudentCollectibles(tx, {
+          organizationId: org.id, academicYear: ay, term,
+          studentId: student.studentId, category,
+          itemDescription: entry.name,
+          amountCents: entry.paidCents,
+        });
+      }
     }
     await tx.systemLog.create({ data: {
       organizationId: org.id, user: officerName, action: "RECORD_PAYMENT",

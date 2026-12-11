@@ -8,7 +8,7 @@ import { requireTabAccess } from "@/lib/permissions";
 import { revalidatePath } from "next/cache";
 import { getPeriodLedger } from "../realign/ledger";
 import { activeCollectibleDue, decodeStudentDue } from "./due-link";
-import { assertAcademicPeriod } from "@/lib/academic-period-guard";
+import { assertOpenCollectionPeriod } from "@/lib/academic-period-guard";
 import { voidStudentCollectibleAssessment } from "./assessment-void";
 
 function required(value: unknown, name: string): string {
@@ -66,7 +66,7 @@ export async function assessStudentDue(department: string, data: {
   const period = { organizationId, academicYear: ay, term };
   let details = "";
   await prisma.$transaction(async (tx) => {
-    await assertAcademicPeriod(tx, organizationId, ay, term);
+    await assertOpenCollectionPeriod(tx, organizationId, ay, term);
     const ledger = await getPeriodLedger(tx, organizationId, ay, term);
     if (ledger.activeRollover) {
       throw new Error("This period is closed by a term rollover; new receivables cannot be assessed.");
@@ -221,7 +221,7 @@ export async function voidCollectibleAssessment(
         if (due.academicYear !== ay || due.term !== term) {
           throw new Error("The assessment belongs to a different academic period. Refresh before continuing.");
         }
-        await assertAcademicPeriod(tx, organizationId, ay, term);
+        await assertOpenCollectionPeriod(tx, organizationId, ay, term);
         const ledger = await getPeriodLedger(tx, organizationId, ay, term);
         if (ledger.activeRollover) {
           throw new Error("This academic period is closed; reopen it through the authorized rollover procedure before reversing assessments.");

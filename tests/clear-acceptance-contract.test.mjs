@@ -67,3 +67,89 @@ test('historical student arrears use tenant-scoped canonical marker with double-
   assert.match(src, /decodeStudentDue\(due\.status\)/);
   assert.match(src, /organizationId, balanceDue: \{ gt: 0 \}/);
 });
+
+
+test('dual-term activation keeps the prior term open until manual carry-over', () => {
+  const action = read('app/department/[department]/(protected)/realign/actions.ts');
+  const collections = read('app/department/[department]/(protected)/collections/page.tsx');
+  const arrears = read('lib/student-arrears.ts');
+  const guard = read('lib/academic-period-guard.ts');
+  assert.match(action, /activateNextPeriodForCollections/);
+  assert.match(action, /status: "OpenForCollections"/);
+  assert.match(action, /ACTIVATE_NEXT_PERIOD_FOR_COLLECTIONS/);
+  assert.match(action, /reportPrepared !== true/);
+  assert.match(action, /Manual source-period summary report was confirmed generated through Reports/);
+  assert.match(collections, /academicPeriodTransition\.findMany/);
+  assert.match(collections, /OpenForCollections/);
+  assert.match(collections, /openPeriods/);
+  assert.match(collections, /Accounting period for this payment/);
+  assert.match(arrears, /previousClosure\?\.status === "OpenForCollections"/);
+  assert.match(arrears, /previousClosure\?\.status === "Reopened"/);
+  assert.match(guard, /status: "Closed"/);
+});
+
+test('designated fund carry-over never silently falls back to General Fund', () => {
+  const manager = read('app/department/[department]/(protected)/realign/RealignManager.tsx');
+  const action = read('app/department/[department]/(protected)/realign/actions.ts');
+  assert.match(manager, /function destinationForSource[\s\S]*?sourceFund\.trim\(\)\.toLowerCase\(\)/);
+  assert.doesNotMatch(manager, /destinationFunds\.find\(destination => destination\.name\.toLowerCase\(\) === "general fund"\)/);
+  assert.match(manager, /missingDestinationFunds/);
+  assert.match(manager, /same designated fund/);
+  assert.match(action, /Create an identically named/);
+  assert.match(action, /Every designated pool must continue, even when its remaining balance is zero/);
+  assert.match(action, /Unrestricted General Fund balances must remain in the destination General Fund/);
+});
+
+
+test('closed-term package balances survive as student-linked historical obligations', () => {
+  const closeout = read('app/department/[department]/(protected)/realign/actions.ts');
+  const arrears = read('app/department/[department]/(protected)/collections/arrears/actions.ts');
+  const debts = read('lib/student-arrears.ts');
+  assert.match(closeout, /snapshotHistoricalPackageBalances/);
+  assert.match(closeout, /enrollmentStatus: \{ equals: "Enrolled"/);
+  assert.match(closeout, /Outstanding\\|SID:/);
+  assert.match(closeout, /tx\.collectible\.createMany/);
+  assert.match(arrears, /parseRolloverMetadata/);
+  assert.match(arrears, /mappedDestinations/);
+  assert.match(debts, /OpenForCollections/);
+});
+
+test('cashier and online remittance flows can target any configured open term', () => {
+  const cashier = read('app/department/[department]/(protected)/collections/page.tsx');
+  const publicClearance = read('app/department/[department]/clearance/page.tsx');
+  const queue = read('app/department/[department]/(protected)/remittances/page.tsx');
+  const submit = read('app/department/[department]/(protected)/remittances/actions.ts');
+  assert.match(cashier, /name="period"/);
+  assert.match(publicClearance, /name="collectionPeriod"/);
+  assert.match(publicClearance, /academicYear: publicAY/);
+  assert.match(queue, /name="period"/);
+  assert.match(submit, /assertOpenCollectionPeriod\(tx, orgId, data\.ay, data\.term\)/);
+  assert.match(submit, /selected term has been closed/);
+});
+
+
+test('regular financial writes are limited to the active term or explicitly open previous term', () => {
+  const guard = read('lib/academic-period-guard.ts');
+  const posting = read('lib/financial/authorized-payment.ts');
+  const remittances = read('app/department/[department]/(protected)/remittances/actions.ts');
+  const cash = read('app/department/[department]/(protected)/cashier-remittance/actions.ts');
+  const realign = read('app/department/[department]/(protected)/realign/actions.ts');
+  assert.match(guard, /export async function assertOpenCollectionPeriod/);
+  assert.match(guard, /transition\?\.destinationAY === organization\.activeAy/);
+  assert.match(guard, /transition\?\.destinationTerm === organization\.activeTerm/);
+  assert.match(posting, /assertOpenCollectionPeriod\(tx, org\.id, ay, term\)/);
+  assert.match(remittances, /assertOpenCollectionPeriod/);
+  assert.match(cash, /assertOpenCollectionPeriod/);
+  assert.match(realign, /Direct one-step term closure is disabled/);
+});
+
+test('current student account preserves closed-term historical obligations', () => {
+  const view = read('app/department/[department]/clearance/page.tsx');
+  const debts = read('lib/student-arrears.ts');
+  const closeout = read('app/department/[department]/(protected)/realign/actions.ts');
+  assert.match(view, /listHistoricalDebts\(prisma, organization\.id, ay, term\)/);
+  assert.match(view, /historicalByStudent/);
+  assert.match(debts, /OpenForCollections/);
+  assert.match(closeout, /snapshotHistoricalPackageBalances/);
+  assert.match(closeout, /encodeURIComponent\(student\.studentId\)/);
+});

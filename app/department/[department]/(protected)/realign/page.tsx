@@ -2,7 +2,8 @@
 import { prisma } from "@/lib/prisma";
 import { requireTabAccess } from "@/lib/permissions";
 import RealignManager from "./RealignManager";
-import { CARRIED_GENERAL_FUND, getNextPeriod, getPeriodLedger } from "./ledger";
+import ActivateNextPeriodButton from "./ActivateNextPeriodButton";
+import { getNextPeriod, getPeriodLedger } from "./ledger";
 import type { Metadata } from "next";
 import { followingAcademicYear, type CalendarByYear } from "@/lib/academic-periods";
 
@@ -61,30 +62,47 @@ export default async function RealignPage({
     );
   }
 
-  const [sourceFeeCount, destFeeCount, sourceLedger, nextLedger, nextFundRows] = await Promise.all([
-    prisma.collectionSetup.count({ where: { organizationId: organization.id, academicYear: ay, term } }),
-    prisma.collectionSetup.count({ where: { organizationId: organization.id, academicYear: nextPeriod.ay, term: nextPeriod.term } }),
+  const [destFeeRows, sourceLedger, nextLedger, nextFundRows] = await Promise.all([
+    prisma.collectionSetup.findMany({
+      where: { organizationId: organization.id, academicYear: nextPeriod.ay, term: nextPeriod.term },
+      select: { targetFund: true },
+    }),
     getPeriodLedger(prisma, organization.id, ay, term),
     getPeriodLedger(prisma, organization.id, nextPeriod.ay, nextPeriod.term),
     prisma.fund.findMany({
       where: { organizationId: organization.id, academicYear: nextPeriod.ay, term: nextPeriod.term },
-      select: { fundName: true },
+      select: { fundName: true, initialAllocation: true },
       orderBy: { fundName: "asc" },
     }),
   ]);
+  const nextFundNames = new Set(nextFundRows.map(row => row.fundName.trim().toLowerCase()));
+  const destinationFeeTargetsReady = destFeeRows.length > 0 &&
+    destFeeRows.every(row => Boolean(row.targetFund?.trim()) && nextFundNames.has(row.targetFund.trim().toLowerCase()));
+  const destinationFundAllocationsReady = nextFundRows.length > 0 &&
+    nextFundRows.every(row => Math.round(Number(row.initialAllocation ?? 0) * 100) === 0);
+  const destinationReady = destinationFeeTargetsReady && destinationFundAllocationsReady &&
+    !nextLedger.activeRollover && !nextLedger.hasNegativeFunds &&
+    Math.abs(nextLedger.totalRemaining) < 0.005;
 
-  const destinationBalance =
-    nextLedger.funds.find(f => f.name === CARRIED_GENERAL_FUND)?.balance ?? 0;
   const destinationFunds = nextFundRows.map(row => ({
     name: row.fundName,
     balance: nextLedger.funds.find(f => f.name === row.fundName)?.balance ?? 0,
   }));
-  // Deferred close-out is offered only when the selected source's immediate
-  // successor is already the tenant's active period.
+  // Close-out is available only for a period explicitly kept open when its
+  // immediate successor was activated (or reopened by a valid reversal).
+  const sourceTransition = await prisma.academicPeriodTransition.findUnique({
+    where: { organizationId_sourceAY_sourceTerm: {
+      organizationId: organization.id, sourceAY: ay, sourceTerm: term,
+    } },
+    select: { status: true, destinationAY: true, destinationTerm: true },
+  });
   const deferredRolloverAvailable =
     (organization.activeAy !== ay || organization.activeTerm !== term) &&
     organization.activeAy === nextPeriod.ay &&
-    organization.activeTerm === nextPeriod.term;
+    organization.activeTerm === nextPeriod.term &&
+    ["OpenForCollections", "Reopened"].includes(String(sourceTransition?.status || "")) &&
+    sourceTransition?.destinationAY === organization.activeAy &&
+    sourceTransition?.destinationTerm === organization.activeTerm;
 
   return (
     <div className="module card p-3 p-md-4 border-secondary shadow-sm bg-body text-body">
@@ -94,9 +112,9 @@ export default async function RealignPage({
           Fund Realignments &amp; Term Carry-Over
         </h5>
         <p className="text-muted small mb-1">
-          Review fund balances and realign pools, close the active period sequentially, or close a previous
-          period into the already-active next term. Deferred close-outs preserve existing destination collections,
-          opening balances and fee setup. Recorded student arrears remain outstanding.
+          Activate the next term while keeping this period open for collections, then close the previous
+          term manually after report generation and reconciliation. Carry-over preserves each fund&apos;s designation,
+          the active term&apos;s existing activity and fee setup, and all unpaid student obligations.
         </p>
         <p className="text-muted small mb-0">
           Before closing a final term, choose the next school year&apos;s Full-Year, Semester, or
@@ -105,6 +123,16 @@ export default async function RealignPage({
         </p>
       </div>
 
+      {organization.activeAy === ay && organization.activeTerm === term && (
+        <ActivateNextPeriodButton
+          department={cleanDepartment}
+          sourceAY={ay}
+          sourceTerm={term}
+          destinationAY={nextPeriod.ay}
+          destinationTerm={nextPeriod.term}
+          ready={destinationReady}
+        />
+      )}
       <RealignManager
         department={cleanDepartment}
         ay={ay}
@@ -115,9 +143,6 @@ export default async function RealignPage({
         cashierBalance={sourceLedger.cashierBalance}
         negativeFunds={sourceLedger.negativeFunds}
         nextPeriod={nextPeriod}
-        sourceFeeCount={sourceFeeCount}
-        destinationFeeCount={destFeeCount}
-        destinationGeneralBalance={destinationBalance}
         destinationFunds={destinationFunds}
         selectedPeriodIsActive={organization.activeAy === ay && organization.activeTerm === term}
         deferredRolloverAvailable={deferredRolloverAvailable}

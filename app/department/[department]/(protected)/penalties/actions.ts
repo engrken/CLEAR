@@ -9,7 +9,7 @@ import { requireTabAccess } from "@/lib/permissions";
 import { revalidatePath } from "next/cache";
 import { getPeriodLedger } from "../realign/ledger";
 import { ensurePenaltyFund } from "@/lib/penalty-fund.server";
-import { assertAcademicPeriod } from "@/lib/academic-period-guard";
+import { assertOpenCollectionPeriod } from "@/lib/academic-period-guard";
 
 const norm = (value: unknown): string => String(value ?? "").trim();
 const isVoided = (value: unknown): boolean => /VOID|CANCEL/i.test(norm(value));
@@ -87,7 +87,7 @@ async function requireOpenPeriod(
   ay: string,
   term: string,
 ) {
-  await assertAcademicPeriod(tx, organizationId, ay, term);
+  await assertOpenCollectionPeriod(tx, organizationId, ay, term);
   const ledger = await getPeriodLedger(tx, organizationId, ay, term);
   if (ledger.activeRollover) {
     throw new Error("This term was already carried over. Reverse the rollover before changing penalty records.");

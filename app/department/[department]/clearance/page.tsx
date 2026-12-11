@@ -139,6 +139,7 @@ export default async function ClearancePage({
     term?: string;
     q?: string;
     sig?: string;
+    collectionPeriod?: string;
   }>;
 }) {
   const { department } = await params;
@@ -157,7 +158,7 @@ export default async function ClearancePage({
         <main className="flex-grow-1 p-4 d-flex align-items-center justify-content-center">
           <div className="alert alert-danger p-4 shadow-sm border-secondary text-center">
             <h4 className="fw-bold mb-2">Department Not Found</h4>
-            <p className="small mb-0">The department '{decodeURIComponent(department)}' does not exist.</p>
+            <p className="small mb-0">The department &apos;{decodeURIComponent(department)}&apos; does not exist.</p>
           </div>
         </main>
       </div>
@@ -200,18 +201,52 @@ export default async function ClearancePage({
     // Clean legacy bookmarked ?q= URLs without echoing IDs into SSR HTML.
     if (q || sigParam) redirect(`${basePath}/clearance`);
 
-    // Preserve the existing public GCash/Maya receipt-upload workflow without
-    // reopening anonymous clearance or roster lookups. Only public fee-setup
-    // metadata and the term-closed flag are needed for the proof form.
+    // Public payment proofs may target any still-open configured term. This
+    // does not expose private student balances or change which term is active.
+    const explicitlyOpenPrevious = await prisma.academicPeriodTransition.findMany({
+      where: { organizationId: organization.id,
+        status: { in: ["OpenForCollections", "Reopened"] },
+        destinationAY: organization.activeAy, destinationTerm: organization.activeTerm },
+      select: { sourceAY: true, sourceTerm: true },
+    });
+    const publicOpenPeriods = [
+      { ay: organization.activeAy, term: organization.activeTerm },
+      ...explicitlyOpenPrevious.map(period => ({ ay: period.sourceAY, term: period.sourceTerm })),
+    ].filter((period, index, rows) =>
+      rows.findIndex(item => item.ay === period.ay && item.term === period.term) === index
+    );
+    const requestedPublicPeriod = (() => {
+      try {
+        const parsed = JSON.parse(String(resolvedSearch.collectionPeriod || ""));
+        if (Array.isArray(parsed) && parsed.length === 2 &&
+            typeof parsed[0] === "string" && typeof parsed[1] === "string") {
+          return { ay: parsed[0], term: parsed[1] };
+        }
+      } catch { /* older bookmarks can still use ay/term */ }
+      return resolvedSearch.ay && resolvedSearch.term
+        ? { ay: resolvedSearch.ay, term: resolvedSearch.term } : null;
+    })();
+    const publicSelectedPeriod = (requestedPublicPeriod && publicOpenPeriods.find(period =>
+      period.ay === requestedPublicPeriod.ay && period.term === requestedPublicPeriod.term
+    )) || publicOpenPeriods.find(period =>
+      period.ay === organization.activeAy && period.term === organization.activeTerm
+    ) || { ay: organization.activeAy, term: organization.activeTerm };
+    const publicPeriodUnavailable = Boolean(requestedPublicPeriod &&
+      !publicOpenPeriods.some(period => period.ay === requestedPublicPeriod.ay && period.term === requestedPublicPeriod.term));
+    const publicAY = publicSelectedPeriod.ay;
+    const publicTerm = publicSelectedPeriod.term;
+
+    // Preserve the existing public proof workflow; fee details are read only
+    // from the selected open period's actual Fee Setup.
     const publicFeeSetups = await prisma.collectionSetup.findMany({
       where: {
         organizationId: organization.id,
-        academicYear: organization.activeAy,
-        term: organization.activeTerm,
+        academicYear: publicAY,
+        term: publicTerm,
       },
       orderBy: { name: 'asc' },
     });
-    const publicPackage = buildTermPackage(publicFeeSetups, organization.activeTerm);
+    const publicPackage = buildTermPackage(publicFeeSetups, publicTerm);
     const publicPackageRates = new Map<string, number>();
     for (const setup of publicFeeSetups) {
       if (!setup.isPackage || !Number.isFinite(Number(setup.amount)) || Number(setup.amount) <= 0) continue;
@@ -226,7 +261,7 @@ export default async function ClearancePage({
       })),
     ];
     const publicPeriodClosed = await isAcademicPeriodClosed(
-      prisma, organization.id, organization.activeAy, organization.activeTerm
+      prisma, organization.id, publicAY, publicTerm
     );
 
     return (
@@ -243,10 +278,30 @@ export default async function ClearancePage({
           />
           <div className="mt-4"><StudentEmailChange department={cleanDepartment} /></div>
           <div className="mt-4">
+            <form method="get" className="card border-secondary p-3 mb-3">
+              <label className="form-label small fw-semibold mb-1">Semester for this payment</label>
+              <div className="d-flex flex-wrap gap-2">
+                <select name="collectionPeriod" className="form-select flex-grow-1"
+                  defaultValue={JSON.stringify([publicAY, publicTerm])}>
+                  {publicOpenPeriods.map(period => {
+                    const active = period.ay === organization.activeAy && period.term === organization.activeTerm;
+                    return <option key={JSON.stringify([period.ay, period.term])}
+                      value={JSON.stringify([period.ay, period.term])}>
+                      {period.term} ({period.ay}){active ? " — Active term" : " — Previous term still open"}
+                    </option>;
+                  })}
+                </select>
+                <button type="submit" className="btn btn-outline-info">Choose Payment Term</button>
+              </div>
+              {publicPeriodUnavailable && <div className="small text-warning mt-2">
+                That period is closed or unavailable for new payment proofs. The active term is selected instead.
+              </div>}
+              <small className="text-muted mt-2">Submit proof only for the fee and semester shown. A closed term cannot receive a new proof.</small>
+            </form>
             <ClearanceClientView
               department={cleanDepartment}
-              ay={organization.activeAy}
-              term={organization.activeTerm}
+              ay={publicAY}
+              term={publicTerm}
               defaultStudentId=""
               defaultFullName=""
               defaultEmail=""

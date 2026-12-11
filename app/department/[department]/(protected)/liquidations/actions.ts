@@ -7,7 +7,7 @@ import { requireTabAccess } from "@/lib/permissions";
 import { revalidatePath } from "next/cache";
 import { getPeriodLedger, toCents, fromCents } from "../realign/ledger";
 import { randomUUID } from "node:crypto";
-import { assertAcademicPeriod } from "@/lib/academic-period-guard";
+import { assertOpenCollectionPeriod } from "@/lib/academic-period-guard";
 import { enqueueAccountingNotice, scheduleDigitalReceiptDispatch } from "@/lib/digital-receipts";
 
 interface ExpenseInput {
@@ -111,7 +111,7 @@ export async function recordAudit(department: string, data: AuditInput) {
     try {
       auditId = `AUD-${randomUUID().slice(0, 8).toUpperCase()}`;
       await prisma.$transaction(async tx => {
-        await assertAcademicPeriod(tx, org.id, ay, term);
+        await assertOpenCollectionPeriod(tx, org.id, ay, term);
         const ledger = await getPeriodLedger(tx, org.id, ay, term);
         if (ledger.activeRollover) {
           throw new Error("This term has been carried over. Reverse the rollover before posting a liquidation.");

@@ -7,7 +7,7 @@ import { prisma } from "@/lib/prisma";
 import { requireTabAccess } from "@/lib/permissions";
 import { revalidatePath } from "next/cache";
 import { getCashierPosition, getPeriodLedger, toCents, fromCents } from "../realign/ledger";
-import { assertAcademicPeriod } from "@/lib/academic-period-guard";
+import { assertOpenCollectionPeriod } from "@/lib/academic-period-guard";
 import { enqueueAccountingNotice, scheduleDigitalReceiptDispatch } from "@/lib/digital-receipts";
 
 const GENERAL_CASH_POOL = "Remaining Balance (Net Ending Position)";
@@ -90,7 +90,7 @@ export async function recordCashierRemittance(
   if (remarks.length > 500) throw new Error("Remarks are too long (maximum 500 characters).");
 
   const result = await transaction(async tx => {
-    await assertAcademicPeriod(tx, orgId, ay, term);
+    await assertOpenCollectionPeriod(tx, orgId, ay, term);
     const ledger = await getPeriodLedger(tx, orgId, ay, term);
     if (ledger.activeRollover) {
       throw new Error("This term has been carried over. Reverse the rollover before recording new cashier transactions.");
