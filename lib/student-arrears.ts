@@ -26,7 +26,7 @@ export function olderThan(ay: string, term: string, currentAY: string,
 }
 
 export async function listHistoricalDebts(
-  db: Pick<Prisma.TransactionClient, "penalty" | "collectible" | "academicPeriodConfig">,
+  db: Pick<Prisma.TransactionClient, "penalty" | "collectible" | "academicPeriodConfig" | "academicPeriodTransition">,
   organizationId: string, currentAY: string, currentTerm: string,
   studentId?: string
 ): Promise<HistoricalDebt[]> {
@@ -35,6 +35,30 @@ export async function listHistoricalDebts(
   const calendars: CalendarByYear = Object.fromEntries(calendarRows.map(x => [x.academicYear, {
     mode: x.mode as "Semester" | "Trimester" | "FullYear", includeSummer: x.includeSummer,
   }]));
+  // The immediately preceding period remains a normal collection period until
+  // an officer completes its fund carry-over. Do not expose it simultaneously
+  // as arrears; once formally Closed, its unpaid obligations become historical.
+  const currentTerms = periodsFor(configurationForYear(currentAY, calendars));
+  const currentIndex = currentTerms.indexOf(currentTerm);
+  let immediatelyPrevious: { ay: string; term: string } | null = null;
+  if (currentIndex > 0) {
+    immediatelyPrevious = { ay: currentAY, term: currentTerms[currentIndex - 1] };
+  } else if (currentIndex === 0) {
+    const previousStart = academicYearStart(currentAY) - 1;
+    const previousAY = `A.Y. ${previousStart} - ${previousStart + 1}`;
+    const previousTerms = periodsFor(configurationForYear(previousAY, calendars));
+    immediatelyPrevious = { ay: previousAY, term: previousTerms[previousTerms.length - 1] };
+  }
+  const previousClosure = immediatelyPrevious
+    ? await db.academicPeriodTransition.findFirst({
+        where: { organizationId, sourceAY: immediatelyPrevious.ay, sourceTerm: immediatelyPrevious.term },
+        select: { status: true },
+      })
+    : null;
+  const immediatelyPreviousStillCollecting = Boolean(immediatelyPrevious && previousClosure?.status !== "Closed");
+  const isStillCollectingPrevious = (ay: string, term: string) =>
+    immediatelyPreviousStillCollecting && ay === immediatelyPrevious!.ay && term === immediatelyPrevious!.term;
+
   const [penalties, dues] = await Promise.all([
     db.penalty.findMany({
       where: { organizationId, fineAmount: { gt: 0 },
@@ -62,6 +86,7 @@ export async function listHistoricalDebts(
   const out: HistoricalDebt[] = [];
   for (const pen of penalties) {
     if (!pen.studentId || /VOID|CANCEL|^SETTLED/i.test(pen.status || "")) continue;
+    if (isStillCollectingPrevious(pen.academicYear, pen.term)) continue;
     if (!olderThan(pen.academicYear, pen.term, currentAY, currentTerm, calendars)) continue;
     const hoursLate = Number(pen.hoursLate);
     const hasRecordedDuration =
@@ -75,6 +100,7 @@ export async function listHistoricalDebts(
   }
   for (const due of dues) {
     if (!activeCollectibleDue(due)) continue;
+    if (isStillCollectingPrevious(due.academicYear, due.term)) continue;
     const marker = decodeStudentDue(due.status);
     if (!marker || (studentId && marker.studentId.toLowerCase() !== studentId.toLowerCase())) continue;
     if (!olderThan(due.academicYear, due.term, currentAY, currentTerm, calendars)) continue;
