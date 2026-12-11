@@ -518,6 +518,7 @@ export async function reverseRollover(
         metadata.destinationBalanceBeforeCents === undefined ||
         metadata.fallbackFundName !== firstMetadata?.fallbackFundName ||
         JSON.stringify(metadata.fallbackSources ?? []) !== JSON.stringify(firstMetadata?.fallbackSources ?? []) ||
+        JSON.stringify(metadata.sameNameMappings ?? []) !== JSON.stringify(firstMetadata?.sameNameMappings ?? []) ||
         metadata.fallbackDestinationBalanceBeforeCents !== firstMetadata?.fallbackDestinationBalanceBeforeCents;
     }))) {
       throw new Error("Deferred rollover metadata is incomplete or inconsistent. No records were changed.");
