@@ -109,9 +109,7 @@ export default function RealignManager({
     if (selected && destinationFunds.some(destination => destination.name === selected)) {
       return selected;
     }
-    return destinationFunds.find(destination => destination.name === sourceFund)?.name
-      ?? destinationFunds.find(destination => destination.name.toLowerCase() === "general fund")?.name
-      ?? destinationFunds[0]?.name
+    return destinationFunds.find(destination => destination.name.trim().toLowerCase() === sourceFund.trim().toLowerCase())?.name
       ?? "";
   }
 
@@ -338,6 +336,7 @@ export default function RealignManager({
           {destinationFunds.length === 0 && (
             <div className="alert alert-danger small">No destination fund pools are configured for the active term. Configure its zero-opening fund pools first.</div>
           )}
+          <p className="small text-muted mb-2">Matching fund names are carried to the same designated pool automatically (for example, Emergency/Calamity Fund). If no matching pool exists, choose an explicit destination. Unrestricted General Fund balances must remain in General Fund.</p>
           <form onSubmit={openDeferredPreview}>
             <div className="table-responsive mb-3">
               <table className="table table-sm table-bordered align-middle mb-0">
