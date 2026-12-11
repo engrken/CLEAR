@@ -4,7 +4,7 @@ import { useMemo, useState, useEffect, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
 import { fmt } from "@/lib/utils";
 import { confirmCommittedChange } from '@/lib/clear-dialogs';
-import { transferFunds, carryOverTermBalance, carryOverPreviousPeriod } from "./actions";
+import { transferFunds, carryOverPreviousPeriod } from "./actions";
 
 interface Fund { name: string; balance: number }
 interface Period { ay: string; term: string }
@@ -25,9 +25,6 @@ interface RealignProps {
   cashierBalance: number;
   negativeFunds: Fund[];
   nextPeriod: Period;
-  sourceFeeCount: number;
-  destinationFeeCount: number;
-  destinationGeneralBalance: number;
   destinationFunds: Fund[];
   selectedPeriodIsActive: boolean;
   deferredRolloverAvailable: boolean;
@@ -43,14 +40,6 @@ type Preview =
       reason: string;
       sourceBalance: number;
       targetBalance: number;
-    }
-  | {
-      kind: "carry";
-      amount: number;
-      reason: string;
-      sourceFunds: Fund[];
-      sourceTotal: number;
-      destinationBalance: number;
     }
   | {
       kind: "deferred";
@@ -74,9 +63,6 @@ export default function RealignManager({
   cashierBalance,
   negativeFunds,
   nextPeriod,
-  sourceFeeCount,
-  destinationFeeCount,
-  destinationGeneralBalance,
   destinationFunds,
   selectedPeriodIsActive,
   deferredRolloverAvailable,
@@ -87,10 +73,6 @@ export default function RealignManager({
   const [toFund, setToFund] = useState(funds[1]?.name ?? "");
   const [transferAmount, setTransferAmount] = useState("");
   const [transferReason, setTransferReason] = useState("");
-  const [feePolicy, setFeePolicy] = useState<"retain" | "manual">("manual");
-  const [carryReason, setCarryReason] = useState(
-    `Term-end rollover into ${nextPeriod.term} (${nextPeriod.ay}) General Fund`
-  );
   const [deferredReason, setDeferredReason] = useState(
     `Close ${term} (${ay}) and carry verified balances into active ${nextPeriod.term} (${nextPeriod.ay})`
   );
@@ -115,7 +97,6 @@ export default function RealignManager({
   }
 
   const from = funds.find(f => f.name === fromFund);
-  const canCarry = selectedPeriodIsActive && !deferredRolloverAvailable && !activeRollover && negativeFunds.length === 0 && toCents(totalRemaining) >= 0 && toCents(unliquidated) === 0 && toCents(cashierBalance) === 0;
   const positiveFunds = useMemo(() => funds.filter(f => toCents(f.balance) > 0), [funds]);
 
   function openTransferPreview(event: FormEvent<HTMLFormElement>) {
@@ -194,34 +175,8 @@ export default function RealignManager({
     });
   }
 
-  function openCarryPreview(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    setFeedback(null);
-    if (!canCarry) return;
-    if (feePolicy === "retain" && (sourceFeeCount === 0 || destinationFeeCount > 0)) {
-      return setFeedback({ success: false, message: sourceFeeCount === 0
-        ? "No source fee items exist to copy. Select manual fee setup."
-        : "Next period already has fee items. Select manual configuration to preserve them." });
-    }
-    const reason = carryReason.trim();
-    if (!reason) return setFeedback({ message: "Enter a carry-over justification.", success: false });
-    setPreview({
-      kind: "carry", amount: totalRemaining, reason,
-      sourceFunds: positiveFunds,
-      sourceTotal: totalRemaining,
-      destinationBalance: destinationGeneralBalance,
-    });
-  }
-
   async function execute() {
     if (!preview || saving) return;
-    if (preview.kind === "carry" && !await confirmCommittedChange({
-      action: "Confirm closing and carrying forward this term",
-      target: `${ay} ${term} → ${nextPeriod.ay} ${nextPeriod.term} · ${pesos(preview.amount)}`,
-      consequence: "The source academic term will close and remaining funds will carry to the next term. Reopening requires an authorized reversal.",
-      destructive: true,
-      confirmText: "Close Term and Carry Over",
-    })) return;
     if (preview.kind === "deferred" && !await confirmCommittedChange({
       action: "Confirm previous-period close-out",
       target: `${ay} ${term} → active ${nextPeriod.ay} ${nextPeriod.term} · ${pesos(preview.amount)}`,
@@ -240,18 +195,6 @@ export default function RealignManager({
         setTransferAmount("");
         setTransferReason("");
         setFeedback({ message: `${pesos(preview.amount)} transferred successfully. Balances have been updated.`, success: true });
-      } else if (preview.kind === "carry") {
-        const result = await carryOverTermBalance(department, {
-          sourceAY: ay, sourceTerm: term,
-          destAY: nextPeriod.ay, destTerm: nextPeriod.term,
-          amount: preview.amount, reason: preview.reason, feePolicy,
-          expectedSourceFeeCount: sourceFeeCount,
-        });
-        setFeedback({
-          message: `Closed ${term} (${ay}); opened ${result.destinationTerm} (${result.destinationAY}). ${pesos(result.amount)} transferred to General Fund. Outstanding student arrears remain enforceable.`,
-          success: true,
-        });
-        router.push(`/department/${encodeURIComponent(department)}/realign?ay=${encodeURIComponent(result.destinationAY)}&term=${encodeURIComponent(result.destinationTerm)}`);
       } else {
         const result = await carryOverPreviousPeriod(department, {
           sourceAY: ay, sourceTerm: term,
@@ -508,7 +451,7 @@ export default function RealignManager({
           <div className="modal-dialog modal-dialog-centered modal-lg">
             <div className="modal-content bg-body text-body border-secondary shadow-lg clear-theme-modal">
               <div className="modal-header border-secondary">
-                <h5 className="modal-title fw-bold"><i className="bi bi-shield-check me-2" />{preview.kind === "transfer" ? "Confirm Fund Realignment" : preview.kind === "deferred" ? "Confirm Deferred Period Close-Out" : "Confirm End-of-Term Carry-Over"}</h5>
+                <h5 className="modal-title fw-bold"><i className="bi bi-shield-check me-2" />{preview.kind === "transfer" ? "Confirm Fund Realignment" : "Confirm Deferred Period Close-Out"}</h5>
                 <button type="button" className="btn-close" disabled={saving} onClick={() => setPreview(null)} aria-label="Close" />
               </div>
               <div className="modal-body">
@@ -524,20 +467,6 @@ export default function RealignManager({
                       <tr><td>{preview.toFund}</td><td className="text-end">{pesos(preview.targetBalance)}</td><td className="text-end text-success">+{pesos(preview.amount)}</td><td className="text-end fw-bold">{pesos(preview.targetBalance + preview.amount)}</td></tr>
                     </tbody>
                   </table>
-                ) : preview.kind === "carry" ? (
-                  <>
-                    <div className="mb-2"><strong>From:</strong> {term} ({ay})</div>
-                    <div className="mb-3"><strong>To:</strong> {nextPeriod.term} ({nextPeriod.ay}), General Fund</div>
-                    <div className="mb-3"><strong>Collection fee setup:</strong> {feePolicy === "retain" ? `Copy ${sourceFeeCount} configured fees` : "Configure fees manually"}</div>
-                    <table className="table table-sm table-bordered">
-                      <thead><tr><th>Current Fund Pool to Close</th><th className="text-end">Amount Forwarded</th></tr></thead>
-                      <tbody>
-                        {preview.sourceFunds.map(f => <tr key={f.name}><td>{f.name}</td><td className="text-end">{pesos(f.balance)}</td></tr>)}
-                      </tbody>
-                      <tfoot><tr className="fw-bold"><td>Total Forwarded</td><td className="text-end">{pesos(preview.sourceTotal)}</td></tr></tfoot>
-                    </table>
-                    <p className="small mb-0">Destination General Fund after carry-over: <strong>{pesos(preview.destinationBalance + preview.amount)}</strong>.</p>
-                  </>
                 ) : (
                   <>
                     <div className="mb-2"><strong>Previous period:</strong> {term} ({ay}) — will be closed.</div>
