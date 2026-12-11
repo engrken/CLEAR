@@ -99,7 +99,7 @@ test('fund carry-over retains matching designations and uses source-period Gener
   assert.match(action, /deferredGeneralFundPoolName/);
   assert.match(action, /initialAllocation: 0/);
   assert.match(action, /fallbackPoolCreated/);
-  assert.match(mapping, /Matching active-term pools retain their identity/);
+  assert.match(mapping, /Matching active-term pools retain\\s+their identity/);
   assert.match(mapping, /General Fund/);
   assert.match(arrears, /deferredGeneralFundPoolName/);
   assert.match(arrears, /sameNameDestination/);
