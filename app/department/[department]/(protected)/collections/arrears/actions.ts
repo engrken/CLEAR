@@ -7,6 +7,7 @@ import { revalidatePath } from "next/cache";
 import { listHistoricalDebts } from "@/lib/student-arrears";
 import { assertAcademicPeriod } from "@/lib/academic-period-guard";
 import { getPeriodLedger, parseRolloverMetadata, sourceLabel } from "../../realign/ledger";
+import { deferredGeneralFundPoolName } from "@/lib/financial/deferred-rollover-mapping";
 import { ensurePenaltyFund } from "@/lib/penalty-fund.server";
 import { PENALTY_FUND_NAME } from "@/lib/penalty-fund";
 import { enqueuePaymentReceipt, scheduleDigitalReceiptDispatch } from "@/lib/digital-receipts";
@@ -104,10 +105,22 @@ export async function recordHistoricalArrearPayment(department: string, data: Ar
           if (mappedDestinations.size > 1) {
             throw new Error("The historical fund has conflicting carry-over destinations. Refer this payment for accounting reconciliation.");
           }
-          fund = mappedDestinations.values().next().value || sourceFund;
+          const mappedFund = mappedDestinations.values().next().value;
+          const sameNameDestination = mappedFund ? null : await tx.fund.findFirst({
+            where: { organizationId: org.id, academicYear: data.ay, term: data.term,
+              fundName: { equals: sourceFund, mode: "insensitive" } },
+            select: { fundName: true },
+          });
+          fund = mappedFund || sameNameDestination?.fundName ||
+            deferredGeneralFundPoolName(due.originTerm, due.originAY);
           const target = await tx.fund.findFirst({ where: { organizationId: org.id,
-            academicYear: data.ay, term: data.term, fundName: fund } });
-          if (!target) throw new Error(`Set up the mapped destination pool ${fund} in the active term before receiving arrears.`);
+            academicYear: data.ay, term: data.term,
+            fundName: { equals: fund, mode: "insensitive" } },
+            select: { fundName: true } });
+          if (!target) {
+            throw new Error(`The historical obligation's destination fund ${fund} is missing. Run or reconcile the source-term carry-over before receiving this arrears payment.`);
+          }
+          fund = target.fundName;
           const updated = await tx.collectible.updateMany({ where: { id: collectible.id, organizationId: org.id,
             balanceDue: collectible.balanceDue, status: collectible.status },
             data: { balanceDue: (dueCents - amountCents) / 100,
