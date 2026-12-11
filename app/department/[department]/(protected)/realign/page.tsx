@@ -3,7 +3,7 @@ import { prisma } from "@/lib/prisma";
 import { requireTabAccess } from "@/lib/permissions";
 import RealignManager from "./RealignManager";
 import ActivateNextPeriodButton from "./ActivateNextPeriodButton";
-import { CARRIED_GENERAL_FUND, getNextPeriod, getPeriodLedger } from "./ledger";
+import { getNextPeriod, getPeriodLedger } from "./ledger";
 import type { Metadata } from "next";
 import { followingAcademicYear, type CalendarByYear } from "@/lib/academic-periods";
 
@@ -62,8 +62,7 @@ export default async function RealignPage({
     );
   }
 
-  const [sourceFeeCount, destFeeCount, sourceLedger, nextLedger, nextFundRows] = await Promise.all([
-    prisma.collectionSetup.count({ where: { organizationId: organization.id, academicYear: ay, term } }),
+  const [destFeeCount, sourceLedger, nextLedger, nextFundRows] = await Promise.all([
     prisma.collectionSetup.count({ where: { organizationId: organization.id, academicYear: nextPeriod.ay, term: nextPeriod.term } }),
     getPeriodLedger(prisma, organization.id, ay, term),
     getPeriodLedger(prisma, organization.id, nextPeriod.ay, nextPeriod.term),
@@ -74,8 +73,6 @@ export default async function RealignPage({
     }),
   ]);
 
-  const destinationBalance =
-    nextLedger.funds.find(f => f.name === CARRIED_GENERAL_FUND)?.balance ?? 0;
   const destinationFunds = nextFundRows.map(row => ({
     name: row.fundName,
     balance: nextLedger.funds.find(f => f.name === row.fundName)?.balance ?? 0,
@@ -127,9 +124,6 @@ export default async function RealignPage({
         cashierBalance={sourceLedger.cashierBalance}
         negativeFunds={sourceLedger.negativeFunds}
         nextPeriod={nextPeriod}
-        sourceFeeCount={sourceFeeCount}
-        destinationFeeCount={destFeeCount}
-        destinationGeneralBalance={destinationBalance}
         destinationFunds={destinationFunds}
         selectedPeriodIsActive={organization.activeAy === ay && organization.activeTerm === term}
         deferredRolloverAvailable={deferredRolloverAvailable}
