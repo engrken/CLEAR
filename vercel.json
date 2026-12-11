@@ -13,7 +13,8 @@
     "deploymentEnabled": {
       "education-development-setup": false,
       "feat/clear-deferred-semester-rollover-20261211": false,
-      "feat/clear-dual-term-collection-20261211": false
+      "feat/clear-dual-term-collection-20261211": false,
+      "feat/clear-rollover-general-fund-fallback-20261211": false
     }
   }
 }

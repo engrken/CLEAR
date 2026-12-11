@@ -515,15 +515,26 @@ export async function reverseRollover(
       return !metadata || metadata.groupId !== groupId || metadata.deferred !== true ||
         metadata.sourceAY !== firstMetadata?.sourceAY || metadata.sourceTerm !== firstMetadata?.sourceTerm ||
         metadata.totalAmountCents !== firstMetadata?.totalAmountCents ||
-        metadata.destinationBalanceBeforeCents === undefined;
+        metadata.destinationBalanceBeforeCents === undefined ||
+        metadata.fallbackFundName !== firstMetadata?.fallbackFundName ||
+        JSON.stringify(metadata.fallbackSources ?? []) !== JSON.stringify(firstMetadata?.fallbackSources ?? []) ||
+        JSON.stringify(metadata.sameNameMappings ?? []) !== JSON.stringify(firstMetadata?.sameNameMappings ?? []) ||
+        metadata.fallbackDestinationBalanceBeforeCents !== firstMetadata?.fallbackDestinationBalanceBeforeCents;
     }))) {
       throw new Error("Deferred rollover metadata is incomplete or inconsistent. No records were changed.");
     }
 
     const groupTotalCents = transferRows.reduce((sum, row) => sum + toCents(row.amount), 0);
-    if (!Number.isSafeInteger(groupTotalCents) || groupTotalCents <= 0 ||
+    if (!Number.isSafeInteger(groupTotalCents) ||
+        (deferred ? groupTotalCents < 0 : groupTotalCents <= 0) ||
         (deferred && groupTotalCents !== firstMetadata?.totalAmountCents)) {
       throw new Error("The rollover group total is invalid. No records were changed.");
+    }
+    const isZeroDeferredMarker = deferred && groupTotalCents === 0 &&
+      transferRows.length === 1 && firstMetadata?.totalAmountCents === 0 &&
+      firstMetadata.splits.length === 0 && toCents(transferRows[0].amount) === 0;
+    if (deferred && groupTotalCents === 0 && !isZeroDeferredMarker) {
+      throw new Error("A zero-balance deferred close-out must use exactly one zero-value audit marker with no cash splits.");
     }
     if (closureRecord && (
       closureRecord.destinationAY !== first.academicYear ||
@@ -549,7 +560,8 @@ export async function reverseRollover(
     }
     if (transferRows.some(row =>
       row.academicYear !== first.academicYear || row.term !== first.term ||
-      row.sourceFund !== first.sourceFund || toCents(row.amount) <= 0
+      row.sourceFund !== first.sourceFund ||
+      (toCents(row.amount) <= 0 && !(isZeroDeferredMarker && toCents(row.amount) === 0))
     )) {
       throw new Error("The rollover group contains mismatched destination periods or source references.");
     }
@@ -579,6 +591,19 @@ export async function reverseRollover(
       throw new Error("This rollover or one of its pool transfers has already been reversed.");
     }
 
+    if (deferred && closure) {
+      const linkedArrearPayments = await tx.arrearPaymentLink.count({
+        where: {
+          organizationId: organization.id,
+          originAY: closure.sourceAY,
+          originTerm: closure.sourceTerm,
+        },
+      });
+      if (linkedArrearPayments > 0) {
+        throw new Error("This previous-term close-out already has historical-arrears receipts posted in the active term. Reverse those linked receipts through the approved audit process before reversing the rollover.");
+      }
+    }
+
     const destination = await getPeriodLedger(tx, organization.id, first.academicYear, first.term);
     if (destination.activeRollover) {
       throw new Error("The destination term has already been carried forward. Reverse its subsequent rollover first.");
@@ -596,6 +621,18 @@ export async function reverseRollover(
         if (currentCents < requiredCents) {
           throw new Error(
             `Cannot reverse the rollover safely: ${transfer.destinationFund} now has ₱${fromCents(currentCents).toFixed(2)}, but at least ₱${fromCents(requiredCents).toFixed(2)} must remain to restore its pre-rollover balance.`
+          );
+        }
+      }
+      if (firstMetadata?.fallbackFundName) {
+        const fallbackPool = destination.funds.find(f =>
+          f.name.trim().toLowerCase() === firstMetadata.fallbackFundName!.trim().toLowerCase()
+        );
+        const currentFallbackCents = toCents(fallbackPool?.balance ?? 0);
+        const fallbackBeforeCents = firstMetadata.fallbackDestinationBalanceBeforeCents ?? 0;
+        if (currentFallbackCents < fallbackBeforeCents) {
+          throw new Error(
+            `Cannot reverse the close-out safely: fallback pool ${firstMetadata.fallbackFundName} has ₱${fromCents(currentFallbackCents).toFixed(2)}, below its pre-close balance of ₱${fromCents(fallbackBeforeCents).toFixed(2)}.`
           );
         }
       }

@@ -70,6 +70,12 @@ export async function inspectFundUsage(db: Db, organizationId: string, funds: Fu
     if (meta) {
       periodsWithActivity.add(key(meta.sourceAY,meta.sourceTerm));
       for (const split of meta.splits) add(meta.sourceAY,meta.sourceTerm,split.name,"Outgoing rollover history");
+      if (meta.fallbackFundName) {
+        add(ay,term,meta.fallbackFundName,"Previous-term General Fund fallback created by rollover history");
+      }
+      for (const mapping of meta.sameNameMappings ?? []) {
+        add(ay,term,mapping.destinationFund,"Designated same-name destination retained for historical obligations");
+      }
       if (!reversed.has(transfer.id)) closedPeriods.add(key(meta.sourceAY,meta.sourceTerm));
     } else {
       // Legacy transfers have no per-fund splits. Protect ALL source-period

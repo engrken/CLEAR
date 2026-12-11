@@ -7,6 +7,7 @@ import { revalidatePath } from "next/cache";
 import { listHistoricalDebts } from "@/lib/student-arrears";
 import { assertAcademicPeriod } from "@/lib/academic-period-guard";
 import { getPeriodLedger, parseRolloverMetadata, sourceLabel } from "../../realign/ledger";
+import { deferredGeneralFundPoolName } from "@/lib/financial/deferred-rollover-mapping";
 import { ensurePenaltyFund } from "@/lib/penalty-fund.server";
 import { PENALTY_FUND_NAME } from "@/lib/penalty-fund";
 import { enqueuePaymentReceipt, scheduleDigitalReceiptDispatch } from "@/lib/digital-receipts";
@@ -96,18 +97,69 @@ export async function recordHistoricalArrearPayment(department: string, data: Ar
           });
           const mappedDestinations = new Set(rolloverRows.flatMap(row => {
             const metadata = parseRolloverMetadata(row.reason);
-            const matches = metadata && metadata.sourceAY === due.originAY &&
-              metadata.sourceTerm === due.originTerm &&
-              metadata.splits.some(split => split.name.trim().toLowerCase() === sourceFund.trim().toLowerCase());
-            return matches ? [row.destinationFund] : [];
+            const positiveBalanceMapping = Boolean(metadata &&
+              metadata.sourceAY === due.originAY && metadata.sourceTerm === due.originTerm &&
+              metadata.splits.some(split => split.name.trim().toLowerCase() === sourceFund.trim().toLowerCase()));
+            const zeroBalanceFallbackMapping = metadata &&
+              metadata.sourceAY === due.originAY && metadata.sourceTerm === due.originTerm &&
+              metadata.fallbackSources?.some(name => name.trim().toLowerCase() === sourceFund.trim().toLowerCase()) &&
+              metadata.fallbackFundName;
+            const zeroBalanceSameNameMapping = metadata &&
+              metadata.sourceAY === due.originAY && metadata.sourceTerm === due.originTerm &&
+              metadata.sameNameMappings?.find(mapping =>
+                mapping.sourceFund.trim().toLowerCase() === sourceFund.trim().toLowerCase()
+              )?.destinationFund;
+            return positiveBalanceMapping ? [row.destinationFund] :
+              zeroBalanceFallbackMapping ? [metadata.fallbackFundName!] :
+              zeroBalanceSameNameMapping ? [zeroBalanceSameNameMapping] : [];
           }));
           if (mappedDestinations.size > 1) {
             throw new Error("The historical fund has conflicting carry-over destinations. Refer this payment for accounting reconciliation.");
           }
-          fund = mappedDestinations.values().next().value || sourceFund;
-          const target = await tx.fund.findFirst({ where: { organizationId: org.id,
-            academicYear: data.ay, term: data.term, fundName: fund } });
-          if (!target) throw new Error(`Set up the mapped destination pool ${fund} in the active term before receiving arrears.`);
+          const mappedFund = mappedDestinations.values().next().value;
+          const sameNameDestination = mappedFund ? null : await tx.fund.findFirst({
+            where: { organizationId: org.id, academicYear: data.ay, term: data.term,
+              fundName: { equals: sourceFund, mode: "insensitive" } },
+            select: { fundName: true },
+          });
+          fund = mappedFund || sameNameDestination?.fundName ||
+            deferredGeneralFundPoolName(due.originTerm, due.originAY);
+          const restoreZeroBalanceSameNamePool = rolloverRows.some(row => {
+            const metadata = parseRolloverMetadata(row.reason);
+            return metadata?.sourceAY === due.originAY && metadata.sourceTerm === due.originTerm &&
+              metadata.sameNameMappings?.some(mapping =>
+                mapping.sourceFund.trim().toLowerCase() === sourceFund.trim().toLowerCase() &&
+                mapping.destinationFund.trim().toLowerCase() === fund.trim().toLowerCase()
+              ) &&
+              !metadata.splits.some(split => split.name.trim().toLowerCase() === sourceFund.trim().toLowerCase());
+          });
+          let target = await tx.fund.findFirst({ where: { organizationId: org.id,
+            academicYear: data.ay, term: data.term,
+            fundName: { equals: fund, mode: "insensitive" } },
+            select: { fundName: true } });
+          if (!target && (!mappedFund || restoreZeroBalanceSameNamePool)) {
+            // A same-name zero-balance destination may have been removed after
+            // close-out. Restore its original designated identity with zero
+            // opening cash; do not redirect its future arrears to General Fund.
+            const restored = await tx.fund.create({
+              data: {
+                organizationId: org.id, academicYear: data.ay, term: data.term,
+                fundName: fund, initialAllocation: 0, currentBalance: 0,
+              },
+              select: { fundName: true },
+            });
+            target = restored;
+            await tx.systemLog.create({ data: {
+              organizationId: org.id,
+              user: actor,
+              action: "RESTORE_HISTORICAL_FUND_POOL",
+              details: `Restored missing zero-opening fund pool ${restored.fundName} in ${data.term} (${data.ay}) to receive historical obligation ${due.obligationId} from ${due.originTerm} (${due.originAY}). No opening cash was created.`,
+            } });
+          }
+          if (!target) {
+            throw new Error(`The historical obligation's destination fund ${fund} is missing. Run or reconcile the source-term carry-over before receiving this arrears payment.`);
+          }
+          fund = target.fundName;
           const updated = await tx.collectible.updateMany({ where: { id: collectible.id, organizationId: org.id,
             balanceDue: collectible.balanceDue, status: collectible.status },
             data: { balanceDue: (dueCents - amountCents) / 100,

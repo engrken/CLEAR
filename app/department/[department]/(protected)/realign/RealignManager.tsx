@@ -4,6 +4,8 @@ import { useMemo, useState, useEffect, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
 import { fmt } from "@/lib/utils";
 import { confirmCommittedChange } from '@/lib/clear-dialogs';
+import { deferredGeneralFundPoolName, resolveDeferredFundDestinations } from "@/lib/financial/deferred-rollover-mapping";
+import { PENALTY_FUND_NAME } from "@/lib/penalty-fund";
 import { transferFunds, carryOverPreviousPeriod } from "./actions";
 
 interface Fund { name: string; balance: number }
@@ -47,7 +49,7 @@ type Preview =
       reason: string;
       sourceFunds: Fund[];
       mappings: { sourceFund: string; destinationFund: string; amount: number; destinationBalance: number }[];
-      destinationGroups: { destinationFund: string; sourceFunds: string[]; amount: number; destinationBalance: number }[];
+      destinationGroups: { destinationFund: string; sourceFunds: string[]; amount: number; destinationBalance: number; usesFallback: boolean; willCreate: boolean; zeroValueMarker: boolean }[];
     };
 
 const pesos = (amount: number) => fmt(amount);
@@ -86,19 +88,48 @@ export default function RealignManager({
     if (!funds.some(f => f.name === toFund)) setToFund(funds.find(f => f.name !== fromFund)?.name ?? "");
   }, [funds, fromFund, toFund]);
 
-  function destinationForSource(sourceFund: string): string {
-    return destinationFunds.find(destination =>
-      destination.name.trim().toLowerCase() === sourceFund.trim().toLowerCase()
-    )?.name ?? "";
-  }
-
   const from = funds.find(f => f.name === fromFund);
   const positiveFunds = useMemo(() => funds.filter(f => toCents(f.balance) > 0), [funds]);
-  const missingDestinationFunds = funds.filter(fund =>
-    !destinationFunds.some(destination =>
-      destination.name.trim().toLowerCase() === fund.name.trim().toLowerCase()
-    )
+  // The server creates the dedicated Penalty Fund if a legacy tenant has a
+  // source Penalty Fund but the next term has not created its system pool yet.
+  // Include that zero-opening counterpart in the browser's preview plan too,
+  // so the submitted mapping exactly matches the server's transactional plan.
+  const effectiveDestinationFunds = useMemo(() => {
+    const configured = [...destinationFunds];
+    const hasSourcePenaltyFund = funds.some(fund =>
+      fund.name.trim().toLowerCase() === PENALTY_FUND_NAME.toLowerCase()
+    );
+    const hasDestinationPenaltyFund = configured.some(fund =>
+      fund.name.trim().toLowerCase() === PENALTY_FUND_NAME.toLowerCase()
+    );
+    if (hasSourcePenaltyFund && !hasDestinationPenaltyFund) {
+      configured.push({ name: PENALTY_FUND_NAME, balance: 0 });
+    }
+    return configured;
+  }, [destinationFunds, funds]);
+  const destinationPlan = useMemo(() => resolveDeferredFundDestinations(
+    funds.map(fund => fund.name),
+    positiveFunds.map(fund => ({ name: fund.name, cents: toCents(fund.balance) })),
+    effectiveDestinationFunds.map(fund => fund.name),
+    deferredGeneralFundPoolName(term, ay),
+  ), [funds, positiveFunds, effectiveDestinationFunds, term, ay]);
+  const fallbackDestinationExists = destinationFunds.some(fund =>
+    fund.name.trim().toLowerCase() === destinationPlan.fallbackFundName.trim().toLowerCase()
   );
+  const fallbackWillBeCreated = destinationPlan.fallbackRequired && !fallbackDestinationExists;
+
+  function destinationForSource(sourceFund: string): string {
+    return destinationPlan.mappings.find(mapping =>
+      mapping.sourceFund.trim().toLowerCase() === sourceFund.trim().toLowerCase()
+    )?.destinationFund ||
+      effectiveDestinationFunds.find(destination =>
+        destination.name.trim().toLowerCase() === sourceFund.trim().toLowerCase()
+      )?.name || (
+        destinationPlan.fallbackSources.some(name => name.trim().toLowerCase() === sourceFund.trim().toLowerCase())
+          ? destinationPlan.fallbackFundName
+          : ""
+      );
+  }
 
   function openTransferPreview(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -126,40 +157,76 @@ export default function RealignManager({
     if (unliquidated > 0 || Math.abs(cashierBalance) > 0.005 || negativeFunds.length > 0) {
       return setFeedback({ message: "Resolve source-period advances, cashier custody and negative balances before previewing the close-out.", success: false });
     }
-    if (positiveFunds.length === 0 || destinationFunds.length === 0) {
-      return setFeedback({ message: "Both source balances and configured destination pools are required.", success: false });
+    if (funds.length === 0) {
+      return setFeedback({ message: "At least one source-period fund pool is required before the term can be closed.", success: false });
     }
     if (!sourceReportPrepared) {
       return setFeedback({ message: "Generate and save the previous-period summary report from Reports before closing the term.", success: false });
     }
     const reason = deferredReason.trim();
     if (!reason) return setFeedback({ message: "Enter a close-out reason.", success: false });
-    const mappings = positiveFunds.map(fund => {
-      const destinationName = destinationForSource(fund.name);
-      const destination = destinationFunds.find(row => row.name === destinationName);
-      return destination ? {
-        sourceFund: fund.name, destinationFund: destination.name,
-        amount: fund.balance, destinationBalance: destination.balance,
+    const mappings = destinationPlan.mappings.map(mapping => {
+      const source = positiveFunds.find(fund => fund.name === mapping.sourceFund);
+      const destination = effectiveDestinationFunds.find(row =>
+        row.name.trim().toLowerCase() === mapping.destinationFund.trim().toLowerCase()
+      );
+      return source ? {
+        sourceFund: source.name,
+        destinationFund: mapping.destinationFund,
+        amount: source.balance,
+        destinationBalance: destination?.balance ?? 0,
+        usesFallback: destinationPlan.fallbackSources.some(name => name.toLowerCase() === source.name.toLowerCase()),
+        willCreate: !destination && mapping.destinationFund.toLowerCase() === destinationPlan.fallbackFundName.toLowerCase(),
       } : null;
     });
-    if (mappings.some(row => !row)) {
-      return setFeedback({ message: "Select a valid destination pool for every positive source pool.", success: false });
+    if (mappings.length !== positiveFunds.length || mappings.some(row => !row)) {
+      return setFeedback({ message: "The automatic destination plan could not resolve every positive source fund. Refresh and retry.", success: false });
     }
     const total = positiveFunds.reduce((sum, fund) => sum + toCents(fund.balance), 0);
-    if (!Number.isSafeInteger(total) || total <= 0) {
-      return setFeedback({ message: "The source-period balance must be a positive valid amount.", success: false });
+    if (!Number.isSafeInteger(total) || total < 0) {
+      return setFeedback({ message: "The source-period balance is invalid.", success: false });
     }
     const destinationGroups = new Map<string, {
-      destinationFund: string; sourceFunds: string[]; amountCents: number; destinationBalance: number;
+      destinationFund: string; sourceFunds: string[]; amountCents: number;
+      destinationBalance: number; usesFallback: boolean; willCreate: boolean; zeroValueMarker: boolean;
     }>();
-    for (const row of mappings as { sourceFund: string; destinationFund: string; amount: number; destinationBalance: number }[]) {
+    for (const row of mappings as NonNullable<(typeof mappings)[number]>[]) {
       const group = destinationGroups.get(row.destinationFund) || {
         destinationFund: row.destinationFund, sourceFunds: [], amountCents: 0,
         destinationBalance: row.destinationBalance,
+        usesFallback: row.usesFallback,
+        willCreate: row.willCreate,
+        zeroValueMarker: false,
       };
       group.sourceFunds.push(row.sourceFund);
       group.amountCents += toCents(row.amount);
       destinationGroups.set(row.destinationFund, group);
+    }
+    if (destinationGroups.size === 0) {
+      const markerSource = funds[0].name;
+      const markerDestination = destinationPlan.fallbackRequired
+        ? destinationPlan.fallbackFundName
+        : effectiveDestinationFunds.find(destination =>
+            destination.name.trim().toLowerCase() === markerSource.trim().toLowerCase()
+          )?.name;
+      const target = effectiveDestinationFunds.find(destination =>
+        destination.name.trim().toLowerCase() === String(markerDestination || "").trim().toLowerCase()
+      );
+      const fallbackWillBeCreatedForMarker = destinationPlan.fallbackRequired && !target;
+      if (!markerDestination || (!target && !fallbackWillBeCreatedForMarker)) {
+        return setFeedback({ message: "A matching destination or the automatic General Fund fallback is required to record the zero-value close-out marker.", success: false });
+      }
+      destinationGroups.set(markerDestination, {
+        destinationFund: markerDestination,
+        sourceFunds: funds.map(fund => fund.name),
+        amountCents: 0,
+        destinationBalance: target?.balance ?? 0,
+        usesFallback: destinationPlan.fallbackRequired,
+        willCreate: fallbackWillBeCreatedForMarker || !destinationFunds.some(fund =>
+          fund.name.trim().toLowerCase() === markerDestination.trim().toLowerCase()
+        ),
+        zeroValueMarker: true,
+      });
     }
     setPreview({
       kind: "deferred", amount: total / 100, reason,
@@ -172,6 +239,9 @@ export default function RealignManager({
           sourceFunds: group.sourceFunds,
           amount: group.amountCents / 100,
           destinationBalance: group.destinationBalance,
+          usesFallback: group.usesFallback,
+          willCreate: group.willCreate,
+          zeroValueMarker: group.zeroValueMarker,
         })),
     });
   }
@@ -181,7 +251,7 @@ export default function RealignManager({
     if (preview.kind === "deferred" && !await confirmCommittedChange({
       action: "Confirm previous-period close-out",
       target: `${ay} ${term} → active ${nextPeriod.ay} ${nextPeriod.term} · ${pesos(preview.amount)}`,
-      consequence: "The previous period will be closed. Funds will be posted into the selected existing destination pools; current-period receipts, expenses, balances and fee setup will remain in place. Reversal is allowed only while each mapped destination pool retains the carried amount above its pre-rollover balance.",
+      consequence: "The previous period will be closed. Matching funds retain their names; unmatched balances are carried into a source-period General Fund pool, created automatically with ₱0.00 opening allocation when needed. The officer may reallocate that pool afterward. Current-period activity and fee setup remain in place. Reversal is allowed only while each destination retains the carried amount above its pre-rollover balance.",
       destructive: true,
       confirmText: "Close Previous Period",
     })) return;
@@ -206,7 +276,7 @@ export default function RealignManager({
           reportPrepared: sourceReportPrepared,
         });
         setFeedback({
-          message: `Closed previous period ${term} (${ay}). ${pesos(result.amount)} was carried into ${result.destinationTerm} (${result.destinationAY}) across ${result.mappedPools} destination pool(s). The active period and existing collection setup were preserved.`,
+          message: `Closed previous period ${term} (${ay}). ${pesos(result.amount)} was carried into ${result.destinationTerm} (${result.destinationAY}) across ${result.mappedPools} destination pool(s).${result.fallbackFundName ? ` Unmatched funds use ${result.fallbackFundName}${result.fallbackPoolCreated ? " (automatically created with ₱0.00 opening allocation)" : ""}; ${result.fallbackSourceCount} unmatched source pool(s).` : ""} The active period and existing collection setup were preserved.`,
           success: true,
         });
         router.push(`/department/${encodeURIComponent(department)}/realign?ay=${encodeURIComponent(result.destinationAY)}&term=${encodeURIComponent(result.destinationTerm)}`);
@@ -270,7 +340,7 @@ export default function RealignManager({
           </h6>
           <p className="small text-muted mb-3">
             {term} ({ay}) can now be closed while {nextPeriod.term} ({nextPeriod.ay}) remains active.
-            Every source pool must exist under the same name in the active term. Existing active-term
+            Matching source pools retain their names. Any unmatched source fund balance is carried into a separate previous-term General Fund pool. Existing active-term
             receipts, expenses, opening balances and collection fees are preserved; the active term is not changed.
           </p>
           {activeRollover ? (
@@ -285,14 +355,16 @@ export default function RealignManager({
           {destinationFunds.length === 0 && (
             <div className="alert alert-danger small">No destination fund pools are configured for the active term. Configure its zero-opening fund pools first.</div>
           )}
-          {missingDestinationFunds.length > 0 && (
-            <div className="alert alert-danger small">
-              Create these identically named pools in the active term before close-out:
-              <strong> {missingDestinationFunds.map(fund => fund.name).join(", ")}</strong>.
-              This applies even when a previous-term pool has a zero balance.
+          {destinationPlan.fallbackRequired && (
+            <div className="alert alert-info small">
+              No same-named active-term pool exists for: <strong>{destinationPlan.fallbackSources.join(", ")}</strong>.
+              {fallbackWillBeCreated
+                ? <> CLEAR will automatically create <strong>{destinationPlan.fallbackFundName}</strong> with ₱0.00 opening allocation, then consolidate all positive balances from these unmatched pools into it.</>
+                : <> CLEAR will use the existing <strong>{destinationPlan.fallbackFundName}</strong> pool and preserve its current balance.</>}
+              The source-fund breakdown remains recorded in the rollover audit metadata. Officers may later reallocate the fallback balance through Inter-Fund Realignment.
             </div>
           )}
-          <p className="small text-muted mb-2">Every balance remains in its identically named fund in the succeeding term. General Fund goes to General Fund; Emergency/Calamity Fund remains Emergency/Calamity Fund. If a matching pool is missing, create it in the active term before closing. Funds cannot be redirected or consolidated into another designation.</p>
+          <p className="small text-muted mb-2">A same-named succeeding-term pool always retains its designated balance (for example, Emergency/Calamity Fund). Only source pools without a matching destination are consolidated into the separate source-period General Fund fallback.</p>
           <form onSubmit={openDeferredPreview}>
             <div className="table-responsive mb-3">
               <table className="table table-sm table-bordered align-middle mb-0">
@@ -300,18 +372,23 @@ export default function RealignManager({
                   <tr><th>Previous-Term Pool</th><th className="text-end">Available</th><th>Active-Term Destination Pool</th><th className="text-end">Current Balance</th></tr>
                 </thead>
                 <tbody>
-                  {positiveFunds.map(fund => {
+                  {funds.map(fund => {
                     const selectedDestination = destinationForSource(fund.name);
-                    const target = destinationFunds.find(destination => destination.name === selectedDestination);
+                    const target = effectiveDestinationFunds.find(destination => destination.name === selectedDestination);
+                    const usesFallback = destinationPlan.fallbackSources.some(name =>
+                      name.trim().toLowerCase() === fund.name.trim().toLowerCase()
+                    );
                     return (
                       <tr key={fund.name}>
                         <td className="fw-semibold">{fund.name}</td>
                         <td className="text-end">{pesos(fund.balance)}</td>
                         <td>
-                          {target ? (
-                            <span className="fw-semibold text-success">{target.name} <span className="small text-muted">(same designated fund)</span></span>
+                          {target && !usesFallback ? (
+                            <span className="fw-semibold text-success">{target.name} <span className="small text-muted">(matching designated fund)</span></span>
                           ) : (
-                            <span className="text-danger small">Missing: create a {fund.name} pool in the active term.</span>
+                            <span className="fw-semibold text-info">{selectedDestination}
+                              <span className="small text-muted"> (previous-term General Fund fallback{target ? " · existing pool" : fallbackWillBeCreated ? " · will be created" : ""})</span>
+                            </span>
                           )}
                         </td>
                         <td className="text-end">{pesos(target?.balance ?? 0)}</td>
@@ -346,7 +423,7 @@ export default function RealignManager({
               onChange={event => setDeferredReason(event.target.value)} disabled={saving} required />
             <button type="submit" className="btn btn-warning fw-bold w-100"
               disabled={saving || !!activeRollover || unliquidated > 0 || Math.abs(cashierBalance) > 0.005 ||
-                negativeFunds.length > 0 || positiveFunds.length === 0 ||
+                negativeFunds.length > 0 || funds.length === 0 ||
                 positiveFunds.some(fund => !destinationForSource(fund.name))}>
               <i className="bi bi-eye me-2" />Preview Deferred Close-Out
             </button>
@@ -483,7 +560,14 @@ export default function RealignManager({
                         <tbody>
                           {preview.destinationGroups.map(group => (
                             <tr key={group.destinationFund}>
-                              <td>{group.destinationFund}</td>
+                              <td>
+                                <span className="fw-semibold">{group.destinationFund}</span>
+                                {group.usesFallback && (
+                                  <small className="d-block text-info">Previous-term General Fund fallback{group.willCreate ? " · will be created at ₱0.00 opening" : " · existing pool preserved"}</small>
+                                )}
+                                {group.zeroValueMarker && <small className="d-block text-muted">Zero-value close-out marker · no cash transferred</small>}
+                                {!group.usesFallback && !group.zeroValueMarker && <small className="d-block text-muted">Matching designated fund</small>}
+                              </td>
                               <td>{group.sourceFunds.join(", ")}</td>
                               <td className="text-end">{pesos(group.destinationBalance)}</td>
                               <td className="text-end text-success">+{pesos(group.amount)}</td>
@@ -494,7 +578,7 @@ export default function RealignManager({
                         <tfoot><tr className="fw-bold"><td colSpan={3}>Total forwarded</td><td className="text-end">{pesos(preview.amount)}</td><td /></tr></tfoot>
                       </table>
                     </div>
-                    <p className="small mb-0">Existing destination fee configuration, collections, expenses and opening balances are not replaced.</p>
+                    <p className="small mb-0">Existing destination fee configuration, collections, expenses and opening balances are not replaced. After closing, the officer may reallocate the previous-term General Fund fallback through Inter-Fund Realignment. Original source-fund splits remain in the audit record.</p>
                   </>
                 )}
                 <div className="small text-muted mt-3"><strong>Reason:</strong> {preview.reason}</div>

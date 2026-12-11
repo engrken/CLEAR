@@ -88,16 +88,27 @@ test('dual-term activation keeps the prior term open until manual carry-over', (
   assert.match(guard, /status: "Closed"/);
 });
 
-test('designated fund carry-over never silently falls back to General Fund', () => {
+test('fund carry-over retains matching designations and uses source-period General Fund for unmatched pools', () => {
   const manager = read('app/department/[department]/(protected)/realign/RealignManager.tsx');
   const action = read('app/department/[department]/(protected)/realign/actions.ts');
-  assert.match(manager, /function destinationForSource[\s\S]*?sourceFund\.trim\(\)\.toLowerCase\(\)/);
-  assert.doesNotMatch(manager, /destinationFunds\.find\(destination => destination\.name\.toLowerCase\(\) === "general fund"\)/);
-  assert.match(manager, /missingDestinationFunds/);
-  assert.match(manager, /same designated fund/);
-  assert.match(action, /Create an identically named/);
-  assert.match(action, /Every designated pool must continue, even when its remaining balance is zero/);
-  assert.match(action, /Unrestricted General Fund balances must remain in the destination General Fund/);
+  const mapping = read('lib/financial/deferred-rollover-mapping.ts');
+  const arrears = read('app/department/[department]/(protected)/collections/arrears/actions.ts');
+  assert.match(manager, /resolveDeferredFundDestinations/);
+  assert.match(manager, /General Fund fallback/);
+  assert.match(action, /resolveDeferredFundDestinations/);
+  assert.match(action, /deferredGeneralFundPoolName/);
+  assert.match(action, /initialAllocation: 0/);
+  assert.match(action, /fallbackPoolCreated/);
+  assert.match(action, /sameNameMappings/);
+  assert.match(mapping, /export function resolveDeferredFundDestinations/);
+  assert.match(mapping, /deferredGeneralFundPoolName/);
+  assert.match(arrears, /deferredGeneralFundPoolName/);
+  assert.match(arrears, /positiveBalanceMapping/);
+  assert.match(arrears, /zeroBalanceFallbackMapping/);
+  assert.match(arrears, /RESTORE_HISTORICAL_FUND_POOL/);
+  assert.match(arrears, /zeroBalanceSameNameMapping/);
+  assert.match(arrears, /restoreZeroBalanceSameNamePool/);
+  assert.match(arrears, /initialAllocation: 0, currentBalance: 0/);
 });
 
 
