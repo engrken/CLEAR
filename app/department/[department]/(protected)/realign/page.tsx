@@ -62,16 +62,27 @@ export default async function RealignPage({
     );
   }
 
-  const [destFeeCount, sourceLedger, nextLedger, nextFundRows] = await Promise.all([
-    prisma.collectionSetup.count({ where: { organizationId: organization.id, academicYear: nextPeriod.ay, term: nextPeriod.term } }),
+  const [destFeeRows, sourceLedger, nextLedger, nextFundRows] = await Promise.all([
+    prisma.collectionSetup.findMany({
+      where: { organizationId: organization.id, academicYear: nextPeriod.ay, term: nextPeriod.term },
+      select: { targetFund: true },
+    }),
     getPeriodLedger(prisma, organization.id, ay, term),
     getPeriodLedger(prisma, organization.id, nextPeriod.ay, nextPeriod.term),
     prisma.fund.findMany({
       where: { organizationId: organization.id, academicYear: nextPeriod.ay, term: nextPeriod.term },
-      select: { fundName: true },
+      select: { fundName: true, initialAllocation: true },
       orderBy: { fundName: "asc" },
     }),
   ]);
+  const nextFundNames = new Set(nextFundRows.map(row => row.fundName.trim().toLowerCase()));
+  const destinationFeeTargetsReady = destFeeRows.length > 0 &&
+    destFeeRows.every(row => Boolean(row.targetFund?.trim()) && nextFundNames.has(row.targetFund.trim().toLowerCase()));
+  const destinationFundAllocationsReady = nextFundRows.length > 0 &&
+    nextFundRows.every(row => Math.round(Number(row.initialAllocation ?? 0) * 100) === 0);
+  const destinationReady = destinationFeeTargetsReady && destinationFundAllocationsReady &&
+    !nextLedger.activeRollover && !nextLedger.hasNegativeFunds &&
+    Math.abs(nextLedger.totalRemaining) < 0.005;
 
   const destinationFunds = nextFundRows.map(row => ({
     name: row.fundName,
@@ -119,8 +130,7 @@ export default async function RealignPage({
           sourceTerm={term}
           destinationAY={nextPeriod.ay}
           destinationTerm={nextPeriod.term}
-          ready={destFeeCount > 0 && nextFundRows.length > 0 && !nextLedger.activeRollover &&
-            Math.abs(nextLedger.totalRemaining) < 0.005}
+          ready={destinationReady}
         />
       )}
       <RealignManager
