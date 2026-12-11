@@ -18,7 +18,7 @@ import {
 } from "./ledger";
 import { followingAcademicYear, isValidPeriod, configurationForYear, type CalendarByYear } from "@/lib/academic-periods";
 import { groupDeferredRolloverPools } from "@/lib/financial/deferred-rollover-mapping";
-import { decodeStudentDue } from "@/app/department/[department]/(protected)/collectibles/due-link";
+import { decodeStudentDue } from "../collectibles/due-link";
 
 type TransferRequest = {
   fromFund: string;
@@ -696,9 +696,11 @@ export async function activateNextPeriodForCollections(
     if (destinationLedger.activeRollover || toCents(destinationLedger.totalRemaining) !== 0) {
       throw new Error("The next term must have zero opening fund balances and no prior rollover before it can be activated.");
     }
-    const [fundCount, feeCount, collections, penalties, collectibles, advances, audits, cashier, remittances, closure] = await Promise.all([
-      tx.fund.count({ where: { organizationId: orgId, academicYear: next.ay, term: next.term } }),
-      tx.collectionSetup.count({ where: { organizationId: orgId, academicYear: next.ay, term: next.term } }),
+    const [fundRows, feeRows, collections, penalties, collectibles, advances, audits, cashier, remittances, transfers, closure] = await Promise.all([
+      tx.fund.findMany({ where: { organizationId: orgId, academicYear: next.ay, term: next.term },
+        select: { fundName: true, initialAllocation: true } }),
+      tx.collectionSetup.findMany({ where: { organizationId: orgId, academicYear: next.ay, term: next.term },
+        select: { targetFund: true } }),
       tx.collection.count({ where: { organizationId: orgId, academicYear: next.ay, term: next.term } }),
       tx.penalty.count({ where: { organizationId: orgId, academicYear: next.ay, term: next.term } }),
       tx.collectible.count({ where: { organizationId: orgId, academicYear: next.ay, term: next.term } }),
@@ -706,14 +708,21 @@ export async function activateNextPeriodForCollections(
       tx.audit.count({ where: { organizationId: orgId, academicYear: next.ay, term: next.term } }),
       tx.cashierRemittance.count({ where: { organizationId: orgId, academicYear: next.ay, term: next.term } }),
       tx.onlineRemittance.count({ where: { organizationId: orgId, academicYear: next.ay, term: next.term } }),
+      tx.fundTransfer.count({ where: { organizationId: orgId, academicYear: next.ay, term: next.term } }),
       tx.academicPeriodTransition.findFirst({ where: { organizationId: orgId, sourceAY: next.ay, sourceTerm: next.term, status: "Closed" }, select: { id: true } }),
     ]);
     if (closure) throw new Error("The next term has a previous close-out. An authorized reversal is required before activation.");
-    if (fundCount === 0 || feeCount === 0) {
+    if (fundRows.length === 0 || feeRows.length === 0) {
       throw new Error("Prepare the next term's zero-opening fund pools and fee schedule in System Setup before activating collections.");
     }
-    if ([collections, penalties, collectibles, advances, audits, cashier, remittances].some(count => count > 0)) {
-      throw new Error("The next term already contains financial transactions or remittances. Reconcile it before activation; no period was changed.");
+    const destinationFundNames = new Set(fundRows.map(row => row.fundName.trim().toLowerCase()));
+    if (fundRows.some(row => toCents(row.initialAllocation) !== 0) ||
+        feeRows.some(row => !destinationFundNames.has(row.targetFund.trim().toLowerCase()))) {
+      throw new Error("All next-term fund pools must have zero opening allocations, and every fee must target a configured next-term fund.");
+    }
+    if (destinationLedger.hasNegativeFunds ||
+        [collections, penalties, collectibles, advances, audits, cashier, remittances, transfers].some(count => count > 0)) {
+      throw new Error("The next term already contains financial transactions, remittances, or an invalid opening balance. Reconcile it before activation; no period was changed.");
     }
     const openPeriodFields = {
       destinationAY: next.ay, destinationTerm: next.term,
