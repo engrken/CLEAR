@@ -21,6 +21,7 @@ import {
   resolveDeferredFundDestinations,
 } from "@/lib/financial/deferred-rollover-mapping";
 import { decodeStudentDue } from "../collectibles/due-link";
+import { PENALTY_FUND_NAME } from "@/lib/penalty-fund";
 
 type TransferRequest = {
   fromFund: string;
@@ -401,6 +402,18 @@ export async function carryOverPreviousPeriod(department: string, data: Deferred
       where: { organizationId: orgId, academicYear: destAY, term: destTerm },
       select: { fundName: true, initialAllocation: true },
     });
+    // Penalty Fund is a system-controlled designated pool. Preserve it as such
+    // when the source period has it, even if the officer has not yet taken a
+    // penalty payment in the succeeding term.
+    if (sourceLedger.funds.some(fund => fund.name.trim().toLowerCase() === PENALTY_FUND_NAME.toLowerCase()) &&
+        !configuredDestinationFunds.some(fund => fund.fundName.trim().toLowerCase() === PENALTY_FUND_NAME.toLowerCase())) {
+      const penaltyFund = await tx.fund.create({
+        data: { organizationId: orgId, academicYear: destAY, term: destTerm,
+          fundName: PENALTY_FUND_NAME, initialAllocation: 0, currentBalance: 0 },
+        select: { fundName: true, initialAllocation: true },
+      });
+      configuredDestinationFunds.push(penaltyFund);
+    }
     const fallbackName = deferredGeneralFundPoolName(sourceTerm, sourceAY);
     const destinationPlan = resolveDeferredFundDestinations(
       sourceLedger.funds.map(fund => fund.name),
