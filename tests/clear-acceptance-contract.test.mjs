@@ -67,3 +67,31 @@ test('historical student arrears use tenant-scoped canonical marker with double-
   assert.match(src, /decodeStudentDue\(due\.status\)/);
   assert.match(src, /organizationId, balanceDue: \{ gt: 0 \}/);
 });
+
+
+test('dual-term activation keeps the prior term open until manual carry-over', () => {
+  const action = read('app/department/[department]/(protected)/realign/actions.ts');
+  const collections = read('app/department/[department]/(protected)/collections/page.tsx');
+  const arrears = read('lib/student-arrears.ts');
+  const guard = read('lib/academic-period-guard.ts');
+  assert.match(action, /activateNextPeriodForCollections/);
+  assert.match(action, /status: "OpenForCollections"/);
+  assert.match(action, /ACTIVATE_NEXT_PERIOD_FOR_COLLECTIONS/);
+  assert.match(action, /reportPrepared !== true/);
+  assert.match(action, /Manual source-period summary report was confirmed generated through Reports/);
+  assert.match(collections, /isAcademicPeriodClosed/);
+  assert.match(collections, /openPeriods/);
+  assert.match(collections, /Accounting period for this payment/);
+  assert.match(arrears, /previousClosure\?\.status === "OpenForCollections"/);
+  assert.match(arrears, /previousClosure\?\.status === "Reopened"/);
+  assert.match(guard, /status: "Closed"/);
+});
+
+test('designated fund carry-over never silently falls back to General Fund', () => {
+  const manager = read('app/department/[department]/(protected)/realign/RealignManager.tsx');
+  const action = read('app/department/[department]/(protected)/realign/actions.ts');
+  assert.match(manager, /destinationFunds\.find\(destination => destination\.name\.trim\(\)\.toLowerCase\(\) === sourceFund\.trim\(\)\.toLowerCase\(\)\)/);
+  assert.doesNotMatch(manager, /destinationFunds\.find\(destination => destination\.name\.toLowerCase\(\) === "general fund"\)/);
+  assert.match(action, /matching pool/);
+  assert.match(action, /Unrestricted General Fund balances must be carried into the destination General Fund/);
+});
