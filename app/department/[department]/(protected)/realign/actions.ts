@@ -174,6 +174,122 @@ type DeferredCarryRequest = {
  * Each destination pool receives one ledger transfer. All rows share a
  * groupId, so the history/reversal UI treats them as one atomic close-out.
  */
+/**
+ * Preserve unpaid mandatory package-fee balances as student-linked historical
+ * obligations when a semester is closed. Existing direct item receipts and
+ * legacy package receipts are credited before the collectible is created.
+ */
+async function snapshotHistoricalPackageBalances(
+  tx: Prisma.TransactionClient,
+  organizationId: string,
+  academicYear: string,
+  term: string,
+  actor: string,
+): Promise<number> {
+  const fees = await tx.collectionSetup.findMany({
+    where: { organizationId, academicYear, term, isPackage: true },
+    orderBy: [{ category: "asc" }, { name: "asc" }],
+  });
+  if (!fees.length) return 0;
+
+  const enrollments = await tx.enrollment.findMany({
+    where: {
+      organizationId, academicYear, term,
+      enrollmentStatus: { equals: "Enrolled", mode: "insensitive" },
+    },
+    select: { studentId: true },
+  });
+  const enrolledDbIds = [...new Set(enrollments.map(row => row.studentId))];
+  if (!enrolledDbIds.length) return 0;
+  if (enrolledDbIds.length > 10000) {
+    throw new Error("This term has more than 10,000 enrolled students. Complete the controlled historical assessment batch before closing.");
+  }
+
+  const [students, existing] = await Promise.all([
+    tx.student.findMany({
+      where: { organizationId, id: { in: enrolledDbIds } },
+      select: { id: true, studentId: true },
+    }),
+    tx.collectible.findMany({ where: { organizationId, academicYear, term } }),
+  ]);
+  if (students.length !== enrolledDbIds.length) {
+    throw new Error("An enrolled student is missing from the tenant roster. Reconcile the roster before close-out.");
+  }
+
+  const receipts = await tx.collection.findMany({
+    where: { organizationId, academicYear, term, studentId: { in: students.map(row => row.id) } },
+    select: {
+      studentId: true, category: true, itemDescription: true,
+      amountPaid: true, status: true, paymentType: true,
+    },
+  });
+  const existingKeys = new Set(existing.flatMap(row => {
+    const marker = decodeStudentDue(row.status);
+    return marker ? [
+      `${marker.studentId.trim().toLowerCase()}|${row.category.trim().toLowerCase()}|${marker.itemDescription.trim().toLowerCase()}`,
+    ] : [];
+  }));
+  const validReceipts = receipts.filter(row =>
+    !/VOID|CANCEL/i.test(String(row.status || "")) &&
+    !/VOID/i.test(String(row.paymentType || ""))
+  );
+
+  const categories = [...new Set(fees.map(fee => fee.category))];
+  const newAssessments: Array<{
+    organizationId: string; academicYear: string; term: string;
+    category: string; headcount: number; balanceDue: number;
+    status: string; encodedBy: string | null;
+  }> = [];
+
+  for (const student of students) {
+    for (const category of categories) {
+      const categoryFees = fees.filter(fee => fee.category === category);
+      const normalizedNames = categoryFees.map(fee => fee.name.trim().toLowerCase());
+      if (new Set(normalizedNames).size !== normalizedNames.length) {
+        throw new Error(`Duplicate mandatory fee names in category ${category}. Resolve Fee Setup duplicates before closing.`);
+      }
+      const studentReceipts = validReceipts.filter(row =>
+        row.studentId === student.id &&
+        row.category.trim().toLowerCase() === category.trim().toLowerCase()
+      );
+      const paidFor = (description: string) => studentReceipts
+        .filter(row => row.itemDescription.trim().toLowerCase() === description.trim().toLowerCase())
+        .reduce((sum, row) => sum + toCents(row.amountPaid), 0);
+
+      let legacyPackageCredit =
+        paidFor("Departmental Fee Package (All Items)") +
+        paidFor("Departmental Fee (Full Package)");
+
+      for (const fee of categoryFees) {
+        const rateCents = toCents(fee.amount);
+        if (rateCents <= 0) {
+          throw new Error(`Mandatory fee ${fee.name} must have a positive configured amount before close-out.`);
+        }
+        const alreadyPaid = paidFor(fee.name);
+        const remaining = Math.max(0, rateCents - alreadyPaid);
+        const legacyApplied = Math.min(legacyPackageCredit, remaining);
+        legacyPackageCredit -= legacyApplied;
+        const dueCents = remaining - legacyApplied;
+        if (dueCents <= 0) continue;
+
+        const key = `${student.studentId.trim().toLowerCase()}|${category.trim().toLowerCase()}|${fee.name.trim().toLowerCase()}`;
+        if (existingKeys.has(key)) continue;
+        newAssessments.push({
+          organizationId, academicYear, term, category,
+          headcount: 1, balanceDue: dueCents / 100,
+          status: `Outstanding|SID:${encodeURIComponent(student.studentId)}|ITEM:${encodeURIComponent(fee.name)}`,
+          encodedBy: actor,
+        });
+        existingKeys.add(key);
+      }
+    }
+  }
+
+  if (!newAssessments.length) return 0;
+  const created = await tx.collectible.createMany({ data: newAssessments });
+  return created.count;
+}
+
 export async function carryOverPreviousPeriod(department: string, data: DeferredCarryRequest) {
   const { cleanDepartment, orgId, actor } = await authorize(department);
   const sourceAY = textValue(data.sourceAY);
