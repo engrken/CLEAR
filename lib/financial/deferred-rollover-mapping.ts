@@ -92,8 +92,8 @@ export function deferredGeneralFundPoolName(sourceTerm: string, sourceAY: string
 }
 
 /**
- * Resolve every source fund deterministically. Matching active-term pools keep
- * their identity; all unmatched funds share one source-period General Fund.
+ * Resolve every source fund deterministically. Matching active-term pools retain their identity;
+ * all unmatched funds share one source-period General Fund.
  * Zero-balance pools participate in fallback creation so historical arrears
  * still have a valid destination even when no cash was left in that pool.
  */
