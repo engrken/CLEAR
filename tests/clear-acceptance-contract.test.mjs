@@ -95,3 +95,30 @@ test('designated fund carry-over never silently falls back to General Fund', () 
   assert.match(action, /matching pool/);
   assert.match(action, /Unrestricted General Fund balances must be carried into the destination General Fund/);
 });
+
+
+test('closed-term package balances survive as student-linked historical obligations', () => {
+  const closeout = read('app/department/[department]/(protected)/realign/actions.ts');
+  const arrears = read('app/department/[department]/(protected)/collections/arrears/actions.ts');
+  const debts = read('lib/student-arrears.ts');
+  assert.match(closeout, /snapshotHistoricalPackageBalances/);
+  assert.match(closeout, /enrollmentStatus: \{ equals: "Enrolled"/);
+  assert.match(closeout, /Outstanding\\|SID:/);
+  assert.match(closeout, /tx\.collectible\.createMany/);
+  assert.match(arrears, /parseRolloverMetadata/);
+  assert.match(arrears, /mappedDestinations/);
+  assert.match(debts, /OpenForCollections/);
+});
+
+test('cashier and online remittance flows can target any configured open term', () => {
+  const cashier = read('app/department/[department]/(protected)/collections/page.tsx');
+  const publicClearance = read('app/department/[department]/clearance/page.tsx');
+  const queue = read('app/department/[department]/(protected)/remittances/page.tsx');
+  const submit = read('app/department/[department]/(protected)/remittances/actions.ts');
+  assert.match(cashier, /name="period"/);
+  assert.match(publicClearance, /name="collectionPeriod"/);
+  assert.match(publicClearance, /academicYear: publicAY/);
+  assert.match(queue, /name="period"/);
+  assert.match(submit, /assertAcademicPeriod\(tx, orgId, data\.ay, data\.term\)/);
+  assert.match(submit, /selected term has been closed/);
+});
