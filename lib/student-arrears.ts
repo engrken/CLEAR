@@ -55,7 +55,8 @@ export async function listHistoricalDebts(
         select: { status: true },
       })
     : null;
-  const immediatelyPreviousStillCollecting = Boolean(immediatelyPrevious && previousClosure?.status !== "Closed");
+  const immediatelyPreviousStillCollecting = Boolean(immediatelyPrevious &&
+    (previousClosure?.status === "OpenForCollections" || previousClosure?.status === "Reopened"));
   const isStillCollectingPrevious = (ay: string, term: string) =>
     immediatelyPreviousStillCollecting && ay === immediatelyPrevious!.ay && term === immediatelyPrevious!.term;
 
