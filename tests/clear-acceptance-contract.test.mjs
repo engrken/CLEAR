@@ -119,7 +119,7 @@ test('cashier and online remittance flows can target any configured open term', 
   assert.match(publicClearance, /name="collectionPeriod"/);
   assert.match(publicClearance, /academicYear: publicAY/);
   assert.match(queue, /name="period"/);
-  assert.match(submit, /assertAcademicPeriod\(tx, orgId, data\.ay, data\.term\)/);
+  assert.match(submit, /assertOpenCollectionPeriod\(tx, orgId, data\.ay, data\.term\)/);
   assert.match(submit, /selected term has been closed/);
 });
 
