@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { fmt } from "@/lib/utils";
 import { confirmCommittedChange } from '@/lib/clear-dialogs';
 import { deferredGeneralFundPoolName, resolveDeferredFundDestinations } from "@/lib/financial/deferred-rollover-mapping";
+import { PENALTY_FUND_NAME } from "@/lib/penalty-fund";
 import { transferFunds, carryOverPreviousPeriod } from "./actions";
 
 interface Fund { name: string; balance: number }
@@ -89,12 +90,29 @@ export default function RealignManager({
 
   const from = funds.find(f => f.name === fromFund);
   const positiveFunds = useMemo(() => funds.filter(f => toCents(f.balance) > 0), [funds]);
+  // The server creates the dedicated Penalty Fund if a legacy tenant has a
+  // source Penalty Fund but the next term has not created its system pool yet.
+  // Include that zero-opening counterpart in the browser's preview plan too,
+  // so the submitted mapping exactly matches the server's transactional plan.
+  const effectiveDestinationFunds = useMemo(() => {
+    const configured = [...destinationFunds];
+    const hasSourcePenaltyFund = funds.some(fund =>
+      fund.name.trim().toLowerCase() === PENALTY_FUND_NAME.toLowerCase()
+    );
+    const hasDestinationPenaltyFund = configured.some(fund =>
+      fund.name.trim().toLowerCase() === PENALTY_FUND_NAME.toLowerCase()
+    );
+    if (hasSourcePenaltyFund && !hasDestinationPenaltyFund) {
+      configured.push({ name: PENALTY_FUND_NAME, balance: 0 });
+    }
+    return configured;
+  }, [destinationFunds, funds]);
   const destinationPlan = useMemo(() => resolveDeferredFundDestinations(
     funds.map(fund => fund.name),
     positiveFunds.map(fund => ({ name: fund.name, cents: toCents(fund.balance) })),
-    destinationFunds.map(fund => fund.name),
+    effectiveDestinationFunds.map(fund => fund.name),
     deferredGeneralFundPoolName(term, ay),
-  ), [funds, positiveFunds, destinationFunds, term, ay]);
+  ), [funds, positiveFunds, effectiveDestinationFunds, term, ay]);
   const fallbackDestinationExists = destinationFunds.some(fund =>
     fund.name.trim().toLowerCase() === destinationPlan.fallbackFundName.trim().toLowerCase()
   );
@@ -146,7 +164,7 @@ export default function RealignManager({
     if (!reason) return setFeedback({ message: "Enter a close-out reason.", success: false });
     const mappings = destinationPlan.mappings.map(mapping => {
       const source = positiveFunds.find(fund => fund.name === mapping.sourceFund);
-      const destination = destinationFunds.find(row =>
+      const destination = effectiveDestinationFunds.find(row =>
         row.name.trim().toLowerCase() === mapping.destinationFund.trim().toLowerCase()
       );
       return source ? {
@@ -325,7 +343,7 @@ export default function RealignManager({
                 <tbody>
                   {positiveFunds.map(fund => {
                     const selectedDestination = destinationForSource(fund.name);
-                    const target = destinationFunds.find(destination => destination.name === selectedDestination);
+                    const target = effectiveDestinationFunds.find(destination => destination.name === selectedDestination);
                     const usesFallback = destinationPlan.fallbackSources.some(name =>
                       name.trim().toLowerCase() === fund.name.trim().toLowerCase()
                     );
