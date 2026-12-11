@@ -94,6 +94,11 @@ export default function RealignManager({
 
   const from = funds.find(f => f.name === fromFund);
   const positiveFunds = useMemo(() => funds.filter(f => toCents(f.balance) > 0), [funds]);
+  const missingDestinationFunds = funds.filter(fund =>
+    !destinationFunds.some(destination =>
+      destination.name.trim().toLowerCase() === fund.name.trim().toLowerCase()
+    )
+  );
 
   function openTransferPreview(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -265,7 +270,7 @@ export default function RealignManager({
           </h6>
           <p className="small text-muted mb-3">
             {term} ({ay}) can now be closed while {nextPeriod.term} ({nextPeriod.ay}) remains active.
-            Map each remaining source pool into an existing destination pool. Existing active-term
+            Every source pool must exist under the same name in the active term. Existing active-term
             receipts, expenses, opening balances and collection fees are preserved; the active term is not changed.
           </p>
           {activeRollover ? (
@@ -279,6 +284,13 @@ export default function RealignManager({
           ) : null}
           {destinationFunds.length === 0 && (
             <div className="alert alert-danger small">No destination fund pools are configured for the active term. Configure its zero-opening fund pools first.</div>
+          )}
+          {missingDestinationFunds.length > 0 && (
+            <div className="alert alert-danger small">
+              Create these identically named pools in the active term before close-out:
+              <strong> {missingDestinationFunds.map(fund => fund.name).join(", ")}</strong>.
+              This applies even when a previous-term pool has a zero balance.
+            </div>
           )}
           <p className="small text-muted mb-2">Every balance remains in its identically named fund in the succeeding term. General Fund goes to General Fund; Emergency/Calamity Fund remains Emergency/Calamity Fund. If a matching pool is missing, create it in the active term before closing. Funds cannot be redirected or consolidated into another designation.</p>
           <form onSubmit={openDeferredPreview}>
