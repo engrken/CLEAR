@@ -6,7 +6,7 @@ import { requireTabAccess } from "@/lib/permissions";
 import { revalidatePath } from "next/cache";
 import { listHistoricalDebts } from "@/lib/student-arrears";
 import { assertAcademicPeriod } from "@/lib/academic-period-guard";
-import { getPeriodLedger, parseRolloverMetadata, sourceLabel, toCents } from "../../realign/ledger";
+import { getPeriodLedger, parseRolloverMetadata, sourceLabel } from "../../realign/ledger";
 import { ensurePenaltyFund } from "@/lib/penalty-fund.server";
 import { PENALTY_FUND_NAME } from "@/lib/penalty-fund";
 import { enqueuePaymentReceipt, scheduleDigitalReceiptDispatch } from "@/lib/digital-receipts";
