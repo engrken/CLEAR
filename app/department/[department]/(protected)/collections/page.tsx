@@ -4,7 +4,7 @@ import { moneyNumber } from "@/lib/money-precision";
 import { prisma } from "@/lib/prisma";
 import { requireTabAccess } from "@/lib/permissions";
 import CollectionsForm from "./CollectionsForm";
-import { getPeriodLedger, isAcademicPeriodClosed } from "../realign/ledger";
+import { getPeriodLedger } from "../realign/ledger";
 import { Metadata } from "next";
 import { activeCollectibleDue, decodeStudentDue } from "../collectibles/due-link";
 import { PENALTY_FUND_NAME } from "@/lib/penalty-fund";
@@ -67,23 +67,18 @@ export default async function CollectionsPage({
   // Keep every configured, unclosed period selectable for ordinary collections.
   // The active period is always included, but the previous period remains payable
   // only until its officer-confirmed carry-over formally closes it.
-  const configuredPeriods = await prisma.collectionSetup.findMany({
-    where: { organizationId: organization.id },
-    select: { academicYear: true, term: true },
-    distinct: ["academicYear", "term"],
+  const explicitlyOpenPrevious = await prisma.academicPeriodTransition.findMany({
+    where: { organizationId: organization.id,
+      status: { in: ["OpenForCollections", "Reopened"] },
+      destinationAY: organization.activeAy, destinationTerm: organization.activeTerm },
+    select: { sourceAY: true, sourceTerm: true },
   });
-  const candidates = new Map<string, { ay: string; term: string }>();
-  const addPeriod = (periodAY: string, periodTerm: string) => {
-    const key = JSON.stringify([periodAY, periodTerm]);
-    candidates.set(key, { ay: periodAY, term: periodTerm });
-  };
-  addPeriod(organization.activeAy, organization.activeTerm);
-  for (const period of configuredPeriods) addPeriod(period.academicYear, period.term);
-  const periodChecks = await Promise.all([...candidates.values()].map(async period => ({
-    ...period,
-    closed: await isAcademicPeriodClosed(prisma, organization.id, period.ay, period.term),
-  })));
-  const openPeriods = periodChecks.filter(period => !period.closed);
+  const openPeriods = [
+    { ay: organization.activeAy, term: organization.activeTerm },
+    ...explicitlyOpenPrevious.map(period => ({ ay: period.sourceAY, term: period.sourceTerm })),
+  ].filter((period, index, rows) =>
+    rows.findIndex(item => item.ay === period.ay && item.term === period.term) === index
+  );
   const requestedPair = (() => {
     try {
       const parsed = JSON.parse(String(resolvedSearch.period || ""));
