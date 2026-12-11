@@ -203,25 +203,19 @@ export default async function ClearancePage({
 
     // Public payment proofs may target any still-open configured term. This
     // does not expose private student balances or change which term is active.
-    const configuredPublicPeriods = await prisma.collectionSetup.findMany({
-      where: { organizationId: organization.id },
-      select: { academicYear: true, term: true },
-      distinct: ["academicYear", "term"],
+    const explicitlyOpenPrevious = await prisma.academicPeriodTransition.findMany({
+      where: { organizationId: organization.id,
+        status: { in: ["OpenForCollections", "Reopened"] },
+        destinationAY: organization.activeAy, destinationTerm: organization.activeTerm },
+      select: { sourceAY: true, sourceTerm: true },
     });
-    const publicPeriodCandidates = new Map<string, { ay: string; term: string }>();
-    const addPublicPeriod = (periodAY: string, periodTerm: string) =>
-      publicPeriodCandidates.set(JSON.stringify([periodAY, periodTerm]), { ay: periodAY, term: periodTerm });
-    addPublicPeriod(organization.activeAy, organization.activeTerm);
-    for (const period of configuredPublicPeriods) addPublicPeriod(period.academicYear, period.term);
-    const publicPeriodChecks = await Promise.all([...publicPeriodCandidates.values()].map(async period => ({
-      ...period,
-      closed: await isAcademicPeriodClosed(prisma, organization.id, period.ay, period.term),
-    })));
-    const publicOpenPeriods = publicPeriodChecks.filter(period => !period.closed);
-    const requestedPublicPeriod = (() => {
-      try {
-        const parsed = JSON.parse(String(resolvedSearch.collectionPeriod || ""));
-        if (Array.isArray(parsed) && parsed.length === 2 &&
+    const publicOpenPeriods = [
+      { ay: organization.activeAy, term: organization.activeTerm },
+      ...explicitlyOpenPrevious.map(period => ({ ay: period.sourceAY, term: period.sourceTerm })),
+    ].filter((period, index, rows) =>
+      rows.findIndex(item => item.ay === period.ay && item.term === period.term) === index
+    );
+h === 2 &&
             typeof parsed[0] === "string" && typeof parsed[1] === "string") {
           return { ay: parsed[0], term: parsed[1] };
         }
