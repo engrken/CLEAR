@@ -200,6 +200,7 @@ test('group reversal is all-or-nothing and does not roll the active period backw
   assert.match(reverse, /metadata\.destinationBalanceBeforeCents/);
   assert.match(reverse, /tx\.arrearPaymentLink\.count/);
   assert.match(reverse, /historical-arrears receipts posted in the active term/);
+  assert.match(reverse, /isZeroDeferredMarker/);
   assert.match(reverse, /currentCents < requiredCents/);
   assert.match(reverse, /referenceId: \{ in: transferRows\.map\(row => row\.id\) \}/);
   assert.match(reverse, /for \(const transfer of transferRows\)/);
@@ -228,6 +229,9 @@ test('Realign UI previews matching pools and automatic previous-term General Fun
   assert.match(action, /fallbackPoolCreated/);
   assert.match(action, /PENALTY_FUND_NAME/);
   assert.match(action, /fallbackDestinationBalanceBeforeCents/);
+  assert.match(action, /sourceTotalCents >= 0/);
+  assert.match(action, /amountCents: 0, splits: \[\]/);
+  assert.match(client, /zeroValueMarker/);
   const policy = read('app/department/[department]/(protected)/setup/fund-policy.ts');
   assert.match(policy, /meta\.fallbackFundName/);
   const arrears = read('app/department/[department]/(protected)/collections/arrears/actions.ts');
