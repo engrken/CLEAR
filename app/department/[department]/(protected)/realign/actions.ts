@@ -148,6 +148,11 @@ export async function transferFunds(department: string, data: TransferRequest) {
  * transfer ID removes BOTH the outbound and inbound effect.
  */
 export async function carryOverTermBalance(department: string, data: CarryRequest) {
+  await authorize(department);
+  throw new Error(
+    "Direct one-step term closure is disabled. Activate the next period while keeping this term open, then use Close Previous Period & Carry Into Active Term after reconciliation."
+  );
+  /* Legacy implementation retained below for audit/history; unreachable from current workflows. */
   const { cleanDepartment, orgId, actor } = await authorize(department);
   const sourceAY = textValue(data.sourceAY);
   const sourceTerm = textValue(data.sourceTerm);
