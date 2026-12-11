@@ -150,5 +150,5 @@ test('current student account preserves closed-term historical obligations', () 
   assert.match(view, /listHistoricalDebts\(prisma, organization\.id, ay, term\)/);
   assert.match(view, /historicalByStudent/);
   assert.match(closeout, /snapshotHistoricalPackageBalances/);
-  assert.match(closeout, /studentId: student\.studentId/);
+  assert.match(closeout, /encodeURIComponent\\(student\\.studentId\\)/);
 });
