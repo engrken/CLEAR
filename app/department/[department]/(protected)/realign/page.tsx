@@ -77,12 +77,21 @@ export default async function RealignPage({
     name: row.fundName,
     balance: nextLedger.funds.find(f => f.name === row.fundName)?.balance ?? 0,
   }));
-  // Deferred close-out is offered only when the selected source's immediate
-  // successor is already the tenant's active period.
+  // Close-out is available only for a period explicitly kept open when its
+  // immediate successor was activated (or reopened by a valid reversal).
+  const sourceTransition = await prisma.academicPeriodTransition.findUnique({
+    where: { organizationId_sourceAY_sourceTerm: {
+      organizationId: organization.id, sourceAY: ay, sourceTerm: term,
+    } },
+    select: { status: true, destinationAY: true, destinationTerm: true },
+  });
   const deferredRolloverAvailable =
     (organization.activeAy !== ay || organization.activeTerm !== term) &&
     organization.activeAy === nextPeriod.ay &&
-    organization.activeTerm === nextPeriod.term;
+    organization.activeTerm === nextPeriod.term &&
+    ["OpenForCollections", "Reopened"].includes(String(sourceTransition?.status || "")) &&
+    sourceTransition?.destinationAY === organization.activeAy &&
+    sourceTransition?.destinationTerm === organization.activeTerm;
 
   return (
     <div className="module card p-3 p-md-4 border-secondary shadow-sm bg-body text-body">
