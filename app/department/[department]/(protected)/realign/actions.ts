@@ -302,8 +302,11 @@ export async function carryOverPreviousPeriod(department: string, data: Deferred
       Math.abs(Number(data.amount) * 100 - Math.round(Number(data.amount) * 100)) > 0.000001) {
     throw new Error("The carry-over amount must use whole centavos.");
   }
-  if (!Array.isArray(data.mappings) || data.mappings.length === 0) {
-    throw new Error("Map every positive source fund pool to an existing destination pool.");
+  if (!Array.isArray(data.mappings)) {
+    throw new Error("Source fund mappings must be provided as a list.");
+  }
+  if (data.mappings.length === 0 && Number(data.amount) > 0) {
+    throw new Error("Map every positive source fund pool to its matching pool or the automatic General Fund fallback.");
   }
   if (data.reportPrepared !== true) {
     throw new Error("Generate and save the previous-period summary report from Reports before confirming the carry-over.");
@@ -382,8 +385,11 @@ export async function carryOverPreviousPeriod(department: string, data: Deferred
       .map(f => ({ name: f.name, cents: toCents(f.balance) }))
       .filter(f => f.cents > 0);
     const sourceTotalCents = sourceBalances.reduce((sum, f) => sum + f.cents, 0);
-    if (!Number.isSafeInteger(sourceTotalCents) || sourceTotalCents <= 0) {
-      throw new Error("There is no positive available source-period balance to carry forward. Reconcile the period before closing.");
+    if (!Number.isSafeInteger(sourceTotalCents) || sourceTotalCents < 0) {
+      throw new Error("The source-period balance is invalid. Reconcile the period before closing.");
+    }
+    if (sourceLedger.funds.length === 0) {
+      throw new Error("Configure at least one source-period fund pool before closing this term, even if its balance is zero.");
     }
     if (toCents(data.amount) !== sourceTotalCents) {
       throw new Error("The source-period balance changed after preview. Refresh and review the fund mapping again.");
@@ -454,7 +460,9 @@ export async function carryOverPreviousPeriod(department: string, data: Deferred
       throw new Error("The submitted close-out mapping is stale or inconsistent with the active-term fund setup. Refresh and review the automatic General Fund fallback.");
     }
 
-    const mappingPlan = groupDeferredRolloverPools(sourceBalances, destinationPlan.mappings);
+    const mappingPlan = sourceTotalCents > 0
+      ? groupDeferredRolloverPools(sourceBalances, destinationPlan.mappings)
+      : { totalCents: 0, destinations: [] as { destinationFund: string; amountCents: number; splits: { name: string; cents: number }[] }[] };
     if (mappingPlan.totalCents !== sourceTotalCents) {
       throw new Error("The mapped allocation total does not equal the verified source balance.");
     }
@@ -467,7 +475,22 @@ export async function carryOverPreviousPeriod(department: string, data: Deferred
     const groupId = randomUUID();
     const total = mappingPlan.totalCents;
     const destinationBalanceByName = new Map(destinationLedger.funds.map(f => [f.name, toCents(f.balance)]));
-    const transferRows = mappingPlan.destinations;
+    let transferRows = mappingPlan.destinations;
+    // A reconciled zero-balance term still needs a formal close-out marker so
+    // its unpaid student obligations move into historical arrears and the
+    // period is visibly closed. The zero-value marker changes no cash balance.
+    if (transferRows.length === 0) {
+      const firstSource = sourceLedger.funds[0].name;
+      const markerDestination = destinationPlan.fallbackRequired
+        ? destinationPlan.fallbackFundName
+        : configuredDestinationFunds.find(fund =>
+            fund.fundName.trim().toLowerCase() === firstSource.trim().toLowerCase()
+          )?.fundName;
+      if (!markerDestination || !configuredDestinationFunds.some(fund => fund.fundName === markerDestination)) {
+        throw new Error("A zero-value close-out marker requires an existing matching destination or the automatic previous-term General Fund.");
+      }
+      transferRows = [{ destinationFund: markerDestination, amountCents: 0, splits: [] }];
+    }
     for (let index = 0; index < transferRows.length; index++) {
       const group = transferRows[index];
       const destinationFund = group.destinationFund;
