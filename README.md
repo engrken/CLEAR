@@ -454,7 +454,7 @@ Additional `scripts/test-*.cjs`, `scripts/verify-*.cjs`, and read-only audit uti
 ### Manual acceptance checklist (staging test data)
 
 - [ ] Tenant onboarding: create Full Year, Semester, and Trimester test organizations; verify first period and permissions.
-- [ ] Academic-year transition: close a period, carry available funds to next General Fund, activate the correct period; ensure old-period posting is blocked.
+- [ ] Dual-term collection transition: activate the immediate next period while the prior period remains open for regular payments; later close it only after manual report reconciliation and fund carry-over. Preserve designated pools and retain unpaid student obligations as linked historical balances.
 - [ ] Historical arrears: unpaid prior-year assessed penalties/collectibles hold clearance; current-year OR settles the original obligation.
 - [ ] Fee Setup: standalone/package funds align with Collections and Collectibles.
 - [ ] Collections: split payments, OR uniqueness, fund posting, correct student, and receipt history reprint.
