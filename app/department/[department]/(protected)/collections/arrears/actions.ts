@@ -97,10 +97,15 @@ export async function recordHistoricalArrearPayment(department: string, data: Ar
           });
           const mappedDestinations = new Set(rolloverRows.flatMap(row => {
             const metadata = parseRolloverMetadata(row.reason);
-            const matches = metadata && metadata.sourceAY === due.originAY &&
-              metadata.sourceTerm === due.originTerm &&
+            const sameSourcePeriod = metadata && metadata.sourceAY === due.originAY &&
+              metadata.sourceTerm === due.originTerm;
+            const positiveBalanceMapping = sameSourcePeriod &&
               metadata.splits.some(split => split.name.trim().toLowerCase() === sourceFund.trim().toLowerCase());
-            return matches ? [row.destinationFund] : [];
+            const zeroBalanceFallbackMapping = sameSourcePeriod &&
+              metadata.fallbackSources?.some(name => name.trim().toLowerCase() === sourceFund.trim().toLowerCase()) &&
+              metadata.fallbackFundName;
+            return positiveBalanceMapping ? [row.destinationFund] :
+              zeroBalanceFallbackMapping ? [metadata.fallbackFundName!] : [];
           }));
           if (mappedDestinations.size > 1) {
             throw new Error("The historical fund has conflicting carry-over destinations. Refer this payment for accounting reconciliation.");
@@ -113,10 +118,30 @@ export async function recordHistoricalArrearPayment(department: string, data: Ar
           });
           fund = mappedFund || sameNameDestination?.fundName ||
             deferredGeneralFundPoolName(due.originTerm, due.originAY);
-          const target = await tx.fund.findFirst({ where: { organizationId: org.id,
+          let target = await tx.fund.findFirst({ where: { organizationId: org.id,
             academicYear: data.ay, term: data.term,
             fundName: { equals: fund, mode: "insensitive" } },
             select: { fundName: true } });
+          if (!target && !mappedFund) {
+            // A same-name destination may have been removed after a zero-value
+            // close-out. Restore the approved source-named pool with no opening
+            // cash, rather than failing the historical payment or reclassifying
+            // it into the fallback General Fund.
+            const restored = await tx.fund.create({
+              data: {
+                organizationId: org.id, academicYear: data.ay, term: data.term,
+                fundName: fund, initialAllocation: 0, currentBalance: 0,
+              },
+              select: { fundName: true },
+            });
+            target = restored;
+            await tx.systemLog.create({ data: {
+              organizationId: org.id,
+              user: actor,
+              action: "RESTORE_HISTORICAL_FUND_POOL",
+              details: `Restored missing zero-opening fund pool ${restored.fundName} in ${data.term} (${data.ay}) to receive historical obligation ${due.obligationId} from ${due.originTerm} (${due.originAY}). No opening cash was created.`,
+            } });
+          }
           if (!target) {
             throw new Error(`The historical obligation's destination fund ${fund} is missing. Run or reconcile the source-term carry-over before receiving this arrears payment.`);
           }
