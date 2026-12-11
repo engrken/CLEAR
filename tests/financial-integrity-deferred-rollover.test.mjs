@@ -103,7 +103,7 @@ test('group reversal is all-or-nothing and does not roll the active period backw
   assert.ok(start >= 0);
   const reverse = actions.slice(start);
 
-  assert.match(reverse, /metadata\?\.groupId/);
+  assert.match(reverse, /firstMetadata\?\.groupId/);
   assert.match(reverse, /closureRecord\?\.feePolicy === "deferred"/);
   assert.match(reverse, /deferred close-out record and rollover metadata do not agree/);
   assert.match(reverse, /metadata\.destinationBalanceBeforeCents/);
