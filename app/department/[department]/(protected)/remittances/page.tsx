@@ -2,7 +2,7 @@
 
 import { prisma } from '@/lib/prisma';
 import RemittanceVerificationQueue from './RemittanceVerificationQueue';
-import { getPeriodLedger, isAcademicPeriodClosed } from '../realign/ledger';
+import { getPeriodLedger } from '../realign/ledger';
 import { Metadata } from 'next';
 import { requireTabAccess } from '@/lib/permissions';
 
@@ -45,20 +45,18 @@ export default async function RemittancesPage({
 
   // The queue must allow officers to verify proofs against any still-open
   // period, not only the currently active academic term.
-  const configuredPeriods = await prisma.collectionSetup.findMany({
-    where: { organizationId: organization.id },
-    select: { academicYear: true, term: true },
-    distinct: ["academicYear", "term"],
+  const explicitlyOpenPrevious = await prisma.academicPeriodTransition.findMany({
+    where: { organizationId: organization.id,
+      status: { in: ["OpenForCollections", "Reopened"] },
+      destinationAY: organization.activeAy, destinationTerm: organization.activeTerm },
+    select: { sourceAY: true, sourceTerm: true },
   });
-  const periodCandidates = new Map<string, { ay: string; term: string }>();
-  const addPeriod = (periodAY: string, periodTerm: string) =>
-    periodCandidates.set(JSON.stringify([periodAY, periodTerm]), { ay: periodAY, term: periodTerm });
-  addPeriod(organization.activeAy, organization.activeTerm);
-  for (const period of configuredPeriods) addPeriod(period.academicYear, period.term);
-  const periodChecks = await Promise.all([...periodCandidates.values()].map(async period => ({
-    ...period, closed: await isAcademicPeriodClosed(prisma, organization.id, period.ay, period.term),
-  })));
-  const openPeriods = periodChecks.filter(period => !period.closed);
+  const openPeriods = [
+    { ay: organization.activeAy, term: organization.activeTerm },
+    ...explicitlyOpenPrevious.map(period => ({ ay: period.sourceAY, term: period.sourceTerm })),
+  ].filter((period, index, rows) =>
+    rows.findIndex(item => item.ay === period.ay && item.term === period.term) === index
+  );
   const requestedPair = (() => {
     try {
       const parsed = JSON.parse(String(resolvedSearch.period || ""));
