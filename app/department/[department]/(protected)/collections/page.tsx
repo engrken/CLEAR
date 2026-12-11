@@ -99,7 +99,6 @@ export default async function CollectionsPage({
     !openPeriods.some(period => period.ay === desired.ay && period.term === desired.term));
   const ay = selectedPeriod.ay;
   const term = selectedPeriod.term;
-  const isSelectedActivePeriod = ay === organization.activeAy && term === organization.activeTerm;
 
   const ledger = await getPeriodLedger(prisma, organization.id, ay, term);
 
