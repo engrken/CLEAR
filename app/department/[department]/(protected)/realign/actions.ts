@@ -27,16 +27,7 @@ type TransferRequest = {
   term: string;
 };
 
-type CarryRequest = {
-  sourceAY: string;
-  sourceTerm: string;
-  destAY?: string;
-  destTerm?: string;
-  amount?: number; // backwards-compatible: actual amount is ALWAYS calculated on server
-  reason: string;
-  feePolicy?: "retain" | "manual";
-  expectedSourceFeeCount?: number;
-};
+
 
 function textValue(value: unknown): string {
   return String(value ?? "").trim();
