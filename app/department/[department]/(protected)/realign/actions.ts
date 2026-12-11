@@ -412,23 +412,19 @@ export async function carryOverPreviousPeriod(department: string, data: Deferred
     }
     const configuredByFoldedName = new Map(configuredDestinationFunds.map(f => [f.fundName.trim().toLowerCase(), f.fundName]));
     const selectedBySource = new Map(normalizedMappings.map(row => [row.sourceFund, row.destinationFund]));
-    for (const source of sourceBalances) {
-      const selected = selectedBySource.get(source.name);
+    for (const source of sourceLedger.funds) {
       const matching = configuredByFoldedName.get(source.name.trim().toLowerCase());
       if (!matching) {
-        throw new Error(`Create an identically named ${source.name} pool in the active term before closing. Designated balances cannot be transferred into a different fund.`);
+        throw new Error(`Create an identically named ${source.name} pool in the active term before closing. Every designated pool must continue, even when its remaining balance is zero.`);
       }
-      if (selected !== matching) {
-        throw new Error(`The ${source.name} balance must remain in its identically named ${matching} destination pool.`);
+      if (toCents(source.balance) > 0) {
+        const selected = selectedBySource.get(source.name);
+        if (selected !== matching) {
+          throw new Error(`The ${source.name} balance must remain in its identically named ${matching} destination pool.`);
+        }
       }
-      if (source.name.trim().toLowerCase() === "general fund") {
-        const generalFund = configuredByFoldedName.get("general fund");
-        if (!generalFund) {
-          throw new Error("Create a zero-opening General Fund pool in the destination period before closing; unrestricted balances cannot be silently assigned to another fund.");
-        }
-        if (selected !== generalFund) {
-          throw new Error("Unrestricted General Fund balances must be carried into the destination General Fund.");
-        }
+      if (source.name.trim().toLowerCase() === "general fund" && matching !== configuredByFoldedName.get("general fund")) {
+        throw new Error("Unrestricted General Fund balances must remain in the destination General Fund.");
       }
     }
 
