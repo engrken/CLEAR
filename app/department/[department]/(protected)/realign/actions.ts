@@ -407,7 +407,7 @@ export async function carryOverPreviousPeriod(department: string, data: Deferred
     const existingClosure = await tx.academicPeriodTransition.findUnique({
       where: { organizationId_sourceAY_sourceTerm: { organizationId: orgId, sourceAY, sourceTerm } },
     });
-    if (existingClosure && existingClosure.status !== "Reopened") {
+    if (existingClosure && !["Reopened", "OpenForCollections"].includes(existingClosure.status)) {
       throw new Error("This source period already has an active closure. Reverse that close-out before repeating it.");
     }
 
@@ -590,6 +590,12 @@ export async function activateNextPeriodForCollections(
     }
     const sourceLedger = await getPeriodLedger(tx, orgId, sourceAY, sourceTerm);
     if (sourceLedger.activeRollover) throw new Error("The current term is already closed by a carry-over.");
+    const sourceTransition = await tx.academicPeriodTransition.findUnique({
+      where: { organizationId_sourceAY_sourceTerm: { organizationId: orgId, sourceAY, sourceTerm } },
+    });
+    if (sourceTransition?.status === "Closed") {
+      throw new Error("The source period is already closed. Reverse its carry-over before changing the active period.");
+    }
     const destinationLedger = await getPeriodLedger(tx, orgId, next.ay, next.term);
     if (destinationLedger.activeRollover || toCents(destinationLedger.totalRemaining) !== 0) {
       throw new Error("The next term must have zero opening fund balances and no prior rollover before it can be activated.");
@@ -612,6 +618,21 @@ export async function activateNextPeriodForCollections(
     }
     if ([collections, penalties, collectibles, advances, audits, cashier, remittances].some(count => count > 0)) {
       throw new Error("The next term already contains financial transactions or remittances. Reconcile it before activation; no period was changed.");
+    }
+    const openPeriodFields = {
+      destinationAY: next.ay, destinationTerm: next.term,
+      amount: 0, transferId: null, feePolicy: "manual", copiedFeesJson: "[]",
+      reason: `Activated next term while keeping this period open. ${reason}`,
+      closedBy: actor, closedAt: new Date(), status: "OpenForCollections", reopenedAt: null,
+    };
+    if (sourceTransition) {
+      await tx.academicPeriodTransition.update({
+        where: { id: sourceTransition.id }, data: openPeriodFields,
+      });
+    } else {
+      await tx.academicPeriodTransition.create({
+        data: { organizationId: orgId, sourceAY, sourceTerm, ...openPeriodFields },
+      });
     }
     const changed = await tx.organization.updateMany({
       where: { id: orgId, activeAy: sourceAY, activeTerm: sourceTerm },
