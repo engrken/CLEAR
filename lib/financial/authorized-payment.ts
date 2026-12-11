@@ -14,7 +14,7 @@ import { getPeriodLedger, toCents } from "@/app/department/[department]/(protect
 import { applyPaymentToStudentCollectibles } from "@/app/department/[department]/(protected)/collectibles/due-link";
 import { PENALTY_FUND_NAME } from "@/lib/penalty-fund";
 import { ensurePenaltyFund } from "@/lib/penalty-fund.server";
-import { assertAcademicPeriod } from "@/lib/academic-period-guard";
+import { assertOpenCollectionPeriod } from "@/lib/academic-period-guard";
 
 const PACKAGE_NAME = "Departmental Fee Package (All Items)";
 
@@ -99,7 +99,7 @@ export async function postAuthorizedPayment(
         paymentType: string; itemDescription: string;
       };
     }
-    await assertAcademicPeriod(tx, org.id, ay, term);
+    await assertOpenCollectionPeriod(tx, org.id, ay, term);
     const ledger = await getPeriodLedger(tx, org.id, ay, term);
     if (ledger.activeRollover) throw new Error("This academic term is closed by a carry-over. Reverse the rollover before recording payments.");
 
