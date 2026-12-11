@@ -420,6 +420,17 @@ export async function activateNextPeriodForCollections(
     if (!orgState || orgState.activeAy !== sourceAY || orgState.activeTerm !== sourceTerm) {
       throw new Error("Only the currently active term can activate its immediate successor.");
     }
+    const unresolvedPrevious = await tx.academicPeriodTransition.findFirst({
+      where: { organizationId: orgId,
+        status: { in: ["OpenForCollections", "Reopened"] },
+        destinationAY: sourceAY, destinationTerm: sourceTerm },
+      select: { sourceAY: true, sourceTerm: true },
+    });
+    if (unresolvedPrevious) {
+      throw new Error(
+        `Close the still-open previous period ${unresolvedPrevious.sourceTerm} (${unresolvedPrevious.sourceAY}) before activating another term.`
+      );
+    }
     const sourceLedger = await getPeriodLedger(tx, orgId, sourceAY, sourceTerm);
     if (sourceLedger.activeRollover) throw new Error("The current term is already closed by a carry-over.");
     const sourceTransition = await tx.academicPeriodTransition.findUnique({
