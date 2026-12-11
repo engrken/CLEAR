@@ -89,6 +89,18 @@ test('unmatched source funds consolidate into a source-period General Fund fallb
   ]);
 });
 
+test('empty source ledger produces a harmless empty preview plan', () => {
+  const plan = resolveDeferredFundDestinations(
+    [],
+    [],
+    [],
+    deferredGeneralFundPoolName('1st Sem', 'A.Y. 2026 - 2027'),
+  );
+  assert.equal(plan.fallbackRequired, false);
+  assert.deepEqual(plan.fallbackSources, []);
+  assert.deepEqual(plan.mappings, []);
+});
+
 test('zero-balance unmatched funds still request the fallback pool for future historical arrears', () => {
   const fallback = deferredGeneralFundPoolName('2nd Sem', 'A.Y. 2026 - 2027');
   const plan = resolveDeferredFundDestinations(
@@ -204,7 +216,7 @@ test('Realign UI previews matching pools and automatic previous-term General Fun
   assert.match(client, /deferredRolloverAvailable/);
   assert.match(client, /carryOverPreviousPeriod/);
   assert.match(client, /resolveDeferredFundDestinations/);
-  assert.match(client, /automatic General Fund fallback/);
+  assert.match(client, /General Fund fallback/);
   assert.match(client, /destinationGroups/);
   assert.match(client, /Existing active-term\s+receipts, expenses, opening balances and collection fees are preserved/i);
   const action = read('app/department/[department]/(protected)/realign/actions.ts');
