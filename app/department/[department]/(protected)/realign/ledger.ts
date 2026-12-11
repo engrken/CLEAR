@@ -116,7 +116,8 @@ export function parseRolloverMetadata(reason: unknown): RolloverMetadata | null 
     if (value.groupId !== undefined && (typeof value.groupId !== "string" || !value.groupId.trim())) return null;
     if (value.deferred !== undefined && value.deferred !== true) return null;
     if (value.totalAmountCents !== undefined &&
-        (!Number.isSafeInteger(value.totalAmountCents) || value.totalAmountCents <= 0)) return null;
+        (!Number.isSafeInteger(value.totalAmountCents) ||
+          (value.totalAmountCents < 0 || (!value.deferred && value.totalAmountCents === 0)))) return null;
     if (value.destinationBalanceBeforeCents !== undefined &&
         !Number.isSafeInteger(value.destinationBalanceBeforeCents)) return null;
     if (value.fallbackFundName !== undefined &&
