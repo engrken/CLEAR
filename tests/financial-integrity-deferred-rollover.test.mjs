@@ -128,7 +128,7 @@ test('Realign UI requires identically named fund pools for an active immediate s
   assert.match(client, /missingDestinationFunds/);
   assert.doesNotMatch(client, /setDeferredMappings/);
   assert.match(client, /destinationGroups/);
-  assert.match(client, /existing destination fee configuration, collections, expenses and opening balances are not replaced/i);
+  assert.match(client, /Existing active-term\s+receipts, expenses, opening balances and collection fees are preserved/i);
   const action = read('app/department/[department]/(protected)/realign/actions.ts');
   assert.match(action, /Create an identically named/);
   assert.match(action, /Every designated pool must continue, even when its remaining balance is zero/);
