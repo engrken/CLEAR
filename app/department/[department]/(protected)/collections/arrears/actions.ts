@@ -81,7 +81,7 @@ export async function recordHistoricalArrearPayment(department: string, data: Ar
           if (!collectible) throw new Error("Collectible missing.");
           const matchingFees = await tx.collectionSetup.findMany({ where: { organizationId: org.id,
             academicYear: due.originAY, term: due.originTerm, category: due.category,
-            name: due.itemDescription, isPackage: false } });
+            name: due.itemDescription } });
           if (matchingFees.length !== 1 || !String(matchingFees[0].targetFund || "").trim()) {
             throw new Error("Original assessment fee/fund is missing or ambiguous. Accounting reconciliation required.");
           }
