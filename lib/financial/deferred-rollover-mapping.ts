@@ -15,7 +15,13 @@ export function groupDeferredRolloverPools(
   sourceBalances: DeferredSourceBalance[],
   mappings: DeferredFundMapping[],
 ): { totalCents: number; destinations: DeferredDestinationGroup[] } {
-  if (!Array.isArray(sourceBalances) || !Array.isArray(mappings) || mappings.length === 0) {
+  if (!Array.isArray(sourceBalances) || !Array.isArray(mappings)) {
+    throw new Error("Source balances and fund mappings must be valid arrays.");
+  }
+  if (sourceBalances.length === 0 && mappings.length === 0) {
+    return { totalCents: 0, destinations: [] };
+  }
+  if (mappings.length === 0) {
     throw new Error("Every positive source fund must be mapped to a destination pool.");
   }
 
@@ -61,8 +67,8 @@ export function groupDeferredRolloverPools(
       splits: [...group.splits].sort((a, b) => a.name.localeCompare(b.name)),
     }));
   const totalCents = destinations.reduce((sum, group) => sum + group.amountCents, 0);
-  if (!Number.isSafeInteger(totalCents) || totalCents <= 0) {
-    throw new Error("The total deferred rollover amount must be a positive valid centavo amount.");
+  if (!Number.isSafeInteger(totalCents) || totalCents < 0) {
+    throw new Error("The total deferred rollover amount must be a valid non-negative centavo amount.");
   }
   return { totalCents, destinations };
 }
