@@ -104,8 +104,14 @@ export async function recordHistoricalArrearPayment(department: string, data: Ar
               metadata.sourceAY === due.originAY && metadata.sourceTerm === due.originTerm &&
               metadata.fallbackSources?.some(name => name.trim().toLowerCase() === sourceFund.trim().toLowerCase()) &&
               metadata.fallbackFundName;
+            const zeroBalanceSameNameMapping = metadata &&
+              metadata.sourceAY === due.originAY && metadata.sourceTerm === due.originTerm &&
+              metadata.sameNameMappings?.find(mapping =>
+                mapping.sourceFund.trim().toLowerCase() === sourceFund.trim().toLowerCase()
+              )?.destinationFund;
             return positiveBalanceMapping ? [row.destinationFund] :
-              zeroBalanceFallbackMapping ? [metadata.fallbackFundName!] : [];
+              zeroBalanceFallbackMapping ? [metadata.fallbackFundName!] :
+              zeroBalanceSameNameMapping ? [zeroBalanceSameNameMapping] : [];
           }));
           if (mappedDestinations.size > 1) {
             throw new Error("The historical fund has conflicting carry-over destinations. Refer this payment for accounting reconciliation.");
@@ -118,15 +124,23 @@ export async function recordHistoricalArrearPayment(department: string, data: Ar
           });
           fund = mappedFund || sameNameDestination?.fundName ||
             deferredGeneralFundPoolName(due.originTerm, due.originAY);
+          const restoreZeroBalanceSameNamePool = rolloverRows.some(row => {
+            const metadata = parseRolloverMetadata(row.reason);
+            return metadata?.sourceAY === due.originAY && metadata.sourceTerm === due.originTerm &&
+              metadata.sameNameMappings?.some(mapping =>
+                mapping.sourceFund.trim().toLowerCase() === sourceFund.trim().toLowerCase() &&
+                mapping.destinationFund.trim().toLowerCase() === fund.trim().toLowerCase()
+              ) &&
+              !metadata.splits.some(split => split.name.trim().toLowerCase() === sourceFund.trim().toLowerCase());
+          });
           let target = await tx.fund.findFirst({ where: { organizationId: org.id,
             academicYear: data.ay, term: data.term,
             fundName: { equals: fund, mode: "insensitive" } },
             select: { fundName: true } });
-          if (!target && !mappedFund) {
-            // A same-name destination may have been removed after a zero-value
-            // close-out. Restore the approved source-named pool with no opening
-            // cash, rather than failing the historical payment or reclassifying
-            // it into the fallback General Fund.
+          if (!target && (!mappedFund || restoreZeroBalanceSameNamePool)) {
+            // A same-name zero-balance destination may have been removed after
+            // close-out. Restore its original designated identity with zero
+            // opening cash; do not redirect its future arrears to General Fund.
             const restored = await tx.fund.create({
               data: {
                 organizationId: org.id, academicYear: data.ay, term: data.term,
