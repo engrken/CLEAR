@@ -97,11 +97,11 @@ export async function recordHistoricalArrearPayment(department: string, data: Ar
           });
           const mappedDestinations = new Set(rolloverRows.flatMap(row => {
             const metadata = parseRolloverMetadata(row.reason);
-            const sameSourcePeriod = metadata && metadata.sourceAY === due.originAY &&
-              metadata.sourceTerm === due.originTerm;
-            const positiveBalanceMapping = sameSourcePeriod &&
-              metadata.splits.some(split => split.name.trim().toLowerCase() === sourceFund.trim().toLowerCase());
-            const zeroBalanceFallbackMapping = sameSourcePeriod &&
+            const positiveBalanceMapping = Boolean(metadata &&
+              metadata.sourceAY === due.originAY && metadata.sourceTerm === due.originTerm &&
+              metadata.splits.some(split => split.name.trim().toLowerCase() === sourceFund.trim().toLowerCase()));
+            const zeroBalanceFallbackMapping = metadata &&
+              metadata.sourceAY === due.originAY && metadata.sourceTerm === due.originTerm &&
               metadata.fallbackSources?.some(name => name.trim().toLowerCase() === sourceFund.trim().toLowerCase()) &&
               metadata.fallbackFundName;
             return positiveBalanceMapping ? [row.destinationFund] :
