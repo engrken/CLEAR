@@ -221,4 +221,5 @@ test('Setup shows a grouped rollover and Vercel skips a preview for this account
   assert.match(setup, /fullyReversed/);
   assert.equal(config.git.deploymentEnabled['feat/clear-deferred-semester-rollover-20261211'], false);
   assert.equal(config.git.deploymentEnabled['feat/clear-dual-term-collection-20261211'], false);
+  assert.equal(config.git.deploymentEnabled['feat/clear-rollover-general-fund-fallback-20261211'], false);
 });
