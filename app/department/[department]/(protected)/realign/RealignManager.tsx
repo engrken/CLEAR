@@ -76,7 +76,6 @@ export default function RealignManager({
   const [deferredReason, setDeferredReason] = useState(
     `Close ${term} (${ay}) and carry verified balances into active ${nextPeriod.term} (${nextPeriod.ay})`
   );
-  const [deferredMappings, setDeferredMappings] = useState<Record<string, string>>({});
   const [sourceReportPrepared, setSourceReportPrepared] = useState(false);
   const [preview, setPreview] = useState<Preview | null>(null);
   const [saving, setSaving] = useState(false);
@@ -88,12 +87,9 @@ export default function RealignManager({
   }, [funds, fromFund, toFund]);
 
   function destinationForSource(sourceFund: string): string {
-    const selected = deferredMappings[sourceFund];
-    if (selected && destinationFunds.some(destination => destination.name === selected)) {
-      return selected;
-    }
-    return destinationFunds.find(destination => destination.name.trim().toLowerCase() === sourceFund.trim().toLowerCase())?.name
-      ?? "";
+    return destinationFunds.find(destination =>
+      destination.name.trim().toLowerCase() === sourceFund.trim().toLowerCase()
+    )?.name ?? "";
   }
 
   const from = funds.find(f => f.name === fromFund);
@@ -284,7 +280,7 @@ export default function RealignManager({
           {destinationFunds.length === 0 && (
             <div className="alert alert-danger small">No destination fund pools are configured for the active term. Configure its zero-opening fund pools first.</div>
           )}
-          <p className="small text-muted mb-2">Matching fund names are carried to the same designated pool automatically (for example, Emergency/Calamity Fund). If no matching pool exists, choose an explicit destination. Unrestricted General Fund balances must remain in General Fund.</p>
+          <p className="small text-muted mb-2">Every balance remains in its identically named fund in the succeeding term. General Fund goes to General Fund; Emergency/Calamity Fund remains Emergency/Calamity Fund. If a matching pool is missing, create it in the active term before closing. Funds cannot be redirected or consolidated into another designation.</p>
           <form onSubmit={openDeferredPreview}>
             <div className="table-responsive mb-3">
               <table className="table table-sm table-bordered align-middle mb-0">
@@ -300,14 +296,11 @@ export default function RealignManager({
                         <td className="fw-semibold">{fund.name}</td>
                         <td className="text-end">{pesos(fund.balance)}</td>
                         <td>
-                          <select className="form-select form-select-sm" value={selectedDestination}
-                            onChange={event => setDeferredMappings(previous => ({ ...previous, [fund.name]: event.target.value }))}
-                            disabled={saving || destinationFunds.length === 0} required>
-                            <option value="" disabled>Select destination pool</option>
-                            {destinationFunds.map(destination => (
-                              <option key={destination.name} value={destination.name}>{destination.name}</option>
-                            ))}
-                          </select>
+                          {target ? (
+                            <span className="fw-semibold text-success">{target.name} <span className="small text-muted">(same designated fund)</span></span>
+                          ) : (
+                            <span className="text-danger small">Missing: create a {fund.name} pool in the active term.</span>
+                          )}
                         </td>
                         <td className="text-end">{pesos(target?.balance ?? 0)}</td>
                       </tr>
@@ -341,7 +334,8 @@ export default function RealignManager({
               onChange={event => setDeferredReason(event.target.value)} disabled={saving} required />
             <button type="submit" className="btn btn-warning fw-bold w-100"
               disabled={saving || !!activeRollover || unliquidated > 0 || Math.abs(cashierBalance) > 0.005 ||
-                negativeFunds.length > 0 || positiveFunds.length === 0 || destinationFunds.length === 0}>
+                negativeFunds.length > 0 || positiveFunds.length === 0 ||
+                positiveFunds.some(fund => !destinationForSource(fund.name))}>
               <i className="bi bi-eye me-2" />Preview Deferred Close-Out
             </button>
           </form>
