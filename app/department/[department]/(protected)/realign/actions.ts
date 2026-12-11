@@ -237,8 +237,9 @@ export async function carryOverPreviousPeriod(department: string, data: Deferred
     const existingClosure = await tx.academicPeriodTransition.findUnique({
       where: { organizationId_sourceAY_sourceTerm: { organizationId: orgId, sourceAY, sourceTerm } },
     });
-    if (existingClosure && !["Reopened", "OpenForCollections"].includes(existingClosure.status)) {
-      throw new Error("This source period already has an active closure. Reverse that close-out before repeating it.");
+    if (!existingClosure || !["Reopened", "OpenForCollections"].includes(existingClosure.status) ||
+        existingClosure.destinationAY !== destAY || existingClosure.destinationTerm !== destTerm) {
+      throw new Error("This term was not explicitly activated as an open previous collection period. Activate its immediate successor through the controlled workflow first.");
     }
 
     const [sourceLedger, destinationLedger, pendingSourceRemittances] = await Promise.all([
