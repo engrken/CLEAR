@@ -18,6 +18,7 @@ import {
 } from "./ledger";
 import { followingAcademicYear, isValidPeriod, configurationForYear, type CalendarByYear } from "@/lib/academic-periods";
 import { groupDeferredRolloverPools } from "@/lib/financial/deferred-rollover-mapping";
+import { decodeStudentDue } from "@/app/department/[department]/(protected)/collectibles/due-link";
 
 type TransferRequest = {
   fromFund: string;
@@ -328,6 +329,94 @@ export async function carryOverTermBalance(department: string, data: CarryReques
 }
 
 
+/**
+ * Materialize unpaid mandatory fee-package balances as student-linked historical
+ * collectibles at close-out. This preserves balances even after the old fee
+ * period is no longer the current term; later arrears receipts remain linked
+ * to these exact collectible IDs.
+ */
+async function snapshotHistoricalPackageBalances(
+  tx: Prisma.TransactionClient,
+  organizationId: string,
+  academicYear: string,
+  term: string,
+  actor: string,
+): Promise<number> {
+  const fees = await tx.collectionSetup.findMany({
+    where: { organizationId, academicYear, term, isPackage: true },
+    orderBy: [{ category: "asc" }, { name: "asc" }],
+  });
+  if (!fees.length) return 0;
+  const enrollments = await tx.enrollment.findMany({
+    where: { organizationId, academicYear, term,
+      enrollmentStatus: { equals: "Enrolled", mode: "insensitive" } },
+    select: { studentId: true },
+  });
+  const studentIds = [...new Set(enrollments.map(row => row.studentId))];
+  if (!studentIds.length) return 0;
+  if (studentIds.length > 10000) {
+    throw new Error("This term has more than 10,000 enrolled students. Use the controlled historical assessment batch process before closing.");
+  }
+  const [receipts, existing] = await Promise.all([
+    tx.collection.findMany({
+      where: { organizationId, academicYear, term, studentId: { in: studentIds } },
+      select: { studentId: true, category: true, itemDescription: true, amountPaid: true, status: true, paymentType: true },
+    }),
+    tx.collectible.findMany({ where: { organizationId, academicYear, term } }),
+  ]);
+  const existingKeys = new Set(existing.flatMap(row => {
+    const marker = decodeStudentDue(row.status);
+    return marker ? [`${marker.studentId.trim().toLowerCase()}|${row.category.trim().toLowerCase()}|${marker.itemDescription.trim().toLowerCase()}`] : [];
+  }));
+  const validReceipts = receipts.filter(row =>
+    !/VOID|CANCEL/i.test(String(row.status || "")) &&
+    !/VOID/i.test(String(row.paymentType || ""))
+  );
+  const newAssessments: { organizationId: string; academicYear: string; term: string;
+    category: string; headcount: number; balanceDue: number; status: string; encodedBy: string | null }[] = [];
+  const categories = [...new Set(fees.map(fee => fee.category))];
+  for (const studentId of studentIds) {
+    for (const category of categories) {
+      const categoryFees = fees.filter(fee => fee.category === category);
+      const nameKeys = categoryFees.map(fee => fee.name.trim().toLowerCase());
+      if (new Set(nameKeys).size !== nameKeys.length) {
+        throw new Error(`Duplicate mandatory fee names in category ${category}. Reconcile Fee Setup before closing the term.`);
+      }
+      const studentReceipts = validReceipts.filter(row =>
+        row.studentId === studentId && row.category.trim().toLowerCase() === category.trim().toLowerCase()
+      );
+      const paidFor = (description: string) => studentReceipts
+        .filter(row => row.itemDescription.trim().toLowerCase() === description.trim().toLowerCase())
+        .reduce((sum, row) => sum + toCents(row.amountPaid), 0);
+      // Legacy package-level receipts are applied to mandatory package items in
+      // name order, matching the current cashier's legacy package allocation.
+      let legacyPackageCredit = paidFor("Departmental Fee Package (All Items)");
+      for (const fee of categoryFees) {
+        const rateCents = toCents(fee.amount);
+        if (rateCents <= 0) throw new Error(`Mandatory fee ${fee.name} must have a positive configured amount before close-out.`);
+        const directPaid = paidFor(fee.name);
+        const available = Math.max(0, rateCents - directPaid);
+        const legacyApplied = Math.min(legacyPackageCredit, available);
+        legacyPackageCredit -= legacyApplied;
+        const dueCents = available - legacyApplied;
+        if (dueCents <= 0) continue;
+        const key = `${studentId.trim().toLowerCase()}|${category.trim().toLowerCase()}|${fee.name.trim().toLowerCase()}`;
+        if (existingKeys.has(key)) continue;
+        newAssessments.push({
+          organizationId, academicYear, term, category, headcount: 1,
+          balanceDue: dueCents / 100,
+          status: `Outstanding|SID:${encodeURIComponent(studentId)}|ITEM:${encodeURIComponent(fee.name)}`,
+          encodedBy: actor,
+        });
+        existingKeys.add(key);
+      }
+    }
+  }
+  if (!newAssessments.length) return 0;
+  const created = await tx.collectible.createMany({ data: newAssessments });
+  return created.count;
+}
+
 type DeferredCarryRequest = {
   sourceAY: string;
   sourceTerm: string;
@@ -459,6 +548,9 @@ export async function carryOverPreviousPeriod(department: string, data: Deferred
     if (mappingPlan.totalCents !== sourceTotalCents) {
       throw new Error("The mapped allocation total does not equal the verified source balance.");
     }
+    const historicalPackageAssessments = await snapshotHistoricalPackageBalances(
+      tx, orgId, sourceAY, sourceTerm, actor,
+    );
 
     const destinationNames = mappingPlan.destinations.map(group => group.destinationFund);
     const configuredDestinationFunds = await tx.fund.findMany({
@@ -539,7 +631,7 @@ export async function carryOverPreviousPeriod(department: string, data: Deferred
     await tx.systemLog.create({
       data: {
         organizationId: orgId, user: actor, action: "DEFERRED_PERIOD_CLOSE",
-        details: `Group ${groupId}: ₱${fromCents(total).toFixed(2)} carried from ${sourceTerm} (${sourceAY}) into already-active ${destTerm} (${destAY}). Destination pool mapping: ${allocationSummary}. Manual source-period summary report was confirmed generated through Reports before close-out. Existing destination activity and fee setup were preserved. Reason: ${reason}`,
+        details: `Group ${groupId}: ₱${fromCents(total).toFixed(2)} carried from ${sourceTerm} (${sourceAY}) into already-active ${destTerm} (${destAY}). Destination pool mapping: ${allocationSummary}. ${historicalPackageAssessments} unpaid mandatory package fee balance(s) were preserved as student-linked historical obligations. Manual source-period summary report was confirmed generated through Reports before close-out. Existing destination activity and fee setup were preserved. Reason: ${reason}`,
       },
     });
 
