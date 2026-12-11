@@ -579,6 +579,19 @@ export async function reverseRollover(
       throw new Error("This rollover or one of its pool transfers has already been reversed.");
     }
 
+    if (deferred && closure) {
+      const linkedArrearPayments = await tx.arrearPaymentLink.count({
+        where: {
+          organizationId: organization.id,
+          originAY: closure.sourceAY,
+          originTerm: closure.sourceTerm,
+        },
+      });
+      if (linkedArrearPayments > 0) {
+        throw new Error("This previous-term close-out already has historical-arrears receipts posted in the active term. Reverse those linked receipts through the approved audit process before reversing the rollover.");
+      }
+    }
+
     const destination = await getPeriodLedger(tx, organization.id, first.academicYear, first.term);
     if (destination.activeRollover) {
       throw new Error("The destination term has already been carried forward. Reverse its subsequent rollover first.");
