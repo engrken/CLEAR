@@ -7,7 +7,6 @@ import { prisma } from "@/lib/prisma";
 import { requireTabAccess } from "@/lib/permissions";
 import { revalidatePath } from "next/cache";
 import {
-  CARRIED_GENERAL_FUND,
   embedRolloverMetadata,
   getNextPeriod,
   getPeriodLedger,
@@ -141,11 +140,8 @@ export async function transferFunds(department: string, data: TransferRequest) {
 }
 
 /**
- * Moves the ENTIRE verified available source-term balance to the next period.
- * The DB retains ONE destination-period rollover transfer. Its reason contains
- * an allocation snapshot, so the source period is debited without ghost funds.
- * setup/reverseRollover works as before: a ROLLOVER_REVERSAL void on the
- * transfer ID removes BOTH the outbound and inbound effect.
+ * Disabled legacy single-step rollover. New term activation and previous-term
+ * close-out must happen as two explicit officer-controlled operations.
  */
 export async function carryOverTermBalance(department: string, _data: CarryRequest) {
   await authorize(department);
@@ -420,8 +416,11 @@ export async function carryOverPreviousPeriod(department: string, data: Deferred
     for (const source of sourceBalances) {
       const selected = selectedBySource.get(source.name);
       const matching = configuredByFoldedName.get(source.name.trim().toLowerCase());
-      if (matching && selected !== matching) {
-        throw new Error(`The destination period has a matching ${matching} pool. Its balance must remain in that designated fund.`);
+      if (!matching) {
+        throw new Error(`Create an identically named ${source.name} pool in the active term before closing. Designated balances cannot be transferred into a different fund.`);
+      }
+      if (selected !== matching) {
+        throw new Error(`The ${source.name} balance must remain in its identically named ${matching} destination pool.`);
       }
       if (source.name.trim().toLowerCase() === "general fund") {
         const generalFund = configuredByFoldedName.get("general fund");
