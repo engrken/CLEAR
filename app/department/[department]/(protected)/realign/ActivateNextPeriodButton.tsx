@@ -55,7 +55,7 @@ export default function ActivateNextPeriodButton({
         <span className={`badge ${ready ? "text-bg-success" : "text-bg-secondary"}`}>{ready ? "Ready for activation" : "Preparation required"}</span>
       </div>
       {!ready && <div className="alert alert-warning small mb-2">
-        Configure the next period's zero-opening fund pools and fee schedule first. The destination must have no financial transactions or previous rollover.
+        Configure the next period&apos;s zero-opening fund pools and fee schedule first. The destination must have no financial transactions or previous rollover.
       </div>}
       <label className="form-label small fw-semibold" htmlFor="activate-next-period-reason">Activation reason / authorization reference</label>
       <input id="activate-next-period-reason" className="form-control mb-2" maxLength={500}
