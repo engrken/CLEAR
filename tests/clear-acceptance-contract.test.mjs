@@ -79,7 +79,8 @@ test('dual-term activation keeps the prior term open until manual carry-over', (
   assert.match(action, /ACTIVATE_NEXT_PERIOD_FOR_COLLECTIONS/);
   assert.match(action, /reportPrepared !== true/);
   assert.match(action, /Manual source-period summary report was confirmed generated through Reports/);
-  assert.match(collections, /isAcademicPeriodClosed/);
+  assert.match(collections, /academicPeriodTransition\.findMany/);
+  assert.match(collections, /OpenForCollections/);
   assert.match(collections, /openPeriods/);
   assert.match(collections, /Accounting period for this payment/);
   assert.match(arrears, /previousClosure\?\.status === "OpenForCollections"/);
@@ -92,8 +93,11 @@ test('designated fund carry-over never silently falls back to General Fund', () 
   const action = read('app/department/[department]/(protected)/realign/actions.ts');
   assert.match(manager, /destinationFunds\.find\(destination => destination\.name\.trim\(\)\.toLowerCase\(\) === sourceFund\.trim\(\)\.toLowerCase\(\)\)/);
   assert.doesNotMatch(manager, /destinationFunds\.find\(destination => destination\.name\.toLowerCase\(\) === "general fund"\)/);
-  assert.match(action, /matching pool/);
-  assert.match(action, /Unrestricted General Fund balances must be carried into the destination General Fund/);
+  assert.match(manager, /missingDestinationFunds/);
+  assert.match(manager, /same designated fund/);
+  assert.match(action, /Create an identically named/);
+  assert.match(action, /Every designated pool must continue, even when its remaining balance is zero/);
+  assert.match(action, /Unrestricted General Fund balances must remain in the destination General Fund/);
 });
 
 
