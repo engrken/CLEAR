@@ -336,6 +336,7 @@ type DeferredCarryRequest = {
   amount: number;
   mappings: { sourceFund: string; destinationFund: string }[];
   reason: string;
+  reportPrepared: boolean;
 };
 
 /**
@@ -370,6 +371,9 @@ export async function carryOverPreviousPeriod(department: string, data: Deferred
   }
   if (!Array.isArray(data.mappings) || data.mappings.length === 0) {
     throw new Error("Map every positive source fund pool to an existing destination pool.");
+  }
+  if (data.reportPrepared !== true) {
+    throw new Error("Generate and save the previous-period summary report from Reports before confirming the carry-over.");
   }
 
   const normalizedMappings = data.mappings.map(row => ({
@@ -535,7 +539,7 @@ export async function carryOverPreviousPeriod(department: string, data: Deferred
     await tx.systemLog.create({
       data: {
         organizationId: orgId, user: actor, action: "DEFERRED_PERIOD_CLOSE",
-        details: `Group ${groupId}: ₱${fromCents(total).toFixed(2)} carried from ${sourceTerm} (${sourceAY}) into already-active ${destTerm} (${destAY}). Destination pool mapping: ${allocationSummary}. Existing destination activity and fee setup were preserved. Reason: ${reason}`,
+        details: `Group ${groupId}: ₱${fromCents(total).toFixed(2)} carried from ${sourceTerm} (${sourceAY}) into already-active ${destTerm} (${destAY}). Destination pool mapping: ${allocationSummary}. Manual source-period summary report was confirmed generated through Reports before close-out. Existing destination activity and fee setup were preserved. Reason: ${reason}`,
       },
     });
 
