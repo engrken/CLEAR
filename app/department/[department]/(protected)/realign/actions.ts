@@ -15,7 +15,11 @@ import {
   type RolloverMetadata,
 } from "./ledger";
 import { followingAcademicYear, isValidPeriod, configurationForYear, type CalendarByYear } from "@/lib/academic-periods";
-import { groupDeferredRolloverPools } from "@/lib/financial/deferred-rollover-mapping";
+import {
+  deferredGeneralFundPoolName,
+  groupDeferredRolloverPools,
+  resolveDeferredFundDestinations,
+} from "@/lib/financial/deferred-rollover-mapping";
 import { decodeStudentDue } from "../collectibles/due-link";
 
 type TransferRequest = {
@@ -384,39 +388,67 @@ export async function carryOverPreviousPeriod(department: string, data: Deferred
       throw new Error("The source-period balance changed after preview. Refresh and review the fund mapping again.");
     }
 
-    const mappingPlan = groupDeferredRolloverPools(sourceBalances, normalizedMappings);
-    if (mappingPlan.totalCents !== sourceTotalCents) {
-      throw new Error("The mapped allocation total does not equal the verified source balance.");
-    }
     const historicalPackageAssessments = await snapshotHistoricalPackageBalances(
       tx, orgId, sourceAY, sourceTerm, actor,
     );
 
-    const destinationNames = mappingPlan.destinations.map(group => group.destinationFund);
+    // Resolve destinations in the transaction, not from the browser's preview:
+    // same-named destination pools retain their identity; unmatched source pools
+    // share one automatically created, zero-opening General Fund for this source
+    // period. Include zero-balance source names so historical arrears still have
+    // a valid receiving pool after close-out.
     const configuredDestinationFunds = await tx.fund.findMany({
       where: { organizationId: orgId, academicYear: destAY, term: destTerm },
-      select: { fundName: true },
+      select: { fundName: true, initialAllocation: true },
     });
+    const fallbackName = deferredGeneralFundPoolName(sourceTerm, sourceAY);
+    const destinationPlan = resolveDeferredFundDestinations(
+      sourceLedger.funds.map(fund => fund.name),
+      sourceBalances,
+      configuredDestinationFunds.map(fund => fund.fundName),
+      fallbackName,
+    );
+    let fallbackPoolCreated = false;
+    if (destinationPlan.fallbackRequired &&
+        !configuredDestinationFunds.some(fund => fund.fundName.trim().toLowerCase() === destinationPlan.fallbackFundName.toLowerCase())) {
+      const createdFallback = await tx.fund.create({
+        data: {
+          organizationId: orgId,
+          academicYear: destAY,
+          term: destTerm,
+          fundName: destinationPlan.fallbackFundName,
+          initialAllocation: 0,
+          currentBalance: 0,
+        },
+        select: { fundName: true, initialAllocation: true },
+      });
+      configuredDestinationFunds.push(createdFallback);
+      fallbackPoolCreated = true;
+    }
+
+    const submittedBySource = new Map<string, string>();
+    for (const mapping of normalizedMappings) {
+      const key = mapping.sourceFund.toLowerCase();
+      if (submittedBySource.has(key)) {
+        throw new Error(`Source pool ${mapping.sourceFund} was mapped more than once.`);
+      }
+      submittedBySource.set(key, mapping.destinationFund);
+    }
+    if (submittedBySource.size !== destinationPlan.mappings.length ||
+        destinationPlan.mappings.some(mapping =>
+          submittedBySource.get(mapping.sourceFund.toLowerCase()) !== mapping.destinationFund
+        )) {
+      throw new Error("The submitted close-out mapping is stale or inconsistent with the active-term fund setup. Refresh and review the automatic General Fund fallback.");
+    }
+
+    const mappingPlan = groupDeferredRolloverPools(sourceBalances, destinationPlan.mappings);
+    if (mappingPlan.totalCents !== sourceTotalCents) {
+      throw new Error("The mapped allocation total does not equal the verified source balance.");
+    }
+    const destinationNames = mappingPlan.destinations.map(group => group.destinationFund);
     const configuredNames = new Set(configuredDestinationFunds.map(f => f.fundName));
     if (destinationNames.some(name => !configuredNames.has(name))) {
-      throw new Error("A selected destination pool is not configured for the active period. Configure its zero-opening pool first; no rollover was posted.");
-    }
-    const configuredByFoldedName = new Map(configuredDestinationFunds.map(f => [f.fundName.trim().toLowerCase(), f.fundName]));
-    const selectedBySource = new Map(normalizedMappings.map(row => [row.sourceFund, row.destinationFund]));
-    for (const source of sourceLedger.funds) {
-      const matching = configuredByFoldedName.get(source.name.trim().toLowerCase());
-      if (!matching) {
-        throw new Error(`Create an identically named ${source.name} pool in the active term before closing. Every designated pool must continue, even when its remaining balance is zero.`);
-      }
-      if (toCents(source.balance) > 0) {
-        const selected = selectedBySource.get(source.name);
-        if (selected !== matching) {
-          throw new Error(`The ${source.name} balance must remain in its identically named ${matching} destination pool.`);
-        }
-      }
-      if (source.name.trim().toLowerCase() === "general fund" && matching !== configuredByFoldedName.get("general fund")) {
-        throw new Error("Unrestricted General Fund balances must remain in the destination General Fund.");
-      }
+      throw new Error("A resolved destination pool is not configured for the active period. No rollover was posted.");
     }
 
     const groupId = randomUUID();
@@ -466,10 +498,13 @@ export async function carryOverPreviousPeriod(department: string, data: Deferred
     const allocationSummary = transferRows.map(group =>
       `${group.destinationFund} ₱${fromCents(group.amountCents).toFixed(2)} ← ${group.splits.map(split => split.name).join(", ")}`
     ).join("; ");
+    const fallbackSummary = destinationPlan.fallbackRequired
+      ? `Unmatched source pools (${destinationPlan.fallbackSources.join(", ")}) use ${destinationPlan.fallbackFundName}; pool ${fallbackPoolCreated ? "was automatically created with ₱0.00 opening allocation" : "already existed and was preserved"}.`
+      : "All source funds had matching destination pools; no fallback pool was needed.";
     await tx.systemLog.create({
       data: {
         organizationId: orgId, user: actor, action: "DEFERRED_PERIOD_CLOSE",
-        details: `Group ${groupId}: ₱${fromCents(total).toFixed(2)} carried from ${sourceTerm} (${sourceAY}) into already-active ${destTerm} (${destAY}). Destination pool mapping: ${allocationSummary}. ${historicalPackageAssessments} unpaid mandatory package fee balance(s) were preserved as student-linked historical obligations. Manual source-period summary report was confirmed generated through Reports before close-out. Existing destination activity and fee setup were preserved. Reason: ${reason}`,
+        details: `Group ${groupId}: ₱${fromCents(total).toFixed(2)} carried from ${sourceTerm} (${sourceAY}) into already-active ${destTerm} (${destAY}). Destination pool mapping: ${allocationSummary}. ${fallbackSummary} ${historicalPackageAssessments} unpaid mandatory package fee balance(s) were preserved as student-linked historical obligations. Manual source-period summary report was confirmed generated through Reports before close-out. Existing destination activity and fee setup were preserved. Reason: ${reason}`,
       },
     });
 
@@ -477,6 +512,9 @@ export async function carryOverPreviousPeriod(department: string, data: Deferred
       id: groupId, amount: fromCents(total),
       destinationAY: destAY, destinationTerm: destTerm,
       mappedPools: transferRows.length,
+      fallbackFundName: destinationPlan.fallbackRequired ? destinationPlan.fallbackFundName : null,
+      fallbackPoolCreated,
+      fallbackSourceCount: destinationPlan.fallbackSources.length,
     };
   });
 
