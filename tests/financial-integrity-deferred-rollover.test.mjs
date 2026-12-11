@@ -186,6 +186,8 @@ test('group reversal is all-or-nothing and does not roll the active period backw
   assert.match(reverse, /deferred close-out record and rollover metadata do not agree/);
   assert.match(reverse, /formal period closure does not reconcile to the rollover transfer group/);
   assert.match(reverse, /metadata\.destinationBalanceBeforeCents/);
+  assert.match(reverse, /tx\.arrearPaymentLink\.count/);
+  assert.match(reverse, /historical-arrears receipts posted in the active term/);
   assert.match(reverse, /currentCents < requiredCents/);
   assert.match(reverse, /referenceId: \{ in: transferRows\.map\(row => row\.id\) \}/);
   assert.match(reverse, /for \(const transfer of transferRows\)/);
