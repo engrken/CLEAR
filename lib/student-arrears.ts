@@ -38,16 +38,24 @@ export async function listHistoricalDebts(
   // The immediately preceding period remains a normal collection period until
   // an officer completes its fund carry-over. Do not expose it simultaneously
   // as arrears; once formally Closed, its unpaid obligations become historical.
-  const currentTerms = periodsFor(configurationForYear(currentAY, calendars));
-  const currentIndex = currentTerms.indexOf(currentTerm);
   let immediatelyPrevious: { ay: string; term: string } | null = null;
-  if (currentIndex > 0) {
-    immediatelyPrevious = { ay: currentAY, term: currentTerms[currentIndex - 1] };
-  } else if (currentIndex === 0) {
-    const previousStart = academicYearStart(currentAY) - 1;
-    const previousAY = `A.Y. ${previousStart} - ${previousStart + 1}`;
-    const previousTerms = periodsFor(configurationForYear(previousAY, calendars));
-    immediatelyPrevious = { ay: previousAY, term: previousTerms[previousTerms.length - 1] };
+  try {
+    // Historical/demo/test labels may not be canonical academic-year strings.
+    // They must still permit clearance evaluation; simply omit inferred carry-in
+    // suppression when the calendar sequence cannot be resolved safely.
+    const currentStart = academicYearStart(currentAY);
+    const currentTerms = periodsFor(configurationForYear(currentAY, calendars));
+    const currentIndex = currentTerms.indexOf(currentTerm);
+    if (currentIndex > 0) {
+      immediatelyPrevious = { ay: currentAY, term: currentTerms[currentIndex - 1] };
+    } else if (currentIndex === 0) {
+      const previousStart = currentStart - 1;
+      const previousAY = `A.Y. ${previousStart} - ${previousStart + 1}`;
+      const previousTerms = periodsFor(configurationForYear(previousAY, calendars));
+      immediatelyPrevious = { ay: previousAY, term: previousTerms[previousTerms.length - 1] };
+    }
+  } catch {
+    immediatelyPrevious = null;
   }
   const previousClosure = immediatelyPrevious
     ? await db.academicPeriodTransition.findFirst({
