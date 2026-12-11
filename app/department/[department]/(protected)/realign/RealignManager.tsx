@@ -326,15 +326,20 @@ export default function RealignManager({
                   {positiveFunds.map(fund => {
                     const selectedDestination = destinationForSource(fund.name);
                     const target = destinationFunds.find(destination => destination.name === selectedDestination);
+                    const usesFallback = destinationPlan.fallbackSources.some(name =>
+                      name.trim().toLowerCase() === fund.name.trim().toLowerCase()
+                    );
                     return (
                       <tr key={fund.name}>
                         <td className="fw-semibold">{fund.name}</td>
                         <td className="text-end">{pesos(fund.balance)}</td>
                         <td>
-                          {target ? (
-                            <span className="fw-semibold text-success">{target.name} <span className="small text-muted">(same designated fund)</span></span>
+                          {target && !usesFallback ? (
+                            <span className="fw-semibold text-success">{target.name} <span className="small text-muted">(matching designated fund)</span></span>
                           ) : (
-                            <span className="fw-semibold text-info">{selectedDestination} <span className="small text-muted">(automatic General Fund fallback{fallbackWillBeCreated ? " · will be created" : ""})</span></span>
+                            <span className="fw-semibold text-info">{selectedDestination}
+                              <span className="small text-muted"> (previous-term General Fund fallback{target ? " · existing pool" : fallbackWillBeCreated ? " · will be created" : ""})</span>
+                            </span>
                           )}
                         </td>
                         <td className="text-end">{pesos(target?.balance ?? 0)}</td>
@@ -506,7 +511,13 @@ export default function RealignManager({
                         <tbody>
                           {preview.destinationGroups.map(group => (
                             <tr key={group.destinationFund}>
-                              <td>{group.destinationFund}</td>
+                              <td>
+                                <span className="fw-semibold">{group.destinationFund}</span>
+                                {group.usesFallback && (
+                                  <small className="d-block text-info">Previous-term General Fund fallback{group.willCreate ? " · will be created at ₱0.00 opening" : " · existing pool preserved"}</small>
+                                )}
+                                {!group.usesFallback && <small className="d-block text-muted">Matching designated fund</small>}
+                              </td>
                               <td>{group.sourceFunds.join(", ")}</td>
                               <td className="text-end">{pesos(group.destinationBalance)}</td>
                               <td className="text-end text-success">+{pesos(group.amount)}</td>
@@ -517,7 +528,7 @@ export default function RealignManager({
                         <tfoot><tr className="fw-bold"><td colSpan={3}>Total forwarded</td><td className="text-end">{pesos(preview.amount)}</td><td /></tr></tfoot>
                       </table>
                     </div>
-                    <p className="small mb-0">Existing destination fee configuration, collections, expenses and opening balances are not replaced.</p>
+                    <p className="small mb-0">Existing destination fee configuration, collections, expenses and opening balances are not replaced. After closing, the officer may reallocate the previous-term General Fund fallback through Inter-Fund Realignment. Original source-fund splits remain in the audit record.</p>
                   </>
                 )}
                 <div className="small text-muted mt-3"><strong>Reason:</strong> {preview.reason}</div>
