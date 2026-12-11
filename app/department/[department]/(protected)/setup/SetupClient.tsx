@@ -325,7 +325,7 @@ export default function SetupClient({
             className="btn btn-outline-success btn-sm fw-bold"
           >
             <i className="bi bi-box-arrow-in-right me-1" />
-            Prepare Target Term (Rollover &amp; Init)
+            Open Selected Period in Realignment
           </Link>
 
           <button
@@ -404,6 +404,10 @@ export default function SetupClient({
             </select>
           </div>
         </div>
+        <p className="small text-muted mt-2 mb-0">
+          Select the period you want to reconcile or close. When its immediate next period is already active,
+          Realignment will offer a deferred close-out that maps the remaining balances into the active term&apos;s existing fund pools.
+        </p>
       </div>
 
       {/* Initial Allocation Total */}

@@ -15,6 +15,7 @@ import { Metadata } from "next";
 import { inspectFundUsage } from "./fund-policy";
 import AcademicPeriodSettings from "./AcademicPeriodSettings";
 import Link from "next/link";
+import { parseRolloverMetadata } from "../realign/ledger";
 
 export const metadata: Metadata = {
   title: "Centralized Liquidation of Expenses & Audit Records",
@@ -189,24 +190,58 @@ export default async function SetupPage({
     }
   }
 
-  const initialRolloverLogs = rolloverTransfers.map((transfer) => {
-    const reversal = reversalByTransferId.get(transfer.id);
+  // Multi-pool deferred close-outs are stored as several FundTransfer rows,
+  // but the UI presents one grouped reference and one all-or-nothing reversal.
+  const rolloverGroups = new Map<string, {
+    id: string;
+    transfers: typeof rolloverTransfers;
+    amount: number;
+    sourcePeriod: string;
+    destPeriod: string;
+    date: Date;
+    encodedBy: string;
+  }>();
+  for (const transfer of rolloverTransfers) {
+    const metadata = parseRolloverMetadata(transfer.reason);
+    const groupId = metadata?.groupId || transfer.id;
+    const previous = rolloverGroups.get(groupId);
+    if (previous) {
+      previous.transfers.push(transfer);
+      if (metadata?.totalAmountCents !== undefined) previous.amount = metadata.totalAmountCents / 100;
+      else previous.amount += Number(transfer.amount) || 0;
+    } else {
+      rolloverGroups.set(groupId, {
+        id: groupId,
+        transfers: [transfer],
+        amount: metadata?.totalAmountCents !== undefined
+          ? metadata.totalAmountCents / 100
+          : Number(transfer.amount) || 0,
+        sourcePeriod: String(transfer.sourceFund || "").replace(/\s+Rollover\s*$/i, "").trim(),
+        destPeriod: `${transfer.term} (${transfer.academicYear})`,
+        date: transfer.timestamp,
+        encodedBy: transfer.encodedBy || "System",
+      });
+    }
+  }
 
+  const initialRolloverLogs = Array.from(rolloverGroups.values()).map(group => {
+    const reversals = group.transfers
+      .map(transfer => reversalByTransferId.get(transfer.id))
+      .filter(Boolean);
+    const fullyReversed = reversals.length === group.transfers.length;
+    const reversal = fullyReversed ? reversals[0] || null : null;
     return {
-      id: transfer.id,
-      reference: `RO-${transfer.id.slice(0, 8).toUpperCase()}`,
-      sourcePeriod: String(transfer.sourceFund || "")
-        .replace(/\s+Rollover\s*$/i, "")
-        .trim(),
-      destPeriod: `${transfer.term} (${transfer.academicYear})`,
-      amount: Number(transfer.amount) || 0,
-      date: manilaDateInput(transfer.timestamp),
-      status: reversal ? "Reversed / Voided" : "Active",
-      encodedBy: transfer.encodedBy || "System",
+      id: group.id,
+      reference: `RO-${group.id.slice(0, 8).toUpperCase()}`,
+      sourcePeriod: group.sourcePeriod,
+      destPeriod: group.destPeriod,
+      amount: group.amount,
+      date: manilaDateInput(group.date),
+      status: fullyReversed ? "Reversed / Voided" : "Active",
+      encodedBy: group.encodedBy,
       reversalReason: reversal?.reason ?? null,
       reversedBy: reversal?.voidedBy ?? null,
-      reversedAt:
-        reversal?.date ? manilaDateInput(reversal.date) : null,
+      reversedAt: reversal?.date ? manilaDateInput(reversal.date) : null,
     };
   });
 

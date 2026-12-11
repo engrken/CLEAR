@@ -11,7 +11,8 @@
   ],
   "git": {
     "deploymentEnabled": {
-      "education-development-setup": false
+      "education-development-setup": false,
+      "feat/clear-deferred-semester-rollover-20261211": false
     }
   }
 }
