@@ -11,7 +11,7 @@ import { withFinancialTransaction } from '@/lib/financial-transaction';
 import { allocateOfficialReceiptNumber } from "@/lib/receipt-number";
 import { randomUUID, createHash } from 'node:crypto';
 import { getPeriodLedger, toCents } from '../realign/ledger';
-import { assertAcademicPeriod } from '@/lib/academic-period-guard';
+import { assertOpenCollectionPeriod } from "@/lib/academic-period-guard";
 import { applyPaymentToStudentCollectibles } from '../collectibles/due-link';
 import { enqueuePaymentReceipt, enqueueAccountingNotice, scheduleDigitalReceiptDispatch } from '@/lib/digital-receipts';
 import { selectConfiguredRemittanceFee, isRemittancePackageDescription } from '@/lib/remittance-fee-policy';
@@ -101,7 +101,7 @@ export async function verifyOnlineRemittance(
     if (remit.academicYear !== data.ay || remit.term !== data.term) {
       throw new Error("Submission academic period does not match the page. Refresh before verifying.");
     }
-    await assertAcademicPeriod(tx, org.id, remit.academicYear, remit.term);
+    await assertOpenCollectionPeriod(tx, org.id, remit.academicYear, remit.term);
     const ledger = await getPeriodLedger(tx, org.id, remit.academicYear, remit.term);
     if (ledger.activeRollover) throw new Error("This term has been carried forward and cannot accept verified payments.");
     // Reject arbitrary fund names before posting an official receipt. The
@@ -436,7 +436,7 @@ export async function submitOnlineRemittance(
   // transaction. Parallel requests for one channel/reference can no longer
   // both pass the check and write duplicate Pending submissions.
   await withFinancialTransaction(async (tx) => {
-    await assertAcademicPeriod(tx, orgId, data.ay, data.term);
+    await assertOpenCollectionPeriod(tx, orgId, data.ay, data.term);
     const ledger = await getPeriodLedger(tx, orgId, data.ay, data.term);
     if (ledger.activeRollover) {
       throw new Error('The selected term has been closed; new proof submissions are unavailable.');
