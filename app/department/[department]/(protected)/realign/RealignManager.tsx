@@ -104,20 +104,16 @@ export default function RealignManager({
     if (!funds.some(f => f.name === toFund)) setToFund(funds.find(f => f.name !== fromFund)?.name ?? "");
   }, [funds, fromFund, toFund]);
 
-  useEffect(() => {
-    setDeferredMappings(previous => {
-      const next: Record<string, string> = {};
-      for (const fund of funds.filter(f => toCents(f.balance) > 0)) {
-        const currentTarget = previous[fund.name];
-        const fallback = destinationFunds.find(d => d.name === fund.name)?.name
-          ?? destinationFunds.find(d => d.name.toLowerCase() === "general fund")?.name
-          ?? destinationFunds[0]?.name
-          ?? "";
-        next[fund.name] = destinationFunds.some(d => d.name === currentTarget) ? currentTarget : fallback;
-      }
-      return next;
-    });
-  }, [funds, destinationFunds]);
+  function destinationForSource(sourceFund: string): string {
+    const selected = deferredMappings[sourceFund];
+    if (selected && destinationFunds.some(destination => destination.name === selected)) {
+      return selected;
+    }
+    return destinationFunds.find(destination => destination.name === sourceFund)?.name
+      ?? destinationFunds.find(destination => destination.name.toLowerCase() === "general fund")?.name
+      ?? destinationFunds[0]?.name
+      ?? "";
+  }
 
   const from = funds.find(f => f.name === fromFund);
   const canCarry = selectedPeriodIsActive && !deferredRolloverAvailable && !activeRollover && negativeFunds.length === 0 && toCents(totalRemaining) >= 0 && toCents(unliquidated) === 0 && toCents(cashierBalance) === 0;
@@ -155,7 +151,8 @@ export default function RealignManager({
     const reason = deferredReason.trim();
     if (!reason) return setFeedback({ message: "Enter a close-out reason.", success: false });
     const mappings = positiveFunds.map(fund => {
-      const destination = destinationFunds.find(row => row.name === deferredMappings[fund.name]);
+      const destinationName = destinationForSource(fund.name);
+      const destination = destinationFunds.find(row => row.name === destinationName);
       return destination ? {
         sourceFund: fund.name, destinationFund: destination.name,
         amount: fund.balance, destinationBalance: destination.balance,
@@ -349,13 +346,14 @@ export default function RealignManager({
                 </thead>
                 <tbody>
                   {positiveFunds.map(fund => {
-                    const target = destinationFunds.find(d => d.name === deferredMappings[fund.name]);
+                    const selectedDestination = destinationForSource(fund.name);
+                    const target = destinationFunds.find(destination => destination.name === selectedDestination);
                     return (
                       <tr key={fund.name}>
                         <td className="fw-semibold">{fund.name}</td>
                         <td className="text-end">{pesos(fund.balance)}</td>
                         <td>
-                          <select className="form-select form-select-sm" value={deferredMappings[fund.name] || ""}
+                          <select className="form-select form-select-sm" value={selectedDestination}
                             onChange={event => setDeferredMappings(previous => ({ ...previous, [fund.name]: event.target.value }))}
                             disabled={saving || destinationFunds.length === 0} required>
                             <option value="" disabled>Select destination pool</option>
