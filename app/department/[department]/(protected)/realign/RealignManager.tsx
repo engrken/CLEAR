@@ -49,7 +49,7 @@ type Preview =
       reason: string;
       sourceFunds: Fund[];
       mappings: { sourceFund: string; destinationFund: string; amount: number; destinationBalance: number }[];
-      destinationGroups: { destinationFund: string; sourceFunds: string[]; amount: number; destinationBalance: number; usesFallback: boolean; willCreate: boolean }[];
+      destinationGroups: { destinationFund: string; sourceFunds: string[]; amount: number; destinationBalance: number; usesFallback: boolean; willCreate: boolean; zeroValueMarker: boolean }[];
     };
 
 const pesos = (amount: number) => fmt(amount);
@@ -154,8 +154,8 @@ export default function RealignManager({
     if (unliquidated > 0 || Math.abs(cashierBalance) > 0.005 || negativeFunds.length > 0) {
       return setFeedback({ message: "Resolve source-period advances, cashier custody and negative balances before previewing the close-out.", success: false });
     }
-    if (positiveFunds.length === 0) {
-      return setFeedback({ message: "There is no positive source-period balance to carry over.", success: false });
+    if (funds.length === 0) {
+      return setFeedback({ message: "At least one source-period fund pool is required before the term can be closed.", success: false });
     }
     if (!sourceReportPrepared) {
       return setFeedback({ message: "Generate and save the previous-period summary report from Reports before closing the term.", success: false });
@@ -180,12 +180,12 @@ export default function RealignManager({
       return setFeedback({ message: "The automatic destination plan could not resolve every positive source fund. Refresh and retry.", success: false });
     }
     const total = positiveFunds.reduce((sum, fund) => sum + toCents(fund.balance), 0);
-    if (!Number.isSafeInteger(total) || total <= 0) {
-      return setFeedback({ message: "The source-period balance must be a positive valid amount.", success: false });
+    if (!Number.isSafeInteger(total) || total < 0) {
+      return setFeedback({ message: "The source-period balance is invalid.", success: false });
     }
     const destinationGroups = new Map<string, {
       destinationFund: string; sourceFunds: string[]; amountCents: number;
-      destinationBalance: number; usesFallback: boolean; willCreate: boolean;
+      destinationBalance: number; usesFallback: boolean; willCreate: boolean; zeroValueMarker: boolean;
     }>();
     for (const row of mappings as NonNullable<(typeof mappings)[number]>[]) {
       const group = destinationGroups.get(row.destinationFund) || {
@@ -193,10 +193,36 @@ export default function RealignManager({
         destinationBalance: row.destinationBalance,
         usesFallback: row.usesFallback,
         willCreate: row.willCreate,
+        zeroValueMarker: false,
       };
       group.sourceFunds.push(row.sourceFund);
       group.amountCents += toCents(row.amount);
       destinationGroups.set(row.destinationFund, group);
+    }
+    if (destinationGroups.size === 0) {
+      const markerSource = funds[0].name;
+      const markerDestination = destinationPlan.fallbackRequired
+        ? destinationPlan.fallbackFundName
+        : effectiveDestinationFunds.find(destination =>
+            destination.name.trim().toLowerCase() === markerSource.trim().toLowerCase()
+          )?.name;
+      const target = effectiveDestinationFunds.find(destination =>
+        destination.name.trim().toLowerCase() === String(markerDestination || "").trim().toLowerCase()
+      );
+      if (!markerDestination || !target) {
+        return setFeedback({ message: "A matching destination or the automatic General Fund fallback is required to record the zero-value close-out marker.", success: false });
+      }
+      destinationGroups.set(markerDestination, {
+        destinationFund: markerDestination,
+        sourceFunds: funds.map(fund => fund.name),
+        amountCents: 0,
+        destinationBalance: target.balance,
+        usesFallback: destinationPlan.fallbackRequired,
+        willCreate: !destinationFunds.some(fund =>
+          fund.name.trim().toLowerCase() === markerDestination.trim().toLowerCase()
+        ),
+        zeroValueMarker: true,
+      });
     }
     setPreview({
       kind: "deferred", amount: total / 100, reason,
@@ -211,6 +237,7 @@ export default function RealignManager({
           destinationBalance: group.destinationBalance,
           usesFallback: group.usesFallback,
           willCreate: group.willCreate,
+          zeroValueMarker: group.zeroValueMarker,
         })),
     });
   }
@@ -341,7 +368,7 @@ export default function RealignManager({
                   <tr><th>Previous-Term Pool</th><th className="text-end">Available</th><th>Active-Term Destination Pool</th><th className="text-end">Current Balance</th></tr>
                 </thead>
                 <tbody>
-                  {positiveFunds.map(fund => {
+                  {funds.map(fund => {
                     const selectedDestination = destinationForSource(fund.name);
                     const target = effectiveDestinationFunds.find(destination => destination.name === selectedDestination);
                     const usesFallback = destinationPlan.fallbackSources.some(name =>
@@ -392,7 +419,7 @@ export default function RealignManager({
               onChange={event => setDeferredReason(event.target.value)} disabled={saving} required />
             <button type="submit" className="btn btn-warning fw-bold w-100"
               disabled={saving || !!activeRollover || unliquidated > 0 || Math.abs(cashierBalance) > 0.005 ||
-                negativeFunds.length > 0 || positiveFunds.length === 0 ||
+                negativeFunds.length > 0 || funds.length === 0 ||
                 positiveFunds.some(fund => !destinationForSource(fund.name))}>
               <i className="bi bi-eye me-2" />Preview Deferred Close-Out
             </button>
@@ -534,7 +561,8 @@ export default function RealignManager({
                                 {group.usesFallback && (
                                   <small className="d-block text-info">Previous-term General Fund fallback{group.willCreate ? " · will be created at ₱0.00 opening" : " · existing pool preserved"}</small>
                                 )}
-                                {!group.usesFallback && <small className="d-block text-muted">Matching designated fund</small>}
+                                {group.zeroValueMarker && <small className="d-block text-muted">Zero-value close-out marker · no cash transferred</small>}
+                                {!group.usesFallback && !group.zeroValueMarker && <small className="d-block text-muted">Matching designated fund</small>}
                               </td>
                               <td>{group.sourceFunds.join(", ")}</td>
                               <td className="text-end">{pesos(group.destinationBalance)}</td>
