@@ -92,8 +92,8 @@ export default async function RealignPage({
           Fund Realignments &amp; Term Carry-Over
         </h5>
         <p className="text-muted small mb-1">
-          Review fund balances and realign pools, close the active period sequentially, or close a previous
-          period into the already-active next term. Deferred close-outs preserve existing destination collections,
+          Review fund balances, activate the next term while keeping this period open, or close the previous
+          term into the already-active next term when the officer is ready. Carry-over preserves existing destination collections,
           opening balances and fee setup. Recorded student arrears remain outstanding.
         </p>
         <p className="text-muted small mb-0">
