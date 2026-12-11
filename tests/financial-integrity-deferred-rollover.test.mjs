@@ -224,6 +224,9 @@ test('Realign UI previews matching pools and automatic previous-term General Fun
   assert.match(action, /deferredGeneralFundPoolName/);
   assert.match(action, /initialAllocation: 0/);
   assert.match(action, /fallbackPoolCreated/);
+  assert.match(action, /fallbackDestinationBalanceBeforeCents/);
+  const policy = read('app/department/[department]/(protected)/setup/fund-policy.ts');
+  assert.match(policy, /meta\.fallbackFundName/);
   const arrears = read('app/department/[department]/(protected)/collections/arrears/actions.ts');
   assert.match(arrears, /deferredGeneralFundPoolName/);
 });
