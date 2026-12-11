@@ -41,6 +41,11 @@ export type RolloverMetadata = {
   totalAmountCents?: number;
   /** Destination pool balance immediately before this transfer was posted. */
   destinationBalanceBeforeCents?: number;
+  /** Fallback pool identity, including zero-balance source funds used by arrears routing. */
+  fallbackFundName?: string;
+  fallbackSources?: string[];
+  /** Balance in the fallback pool before the close-out, even if no cash mapped into it. */
+  fallbackDestinationBalanceBeforeCents?: number;
 };
 export type ActiveRollover = {
   id: string;
@@ -114,6 +119,19 @@ export function parseRolloverMetadata(reason: unknown): RolloverMetadata | null 
         (!Number.isSafeInteger(value.totalAmountCents) || value.totalAmountCents <= 0)) return null;
     if (value.destinationBalanceBeforeCents !== undefined &&
         !Number.isSafeInteger(value.destinationBalanceBeforeCents)) return null;
+    if (value.fallbackFundName !== undefined &&
+        (typeof value.fallbackFundName !== "string" || !value.fallbackFundName.trim())) return null;
+    if (value.fallbackSources !== undefined &&
+        (!Array.isArray(value.fallbackSources) ||
+          value.fallbackSources.some(name => typeof name !== "string" || !name.trim()) ||
+          new Set(value.fallbackSources.map(name => name.toLowerCase())).size !== value.fallbackSources.length)) return null;
+    if (value.fallbackDestinationBalanceBeforeCents !== undefined &&
+        !Number.isSafeInteger(value.fallbackDestinationBalanceBeforeCents)) return null;
+    const hasFallbackMetadata = value.fallbackFundName !== undefined ||
+      value.fallbackSources !== undefined || value.fallbackDestinationBalanceBeforeCents !== undefined;
+    if (hasFallbackMetadata && (!value.fallbackFundName ||
+        !Array.isArray(value.fallbackSources) ||
+        !Number.isSafeInteger(value.fallbackDestinationBalanceBeforeCents))) return null;
     if (value.deferred && (!value.groupId || !Number.isSafeInteger(value.totalAmountCents) ||
         !Number.isSafeInteger(value.destinationBalanceBeforeCents))) return null;
     return value as RolloverMetadata;
