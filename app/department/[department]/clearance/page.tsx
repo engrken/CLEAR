@@ -221,10 +221,13 @@ export default async function ClearancePage({
     const requestedPublicPeriod = (() => {
       try {
         const parsed = JSON.parse(String(resolvedSearch.collectionPeriod || ""));
-        return Array.isArray(parsed) && parsed.length === 2 &&
-          typeof parsed[0] === "string" && typeof parsed[1] === "string"
-          ? { ay: parsed[0], term: parsed[1] } : null;
-      } catch { return null; }
+        if (Array.isArray(parsed) && parsed.length === 2 &&
+            typeof parsed[0] === "string" && typeof parsed[1] === "string") {
+          return { ay: parsed[0], term: parsed[1] };
+        }
+      } catch { /* older bookmarks can still use ay/term */ }
+      return resolvedSearch.ay && resolvedSearch.term
+        ? { ay: resolvedSearch.ay, term: resolvedSearch.term } : null;
     })();
     const publicSelectedPeriod = (requestedPublicPeriod && publicOpenPeriods.find(period =>
       period.ay === requestedPublicPeriod.ay && period.term === requestedPublicPeriod.term
