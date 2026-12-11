@@ -524,9 +524,16 @@ export async function reverseRollover(
     }
 
     const groupTotalCents = transferRows.reduce((sum, row) => sum + toCents(row.amount), 0);
-    if (!Number.isSafeInteger(groupTotalCents) || groupTotalCents <= 0 ||
+    if (!Number.isSafeInteger(groupTotalCents) ||
+        (deferred ? groupTotalCents < 0 : groupTotalCents <= 0) ||
         (deferred && groupTotalCents !== firstMetadata?.totalAmountCents)) {
       throw new Error("The rollover group total is invalid. No records were changed.");
+    }
+    const isZeroDeferredMarker = deferred && groupTotalCents === 0 &&
+      transferRows.length === 1 && firstMetadata?.totalAmountCents === 0 &&
+      firstMetadata.splits.length === 0 && toCents(transferRows[0].amount) === 0;
+    if (deferred && groupTotalCents === 0 && !isZeroDeferredMarker) {
+      throw new Error("A zero-balance deferred close-out must use exactly one zero-value audit marker with no cash splits.");
     }
     if (closureRecord && (
       closureRecord.destinationAY !== first.academicYear ||
@@ -552,7 +559,8 @@ export async function reverseRollover(
     }
     if (transferRows.some(row =>
       row.academicYear !== first.academicYear || row.term !== first.term ||
-      row.sourceFund !== first.sourceFund || toCents(row.amount) <= 0
+      row.sourceFund !== first.sourceFund ||
+      (toCents(row.amount) <= 0 && !(isZeroDeferredMarker && toCents(row.amount) === 0))
     )) {
       throw new Error("The rollover group contains mismatched destination periods or source references.");
     }
