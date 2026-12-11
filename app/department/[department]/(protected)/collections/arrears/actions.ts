@@ -6,7 +6,7 @@ import { requireTabAccess } from "@/lib/permissions";
 import { revalidatePath } from "next/cache";
 import { listHistoricalDebts } from "@/lib/student-arrears";
 import { assertAcademicPeriod } from "@/lib/academic-period-guard";
-import { getPeriodLedger, toCents } from "../../realign/ledger";
+import { getPeriodLedger, parseRolloverMetadata, sourceLabel, toCents } from "../../realign/ledger";
 import { ensurePenaltyFund } from "@/lib/penalty-fund.server";
 import { PENALTY_FUND_NAME } from "@/lib/penalty-fund";
 import { enqueuePaymentReceipt, scheduleDigitalReceiptDispatch } from "@/lib/digital-receipts";
@@ -85,10 +85,29 @@ export async function recordHistoricalArrearPayment(department: string, data: Ar
           if (matchingFees.length !== 1 || !String(matchingFees[0].targetFund || "").trim()) {
             throw new Error("Original assessment fee/fund is missing or ambiguous. Accounting reconciliation required.");
           }
-          fund = matchingFees[0].targetFund;
+          const sourceFund = matchingFees[0].targetFund;
+          // Follow the audited close-out mapping when a prior fund was explicitly
+          // renamed/reassigned. If there was no positive balance to carry, retain
+          // the same-name destination pool requirement.
+          const rolloverRows = await tx.fundTransfer.findMany({
+            where: { organizationId: org.id, academicYear: data.ay, term: data.term,
+              sourceFund: sourceLabel(due.originAY, due.originTerm) },
+            select: { destinationFund: true, reason: true },
+          });
+          const mappedDestinations = new Set(rolloverRows.flatMap(row => {
+            const metadata = parseRolloverMetadata(row.reason);
+            const matches = metadata && metadata.sourceAY === due.originAY &&
+              metadata.sourceTerm === due.originTerm &&
+              metadata.splits.some(split => split.name.trim().toLowerCase() === sourceFund.trim().toLowerCase());
+            return matches ? [row.destinationFund] : [];
+          }));
+          if (mappedDestinations.size > 1) {
+            throw new Error("The historical fund has conflicting carry-over destinations. Refer this payment for accounting reconciliation.");
+          }
+          fund = mappedDestinations.values().next().value || sourceFund;
           const target = await tx.fund.findFirst({ where: { organizationId: org.id,
             academicYear: data.ay, term: data.term, fundName: fund } });
-          if (!target) throw new Error(`Set up the destination pool ${fund} for the new term before receiving arrears.`);
+          if (!target) throw new Error(`Set up the mapped destination pool ${fund} in the active term before receiving arrears.`);
           const updated = await tx.collectible.updateMany({ where: { id: collectible.id, organizationId: org.id,
             balanceDue: collectible.balanceDue, status: collectible.status },
             data: { balanceDue: (dueCents - amountCents) / 100,
