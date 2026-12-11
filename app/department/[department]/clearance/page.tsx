@@ -158,7 +158,7 @@ export default async function ClearancePage({
         <main className="flex-grow-1 p-4 d-flex align-items-center justify-content-center">
           <div className="alert alert-danger p-4 shadow-sm border-secondary text-center">
             <h4 className="fw-bold mb-2">Department Not Found</h4>
-            <p className="small mb-0">The department '{decodeURIComponent(department)}' does not exist.</p>
+            <p className="small mb-0">The department &apos;{decodeURIComponent(department)}&apos; does not exist.</p>
           </div>
         </main>
       </div>
