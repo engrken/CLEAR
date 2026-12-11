@@ -113,8 +113,8 @@ export default async function RealignPage({
         </h5>
         <p className="text-muted small mb-1">
           Activate the next term while keeping this period open for collections, then close the previous
-          term manually after report generation and reconciliation. Carry-over preserves each fund's designation,
-          the active term's existing activity and fee setup, and all unpaid student obligations.
+          term manually after report generation and reconciliation. Carry-over preserves each fund&apos;s designation,
+          the active term&apos;s existing activity and fee setup, and all unpaid student obligations.
         </p>
         <p className="text-muted small mb-0">
           Before closing a final term, choose the next school year&apos;s Full-Year, Semester, or
