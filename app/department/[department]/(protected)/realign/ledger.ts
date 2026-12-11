@@ -44,6 +44,8 @@ export type RolloverMetadata = {
   /** Fallback pool identity, including zero-balance source funds used by arrears routing. */
   fallbackFundName?: string;
   fallbackSources?: string[];
+  /** Same-name source-to-destination identities, including zero-balance pools with future arrears. */
+  sameNameMappings?: { sourceFund: string; destinationFund: string }[];
   /** Balance in the fallback pool before the close-out, even if no cash mapped into it. */
   fallbackDestinationBalanceBeforeCents?: number;
 };
@@ -126,6 +128,11 @@ export function parseRolloverMetadata(reason: unknown): RolloverMetadata | null 
         (!Array.isArray(value.fallbackSources) ||
           value.fallbackSources.some(name => typeof name !== "string" || !name.trim()) ||
           new Set(value.fallbackSources.map(name => name.toLowerCase())).size !== value.fallbackSources.length)) return null;
+    if (value.sameNameMappings !== undefined &&
+        (!Array.isArray(value.sameNameMappings) ||
+          value.sameNameMappings.some(row => !row || typeof row.sourceFund !== "string" || !row.sourceFund.trim() ||
+            typeof row.destinationFund !== "string" || !row.destinationFund.trim()) ||
+          new Set(value.sameNameMappings.map(row => row.sourceFund.toLowerCase())).size !== value.sameNameMappings.length)) return null;
     if (value.fallbackDestinationBalanceBeforeCents !== undefined &&
         !Number.isSafeInteger(value.fallbackDestinationBalanceBeforeCents)) return null;
     const hasFallbackMetadata = value.fallbackFundName !== undefined ||
