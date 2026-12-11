@@ -101,9 +101,9 @@ export default async function RealignPage({
           Fund Realignments &amp; Term Carry-Over
         </h5>
         <p className="text-muted small mb-1">
-          Review fund balances, activate the next term while keeping this period open, or close the previous
-          term into the already-active next term when the officer is ready. Carry-over preserves existing destination collections,
-          opening balances and fee setup. Recorded student arrears remain outstanding.
+          Activate the next term while keeping this period open for collections, then close the previous
+          term manually after report generation and reconciliation. Carry-over preserves each fund's designation,
+          the active term's existing activity and fee setup, and all unpaid student obligations.
         </p>
         <p className="text-muted small mb-0">
           Before closing a final term, choose the next school year&apos;s Full-Year, Semester, or
