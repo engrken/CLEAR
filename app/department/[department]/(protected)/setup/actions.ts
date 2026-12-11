@@ -525,6 +525,14 @@ export async function reverseRollover(
         (deferred && groupTotalCents !== firstMetadata?.totalAmountCents)) {
       throw new Error("The rollover group total is invalid. No records were changed.");
     }
+    if (closureRecord && (
+      closureRecord.destinationAY !== first.academicYear ||
+      closureRecord.destinationTerm !== first.term ||
+      !matchesRolloverSource(first.sourceFund, closureRecord.sourceAY, closureRecord.sourceTerm) ||
+      toCents(closureRecord.amount) !== groupTotalCents
+    )) {
+      throw new Error("The formal period closure does not reconcile to the rollover transfer group. No records were changed.");
+    }
     if (deferred) {
       const allSourceSplits = transferRows.flatMap(row => parseRolloverMetadata(row.reason)!.splits);
       const uniqueSourceNames = new Set(allSourceSplits.map(split => split.name));
