@@ -96,7 +96,7 @@ Each tenant can configure its calendar **per academic year**:
 
 - Calendars are set during tenant provisioning and can be configured for future academic years.
 - Financially active historical periods cannot be renamed or silently reclassified.
-- The **Close → Carry Over → Open** workflow records the source-period closure, carries verified *available* funds into the next period's **General Fund**, and activates the destination academic year and term. A legitimate zero-balance close does not fabricate a transfer.
+- **Dual-term collection:** activate the immediate next academic period while the prior term remains open for regular payments in its own ledger. An authorized officer later generates the prior-term report, reconciles it, and manually carries each remaining balance into the identically named fund pool in the active term. The prior term closes only after a successful carry-over; it does not switch the active period backwards or consolidate designated funds into General Fund.
 - A rollover may retain eligible fee settings or leave the destination period for manual Fee Setup; applicable accounting and authorization guards still apply.
 - Ordinary financial posting to formally closed periods is blocked.
 - Unpaid **recorded** penalties and assessed collectibles remain tied to their originating period and can hold clearance in later terms or years. Paying an earlier debt posts a **new OR in the active period** and links it to the original obligation.
