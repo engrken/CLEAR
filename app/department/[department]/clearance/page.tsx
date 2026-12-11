@@ -215,7 +215,10 @@ export default async function ClearancePage({
     ].filter((period, index, rows) =>
       rows.findIndex(item => item.ay === period.ay && item.term === period.term) === index
     );
-h === 2 &&
+    const requestedPublicPeriod = (() => {
+      try {
+        const parsed = JSON.parse(String(resolvedSearch.collectionPeriod || ""));
+        if (Array.isArray(parsed) && parsed.length === 2 &&
             typeof parsed[0] === "string" && typeof parsed[1] === "string") {
           return { ay: parsed[0], term: parsed[1] };
         }
