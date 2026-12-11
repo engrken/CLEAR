@@ -1,7 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { groupDeferredRolloverPools } from '../lib/financial/deferred-rollover-mapping.ts';
+import {
+  deferredGeneralFundPoolName,
+  groupDeferredRolloverPools,
+  resolveDeferredFundDestinations,
+} from '../lib/financial/deferred-rollover-mapping.ts';
 
 const read = path => readFileSync(new URL('../' + path, import.meta.url), 'utf8');
 
@@ -35,6 +39,80 @@ test('deferred rollover consolidates mapped source pools without losing centavos
       ],
     },
   ]);
+});
+
+test('unmatched source funds consolidate into a source-period General Fund fallback', () => {
+  const fallback = deferredGeneralFundPoolName('1st Sem', 'A.Y. 2026 - 2027');
+  assert.equal(fallback, 'General Fund (1st Sem, A.Y. 2026 - 2027)');
+
+  const plan = resolveDeferredFundDestinations(
+    ['Emergency/Calamity Fund', 'Sports & Cultural Fund', 'Legacy Membership Fund'],
+    [
+      { name: 'Emergency/Calamity Fund', cents: 3000 },
+      { name: 'Sports & Cultural Fund', cents: 12550 },
+      { name: 'Legacy Membership Fund', cents: 2500 },
+    ],
+    ['Emergency/Calamity Fund'],
+    fallback,
+  );
+  assert.equal(plan.fallbackRequired, true);
+  assert.deepEqual(plan.fallbackSources, ['Sports & Cultural Fund', 'Legacy Membership Fund']);
+  assert.deepEqual(plan.mappings, [
+    { sourceFund: 'Emergency/Calamity Fund', destinationFund: 'Emergency/Calamity Fund' },
+    { sourceFund: 'Sports & Cultural Fund', destinationFund: fallback },
+    { sourceFund: 'Legacy Membership Fund', destinationFund: fallback },
+  ]);
+
+  const grouped = groupDeferredRolloverPools(
+    [
+      { name: 'Emergency/Calamity Fund', cents: 3000 },
+      { name: 'Sports & Cultural Fund', cents: 12550 },
+      { name: 'Legacy Membership Fund', cents: 2500 },
+    ],
+    plan.mappings,
+  );
+  assert.equal(grouped.totalCents, 18050);
+  assert.deepEqual(grouped.destinations, [
+    {
+      destinationFund: 'Emergency/Calamity Fund',
+      amountCents: 3000,
+      splits: [{ name: 'Emergency/Calamity Fund', cents: 3000 }],
+    },
+    {
+      destinationFund: fallback,
+      amountCents: 15050,
+      splits: [
+        { name: 'Legacy Membership Fund', cents: 2500 },
+        { name: 'Sports & Cultural Fund', cents: 12550 },
+      ],
+    },
+  ]);
+});
+
+test('zero-balance unmatched funds still request the fallback pool for future historical arrears', () => {
+  const fallback = deferredGeneralFundPoolName('2nd Sem', 'A.Y. 2026 - 2027');
+  const plan = resolveDeferredFundDestinations(
+    ['Emergency/Calamity Fund', 'Old Activity Fund'],
+    [],
+    ['Emergency/Calamity Fund'],
+    fallback,
+  );
+  assert.equal(plan.fallbackRequired, true);
+  assert.deepEqual(plan.fallbackSources, ['Old Activity Fund']);
+  assert.deepEqual(plan.mappings, []);
+});
+
+test('existing source-period fallback is reused without replacing its balance', () => {
+  const expected = deferredGeneralFundPoolName('1st Sem', 'A.Y. 2026 - 2027');
+  const plan = resolveDeferredFundDestinations(
+    ['Legacy Fund'],
+    [{ name: 'Legacy Fund', cents: 12345 }],
+    [expected.toUpperCase()],
+    expected,
+  );
+  assert.equal(plan.fallbackRequired, true);
+  assert.equal(plan.fallbackFundName, expected.toUpperCase());
+  assert.deepEqual(plan.mappings, [{ sourceFund: 'Legacy Fund', destinationFund: expected.toUpperCase() }]);
 });
 
 test('deferred rollover rejects duplicate, missing, unknown and invalid mappings', () => {
@@ -116,22 +194,24 @@ test('group reversal is all-or-nothing and does not roll the active period backw
   assert.match(reverse, /Prisma\.TransactionIsolationLevel\.Serializable/);
 });
 
-test('Realign UI requires identically named fund pools for an active immediate successor', () => {
+test('Realign UI previews matching pools and automatic previous-term General Fund fallback', () => {
   const page = read('app/department/[department]/(protected)/realign/page.tsx');
   const client = read('app/department/[department]/(protected)/realign/RealignManager.tsx');
   assert.match(page, /organization\.activeAy === nextPeriod\.ay/);
   assert.match(page, /organization\.activeTerm === nextPeriod\.term/);
   assert.match(client, /deferredRolloverAvailable/);
   assert.match(client, /carryOverPreviousPeriod/);
-  assert.match(client, /destinationForSource/);
-  assert.match(client, /identically named fund/);
-  assert.match(client, /missingDestinationFunds/);
-  assert.doesNotMatch(client, /setDeferredMappings/);
+  assert.match(client, /resolveDeferredFundDestinations/);
+  assert.match(client, /automatic General Fund fallback/);
   assert.match(client, /destinationGroups/);
   assert.match(client, /Existing active-term\s+receipts, expenses, opening balances and collection fees are preserved/i);
   const action = read('app/department/[department]/(protected)/realign/actions.ts');
-  assert.match(action, /Create an identically named/);
-  assert.match(action, /Every designated pool must continue, even when its remaining balance is zero/);
+  assert.match(action, /resolveDeferredFundDestinations/);
+  assert.match(action, /deferredGeneralFundPoolName/);
+  assert.match(action, /initialAllocation: 0/);
+  assert.match(action, /fallbackPoolCreated/);
+  const arrears = read('app/department/[department]/(protected)/collections/arrears/actions.ts');
+  assert.match(arrears, /deferredGeneralFundPoolName/);
 });
 
 test('Setup shows a grouped rollover and Vercel skips a preview for this accounting patch branch', () => {
