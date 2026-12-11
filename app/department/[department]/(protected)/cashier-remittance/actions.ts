@@ -7,7 +7,7 @@ import { prisma } from "@/lib/prisma";
 import { requireTabAccess } from "@/lib/permissions";
 import { revalidatePath } from "next/cache";
 import { getCashierPosition, getPeriodLedger, toCents, fromCents } from "../realign/ledger";
-import { assertAcademicPeriod } from "@/lib/academic-period-guard";
+import { assertOpenCollectionPeriod } from "@/lib/academic-period-guard";
 import { enqueueAccountingNotice, scheduleDigitalReceiptDispatch } from "@/lib/digital-receipts";
 
 const GENERAL_CASH_POOL = "Remaining Balance (Net Ending Position)";
