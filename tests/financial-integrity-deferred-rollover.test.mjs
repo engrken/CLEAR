@@ -124,7 +124,7 @@ test('Realign UI requires identically named fund pools for an active immediate s
   assert.match(client, /deferredRolloverAvailable/);
   assert.match(client, /carryOverPreviousPeriod/);
   assert.match(client, /destinationForSource/);
-  assert.match(client, /identically named destination fund/);
+  assert.match(client, /identically named fund/);
   assert.match(client, /missingDestinationFunds/);
   assert.doesNotMatch(client, /setDeferredMappings/);
   assert.match(client, /destinationGroups/);
