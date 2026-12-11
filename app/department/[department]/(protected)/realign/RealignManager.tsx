@@ -450,73 +450,40 @@ export default function RealignManager({
         </div>
 
         <div className="col-12 col-lg-6">
-          <div className="card p-3 border-secondary shadow-sm h-100">
-            <h6 className="fw-bold text-warning mb-2">
-              <i className="bi bi-box-arrow-in-right me-2" />End-of-Term Balance Carry-Over
+          <div className="card p-3 border-info shadow-sm h-100">
+            <h6 className="fw-bold text-info mb-2">
+              <i className="bi bi-calendar2-range me-2" />Dual-Term Collection Workflow
             </h6>
-            <p className="small text-muted mb-3">
-              Transfer the <strong>entire remaining available balance</strong> from all current fund pools into
-              the next term&apos;s <strong>General Fund</strong>.
-              Both periods are adjusted. No amount entry is needed.
-            </p>
-            <div className="border rounded border-secondary p-3 mb-3 bg-body-secondary">
-              <div className="small text-muted mb-1">Source</div>
-              <div className="fw-semibold">{term} — {ay}</div>
-              <div className="small text-muted mt-2 mb-1">Destination</div>
-              <div className="fw-semibold">General Fund</div>
-              <div className="small">{nextPeriod.term} — {nextPeriod.ay}</div>
-              <hr />
-              <div className="d-flex justify-content-between">
-                <strong>Automatic Rollover</strong><strong className="text-success">{pesos(Math.max(0, totalRemaining))}</strong>
-              </div>
-              <div className="d-flex justify-content-between small text-muted mt-1">
-                <span>Destination General Fund now</span><span>{pesos(destinationGeneralBalance)}</span>
-              </div>
-            </div>
-
-            {activeRollover ? (
-              <div className="alert alert-info small">
-                <i className="bi bi-check-circle me-2" />
-                This term already has an active carry-over of <strong>{pesos(activeRollover.amount)}</strong> into
-                {" "}{activeRollover.destinationTerm} ({activeRollover.destinationAY}).
-                To carry over again, reverse the previous rollover from Setup first.
-                {activeRollover.legacy && <div className="mt-1">This is a legacy rollover without a per-fund source breakdown.</div>}
-              </div>
-            ) : unliquidated > 0 ? (
-              <div className="alert alert-warning small">Resolve pending cash advances ({pesos(unliquidated)}) before closing the term.</div>
-            ) : Math.abs(cashierBalance) > 0.005 ? (
-              <div className="alert alert-warning small">The University Cashier still holds {pesos(cashierBalance)} for this term. Settle cashier custody before carrying over.</div>
-            ) : negativeFunds.length > 0 ? (
-              <div className="alert alert-warning small">
-                <strong>Resolve deficits first:</strong>
-                {negativeFunds.map(f => <div key={f.name}>{f.name}: {pesos(f.balance)}</div>)}
-                Realign available funds to these pools before carrying over.
-              </div>
-            ) : !selectedPeriodIsActive ? (
-              <div className="alert alert-secondary small">The selected period is historical. It can only be closed through the deferred workflow when its immediate successor is already active.</div>
-            ) : totalRemaining <= 0 ? (
-              <div className="alert alert-secondary small">A zero-balance period may still be closed and the next period opened.</div>
+            {selectedPeriodIsActive ? (
+              <>
+                <p className="small text-muted mb-2">
+                  Keep {term} ({ay}) open for its own collections. First prepare the next term's
+                  zero-opening funds and fee schedule, then use <strong>Activate Next Period — Keep Current Period Open</strong>
+                  above. Activation does not close this term or transfer any balance.
+                </p>
+                <div className="alert alert-info small mb-0">
+                  After the next term is active, return to this previous term in Realignment.
+                  The separate deferred close-out panel will let the authorized officer generate
+                  the report, reconcile, map funds, and close it only when ready.
+                </div>
+              </>
+            ) : deferredRolloverAvailable ? (
+              <>
+                <p className="small text-muted mb-2">
+                  This previous term remains open. Use the <strong>Close Previous Period &amp; Carry Into Active Term</strong>
+                  panel above only after its manual report has been generated and its accounts reconciled.
+                </p>
+                <div className="alert alert-warning small mb-0">
+                  Do not use a direct General-Fund-only rollover. The close-out panel preserves each
+                  designated fund and requires explicit, audited mapping.
+                </div>
+              </>
             ) : (
-              <div className="alert alert-warning small">
-                <strong>Term closing:</strong> Confirm all collections, liquidations, and advances are
-                correctly posted. Subsequent source-term transactions can create a new balance and
-                will not be automatically included in this carry-over.
+              <div className="alert alert-secondary small mb-0">
+                This historical period is not the immediate predecessor of the active term.
+                Do not post collections or initiate a term carry-over from this page.
               </div>
             )}
-
-            <form onSubmit={openCarryPreview}>
-              <fieldset className="border border-secondary rounded p-3 mb-3">
-                <legend className="float-none w-auto px-2 small fw-bold">Next-Term Collection Fee Setup</legend>
-                <label className="d-block mb-2"><input type="radio" name="feePolicy" className="form-check-input me-2" checked={feePolicy === "manual"} onChange={() => setFeePolicy("manual")} disabled={saving} />Configure next-term fees manually (preserve any existing fees)</label>
-                <label className="d-block"><input type="radio" name="feePolicy" className="form-check-input me-2" checked={feePolicy === "retain"} onChange={() => setFeePolicy("retain")} disabled={saving || sourceFeeCount === 0 || destinationFeeCount > 0} />Retain and copy {sourceFeeCount} current fee item(s) into the next term</label>
-                <div className="text-muted small mt-2">Next-period existing fees: {destinationFeeCount}. Copy is allowed only when no destination fees exist. Both package status and destination fund are retained.</div>
-              </fieldset>
-              <label className="form-label small fw-semibold">Carry-Over Justification</label>
-              <input className="form-control mb-3" maxLength={500} value={carryReason} onChange={e => setCarryReason(e.target.value)} disabled={saving || !canCarry} required />
-              <button type="submit" className="btn btn-warning fw-bold w-100" disabled={saving || !canCarry}>
-                <i className="bi bi-eye me-2" />Preview Close Term &amp; Open Next
-              </button>
-            </form>
           </div>
         </div>
       </div>
