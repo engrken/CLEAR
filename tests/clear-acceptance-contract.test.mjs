@@ -91,7 +91,7 @@ test('dual-term activation keeps the prior term open until manual carry-over', (
 test('designated fund carry-over never silently falls back to General Fund', () => {
   const manager = read('app/department/[department]/(protected)/realign/RealignManager.tsx');
   const action = read('app/department/[department]/(protected)/realign/actions.ts');
-  assert.match(manager, /destinationFunds\.find\(destination => destination\.name\.trim\(\)\.toLowerCase\(\) === sourceFund\.trim\(\)\.toLowerCase\(\)\)/);
+  assert.match(manager, /function destinationForSource[\\s\\S]*?sourceFund\\.trim\\(\\)\\.toLowerCase\\(\\)/);
   assert.doesNotMatch(manager, /destinationFunds\.find\(destination => destination\.name\.toLowerCase\(\) === "general fund"\)/);
   assert.match(manager, /missingDestinationFunds/);
   assert.match(manager, /same designated fund/);
