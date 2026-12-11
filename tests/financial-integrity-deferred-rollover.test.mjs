@@ -169,7 +169,7 @@ test('deferred action requires immediate successor to be active and preserves de
   assert.match(action, /sourceLedger\.unliquidated/);
   assert.match(action, /sourceLedger\.cashierBalance/);
   assert.match(action, /sourceLedger\.hasNegativeFunds/);
-  assert.match(action, /groupDeferredRolloverPools\(sourceBalances, normalizedMappings\)/);
+  assert.match(action, /groupDeferredRolloverPools\(sourceBalances, destinationPlan\.mappings\)/);
   assert.match(action, /await tx\.fund\.findMany/);
   assert.match(action, /destinationBalanceBeforeCents/);
   assert.match(action, /feePolicy: "deferred", copiedFeesJson: "\[\]"/);
