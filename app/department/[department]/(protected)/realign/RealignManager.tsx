@@ -95,6 +95,7 @@ export default function RealignManager({
     `Close ${term} (${ay}) and carry verified balances into active ${nextPeriod.term} (${nextPeriod.ay})`
   );
   const [deferredMappings, setDeferredMappings] = useState<Record<string, string>>({});
+  const [sourceReportPrepared, setSourceReportPrepared] = useState(false);
   const [preview, setPreview] = useState<Preview | null>(null);
   const [saving, setSaving] = useState(false);
   const [feedback, setFeedback] = useState<{ message: string; success: boolean } | null>(null);
@@ -145,6 +146,9 @@ export default function RealignManager({
     }
     if (positiveFunds.length === 0 || destinationFunds.length === 0) {
       return setFeedback({ message: "Both source balances and configured destination pools are required.", success: false });
+    }
+    if (!sourceReportPrepared) {
+      return setFeedback({ message: "Generate and save the previous-period summary report from Reports before closing the term.", success: false });
     }
     const reason = deferredReason.trim();
     if (!reason) return setFeedback({ message: "Enter a close-out reason.", success: false });
@@ -255,6 +259,7 @@ export default function RealignManager({
           amount: preview.amount,
           mappings: preview.mappings.map(row => ({ sourceFund: row.sourceFund, destinationFund: row.destinationFund })),
           reason: preview.reason,
+          reportPrepared: sourceReportPrepared,
         });
         setFeedback({
           message: `Closed previous period ${term} (${ay}). ${pesos(result.amount)} was carried into ${result.destinationTerm} (${result.destinationAY}) across ${result.mappedPools} destination pool(s). The active period and existing collection setup were preserved.`,
@@ -374,6 +379,19 @@ export default function RealignManager({
                   </tr>
                 </tfoot>
               </table>
+            </div>
+            <div className="form-check mb-3">
+              <input id="source-report-prepared" className="form-check-input" type="checkbox"
+                checked={sourceReportPrepared} onChange={event => setSourceReportPrepared(event.target.checked)}
+                disabled={saving} />
+              <label htmlFor="source-report-prepared" className="form-check-label small">
+                I confirm that I manually generated and saved the {term} ({ay}) summary report from Reports and reconciled it before this carry-over.
+              </label>
+              <div className="small mt-1">
+                <a className="link-info" href={`/department/${encodeURIComponent(department)}/reports?ay=${encodeURIComponent(ay)}&term=${encodeURIComponent(term)}`}>
+                  Open Reports for this previous term
+                </a>
+              </div>
             </div>
             <label className="form-label small fw-semibold">Close-Out Reason / Authorization Reference</label>
             <input className="form-control mb-3" maxLength={500} value={deferredReason}
