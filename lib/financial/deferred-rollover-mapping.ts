@@ -97,7 +97,7 @@ export function resolveDeferredFundDestinations(
   configuredDestinationNames: string[],
   fallbackName: string,
 ): DeferredFundDestinationPlan {
-  if (!Array.isArray(sourceFundNames) || sourceFundNames.length === 0) {
+  if (!Array.isArray(sourceFundNames)) {
     throw new Error("Source fund pools are required to resolve deferred destinations.");
   }
   const destinations = new Map<string, string>();
