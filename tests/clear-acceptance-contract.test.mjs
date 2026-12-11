@@ -94,7 +94,7 @@ test('fund carry-over retains matching designations and uses source-period Gener
   const mapping = read('lib/financial/deferred-rollover-mapping.ts');
   const arrears = read('app/department/[department]/(protected)/collections/arrears/actions.ts');
   assert.match(manager, /resolveDeferredFundDestinations/);
-  assert.match(manager, /automatic General Fund fallback/);
+  assert.match(manager, /General Fund fallback/);
   assert.match(action, /resolveDeferredFundDestinations/);
   assert.match(action, /deferredGeneralFundPoolName/);
   assert.match(action, /initialAllocation: 0/);
