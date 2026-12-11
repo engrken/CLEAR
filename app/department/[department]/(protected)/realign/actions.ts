@@ -352,17 +352,24 @@ async function snapshotHistoricalPackageBalances(
       enrollmentStatus: { equals: "Enrolled", mode: "insensitive" } },
     select: { studentId: true },
   });
-  const studentIds = [...new Set(enrollments.map(row => row.studentId))];
-  if (!studentIds.length) return 0;
-  if (studentIds.length > 10000) {
+  const enrolledStudentDbIds = [...new Set(enrollments.map(row => row.studentId))];
+  if (!enrolledStudentDbIds.length) return 0;
+  if (enrolledStudentDbIds.length > 10000) {
     throw new Error("This term has more than 10,000 enrolled students. Use the controlled historical assessment batch process before closing.");
   }
-  const [receipts, existing] = await Promise.all([
+  const [students, existing] = await Promise.all([
+    tx.student.findMany({ where: { organizationId, id: { in: enrolledStudentDbIds } },
+      select: { id: true, studentId: true } }),
+    tx.collectible.findMany({ where: { organizationId, academicYear, term } }),
+  ]);
+  if (students.length !== enrolledStudentDbIds.length) {
+    throw new Error("An enrolled student record is missing from the tenant roster. Reconcile the roster before close-out.");
+  }
+  const [receipts] = await Promise.all([
     tx.collection.findMany({
-      where: { organizationId, academicYear, term, studentId: { in: studentIds } },
+      where: { organizationId, academicYear, term, studentId: { in: students.map(student => student.id) } },
       select: { studentId: true, category: true, itemDescription: true, amountPaid: true, status: true, paymentType: true },
     }),
-    tx.collectible.findMany({ where: { organizationId, academicYear, term } }),
   ]);
   const existingKeys = new Set(existing.flatMap(row => {
     const marker = decodeStudentDue(row.status);
@@ -375,7 +382,8 @@ async function snapshotHistoricalPackageBalances(
   const newAssessments: { organizationId: string; academicYear: string; term: string;
     category: string; headcount: number; balanceDue: number; status: string; encodedBy: string | null }[] = [];
   const categories = [...new Set(fees.map(fee => fee.category))];
-  for (const studentId of studentIds) {
+  for (const student of students) {
+    const studentId = student.studentId;
     for (const category of categories) {
       const categoryFees = fees.filter(fee => fee.category === category);
       const nameKeys = categoryFees.map(fee => fee.name.trim().toLowerCase());
@@ -383,14 +391,14 @@ async function snapshotHistoricalPackageBalances(
         throw new Error(`Duplicate mandatory fee names in category ${category}. Reconcile Fee Setup before closing the term.`);
       }
       const studentReceipts = validReceipts.filter(row =>
-        row.studentId === studentId && row.category.trim().toLowerCase() === category.trim().toLowerCase()
+        row.studentId === student.id && row.category.trim().toLowerCase() === category.trim().toLowerCase()
       );
       const paidFor = (description: string) => studentReceipts
         .filter(row => row.itemDescription.trim().toLowerCase() === description.trim().toLowerCase())
         .reduce((sum, row) => sum + toCents(row.amountPaid), 0);
       // Legacy package-level receipts are applied to mandatory package items in
       // name order, matching the current cashier's legacy package allocation.
-      let legacyPackageCredit = paidFor("Departmental Fee Package (All Items)");
+      let legacyPackageCredit = paidFor("Departmental Fee Package (All Items)") + paidFor("Departmental Fee (Full Package)");
       for (const fee of categoryFees) {
         const rateCents = toCents(fee.amount);
         if (rateCents <= 0) throw new Error(`Mandatory fee ${fee.name} must have a positive configured amount before close-out.`);
@@ -554,8 +562,7 @@ export async function carryOverPreviousPeriod(department: string, data: Deferred
 
     const destinationNames = mappingPlan.destinations.map(group => group.destinationFund);
     const configuredDestinationFunds = await tx.fund.findMany({
-      where: { organizationId: orgId, academicYear: destAY, term: destTerm,
-        fundName: { in: destinationNames } },
+      where: { organizationId: orgId, academicYear: destAY, term: destTerm },
       select: { fundName: true },
     });
     const configuredNames = new Set(configuredDestinationFunds.map(f => f.fundName));
