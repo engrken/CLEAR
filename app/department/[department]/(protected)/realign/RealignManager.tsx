@@ -212,16 +212,17 @@ export default function RealignManager({
       const target = effectiveDestinationFunds.find(destination =>
         destination.name.trim().toLowerCase() === String(markerDestination || "").trim().toLowerCase()
       );
-      if (!markerDestination || !target) {
+      const fallbackWillBeCreatedForMarker = destinationPlan.fallbackRequired && !target;
+      if (!markerDestination || (!target && !fallbackWillBeCreatedForMarker)) {
         return setFeedback({ message: "A matching destination or the automatic General Fund fallback is required to record the zero-value close-out marker.", success: false });
       }
       destinationGroups.set(markerDestination, {
         destinationFund: markerDestination,
         sourceFunds: funds.map(fund => fund.name),
         amountCents: 0,
-        destinationBalance: target.balance,
+        destinationBalance: target?.balance ?? 0,
         usesFallback: destinationPlan.fallbackRequired,
-        willCreate: !destinationFunds.some(fund =>
+        willCreate: fallbackWillBeCreatedForMarker || !destinationFunds.some(fund =>
           fund.name.trim().toLowerCase() === markerDestination.trim().toLowerCase()
         ),
         zeroValueMarker: true,
