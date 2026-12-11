@@ -475,6 +475,12 @@ export async function carryOverPreviousPeriod(department: string, data: Deferred
     const groupId = randomUUID();
     const total = mappingPlan.totalCents;
     const destinationBalanceByName = new Map(destinationLedger.funds.map(f => [f.name, toCents(f.balance)]));
+    const sameNameMappings = sourceLedger.funds.flatMap(source => {
+      const destination = configuredDestinationFunds.find(fund =>
+        fund.fundName.trim().toLowerCase() === source.name.trim().toLowerCase()
+      );
+      return destination ? [{ sourceFund: source.name, destinationFund: destination.fundName }] : [];
+    }).sort((left, right) => left.sourceFund.localeCompare(right.sourceFund));
     let transferRows = mappingPlan.destinations;
     // A reconciled zero-balance term still needs a formal close-out marker so
     // its unpaid student obligations move into historical arrears and the
@@ -498,6 +504,7 @@ export async function carryOverPreviousPeriod(department: string, data: Deferred
         version: 2, sourceAY, sourceTerm, splits: group.splits,
         groupId, deferred: true, totalAmountCents: total,
         destinationBalanceBeforeCents: destinationBalanceByName.get(destinationFund) ?? 0,
+        sameNameMappings,
         ...(destinationPlan.fallbackRequired ? {
           fallbackFundName: destinationPlan.fallbackFundName,
           fallbackSources: [...destinationPlan.fallbackSources].sort((a, b) => a.localeCompare(b)),
