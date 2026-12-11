@@ -99,12 +99,15 @@ test('fund carry-over retains matching designations and uses source-period Gener
   assert.match(action, /deferredGeneralFundPoolName/);
   assert.match(action, /initialAllocation: 0/);
   assert.match(action, /fallbackPoolCreated/);
+  assert.match(action, /sameNameMappings/);
   assert.match(mapping, /export function resolveDeferredFundDestinations/);
   assert.match(mapping, /deferredGeneralFundPoolName/);
   assert.match(arrears, /deferredGeneralFundPoolName/);
   assert.match(arrears, /positiveBalanceMapping/);
   assert.match(arrears, /zeroBalanceFallbackMapping/);
   assert.match(arrears, /RESTORE_HISTORICAL_FUND_POOL/);
+  assert.match(arrears, /zeroBalanceSameNameMapping/);
+  assert.match(arrears, /restoreZeroBalanceSameNamePool/);
   assert.match(arrears, /initialAllocation: 0, currentBalance: 0/);
 });
 
