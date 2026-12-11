@@ -180,7 +180,8 @@ test('ledger books source debits and destination credits while exposing a groupe
   const ledger = read('app/department/[department]/(protected)/realign/ledger.ts');
   assert.match(ledger, /groupId\?: string/);
   assert.match(ledger, /totalAmountCents\?: number/);
-  assert.match(ledger, /destinationBalanceBeforeCents\?: number/);
+  assert.match(ledger, /destinationBalanceBeforeCents
+  assert.match(ledger, /sameNameMappings\?: number/);
   assert.match(ledger, /id: metadata\?\.groupId \|\| String\(transfer\.id\)/);
   assert.match(ledger, /amount: metadata\?\.totalAmountCents !== undefined/);
   assert.match(ledger, /for \(const split of metadata\.splits\)/);
@@ -200,6 +201,7 @@ test('group reversal is all-or-nothing and does not roll the active period backw
   assert.match(reverse, /metadata\.destinationBalanceBeforeCents/);
   assert.match(reverse, /tx\.arrearPaymentLink\.count/);
   assert.match(reverse, /historical-arrears receipts posted in the active term/);
+  assert.match(reverse, /sameNameMappings/);
   assert.match(reverse, /isZeroDeferredMarker/);
   assert.match(reverse, /currentCents < requiredCents/);
   assert.match(reverse, /referenceId: \{ in: transferRows\.map\(row => row\.id\) \}/);
@@ -229,13 +231,17 @@ test('Realign UI previews matching pools and automatic previous-term General Fun
   assert.match(action, /fallbackPoolCreated/);
   assert.match(action, /PENALTY_FUND_NAME/);
   assert.match(action, /fallbackDestinationBalanceBeforeCents/);
+  assert.match(action, /sameNameMappings/);
   assert.match(action, /sourceTotalCents < 0/);
   assert.match(action, /amountCents: 0, splits: \[\]/);
   assert.match(client, /zeroValueMarker/);
   const policy = read('app/department/[department]/(protected)/setup/fund-policy.ts');
   assert.match(policy, /meta\.fallbackFundName/);
+  assert.match(policy, /meta\.sameNameMappings/);
   const arrears = read('app/department/[department]/(protected)/collections/arrears/actions.ts');
   assert.match(arrears, /deferredGeneralFundPoolName/);
+  assert.match(arrears, /zeroBalanceSameNameMapping/);
+  assert.match(arrears, /restoreZeroBalanceSameNamePool/);
 });
 
 test('Setup shows a grouped rollover and Vercel skips a preview for this accounting patch branch', () => {
