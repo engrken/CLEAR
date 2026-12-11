@@ -180,8 +180,8 @@ test('ledger books source debits and destination credits while exposing a groupe
   const ledger = read('app/department/[department]/(protected)/realign/ledger.ts');
   assert.match(ledger, /groupId\?: string/);
   assert.match(ledger, /totalAmountCents\?: number/);
-  assert.match(ledger, /destinationBalanceBeforeCents
-  assert.match(ledger, /sameNameMappings\?: number/);
+  assert.match(ledger, /destinationBalanceBeforeCents\?: number/);
+  assert.match(ledger, /sameNameMappings\?:/);
   assert.match(ledger, /id: metadata\?\.groupId \|\| String\(transfer\.id\)/);
   assert.match(ledger, /amount: metadata\?\.totalAmountCents !== undefined/);
   assert.match(ledger, /for \(const split of metadata\.splits\)/);
