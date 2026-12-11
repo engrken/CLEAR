@@ -33,6 +33,14 @@ export type RolloverMetadata = {
   /** Only new rollovers include these IDs, so reversal can safely undo copied setup fees. */
   copiedFeeIds?: string[];
   copiedFeeSnapshot?: { id: string; category: string; name: string; amount: number; targetFund: string; isPackage: boolean }[];
+  /** Shared identifier for an atomic multi-pool close-out. */
+  groupId?: string;
+  /** Deferred close-outs preserve the active destination period. */
+  deferred?: boolean;
+  /** Group total in integer centavos, repeated on each destination-pool transfer. */
+  totalAmountCents?: number;
+  /** Destination pool balance immediately before this transfer was posted. */
+  destinationBalanceBeforeCents?: number;
 };
 export type ActiveRollover = {
   id: string;
@@ -100,6 +108,14 @@ export function parseRolloverMetadata(reason: unknown): RolloverMetadata | null 
         typeof value.sourceTerm !== "string" || !Array.isArray(value.splits)) return null;
     if (value.splits.some(s => !s || typeof s.name !== "string" ||
        !Number.isSafeInteger(s.cents) || s.cents <= 0)) return null;
+    if (value.groupId !== undefined && (typeof value.groupId !== "string" || !value.groupId.trim())) return null;
+    if (value.deferred !== undefined && value.deferred !== true) return null;
+    if (value.totalAmountCents !== undefined &&
+        (!Number.isSafeInteger(value.totalAmountCents) || value.totalAmountCents <= 0)) return null;
+    if (value.destinationBalanceBeforeCents !== undefined &&
+        !Number.isSafeInteger(value.destinationBalanceBeforeCents)) return null;
+    if (value.deferred && (!value.groupId || !Number.isSafeInteger(value.totalAmountCents) ||
+        !Number.isSafeInteger(value.destinationBalanceBeforeCents))) return null;
     return value as RolloverMetadata;
   } catch {
     return null;
@@ -206,20 +222,22 @@ export async function getPeriodLedger(
 
   for (const transfer of allTransfers) {
     const rollover = isRolloverSource(transfer.sourceFund);
+    const metadata = rollover ? parseRolloverMetadata(transfer.reason) : null;
     if (rollover && reversedIds.has(String(transfer.id))) continue;
 
     if (rollover && matchesRolloverSource(transfer.sourceFund, ay, term)) {
-      // Any active rollover already made from this period, including legacy records.
+      // Deferred mapped rollovers use one row per destination pool. They are
+      // exposed as one close-out, with the shared group amount and reference.
       activeRollover ??= {
-        id: String(transfer.id),
+        id: metadata?.groupId || String(transfer.id),
         destinationAY: transfer.academicYear,
         destinationTerm: transfer.term,
-        amount: Number(transfer.amount),
-        legacy: !parseRolloverMetadata(transfer.reason),
+        amount: metadata?.totalAmountCents !== undefined
+          ? fromCents(metadata.totalAmountCents)
+          : Number(transfer.amount),
+        legacy: !metadata,
       };
     }
-
-    const metadata = rollover ? parseRolloverMetadata(transfer.reason) : null;
     if (metadata && metadata.sourceAY === ay && metadata.sourceTerm === term) {
       // OUTBOUND effect: removes the source-term balance at the originating pools.
       for (const split of metadata.splits) {

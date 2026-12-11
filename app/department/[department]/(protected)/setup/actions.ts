@@ -12,7 +12,7 @@ import { requireTabAccess } from "@/lib/permissions";
 import { revalidatePath } from "next/cache";
 import { auth } from "@/auth";
 import { put, del } from "@vercel/blob";
-import { getPeriodLedger, toCents, parseRolloverMetadata, matchesRolloverSource } from "../realign/ledger";
+import { getPeriodLedger, toCents, fromCents, parseRolloverMetadata, matchesRolloverSource } from "../realign/ledger";
 import { PENALTY_FUND_NAME } from "@/lib/penalty-fund";
 import { inspectFundUsage } from "./fund-policy";
 import { configurationForYear, isValidPeriod } from "@/lib/academic-periods";
@@ -468,58 +468,159 @@ export async function reverseRollover(
   if (!id || explanation.length < 5 || explanation.length > 1000) {
     throw new Error("Choose a rollover and provide a reversal reason of 5–1,000 characters.");
   }
+
   const reversal = await prisma.$transaction(async tx => {
-    const transfer = await tx.fundTransfer.findFirst({
+    const first = await tx.fundTransfer.findFirst({
       where: { id, organizationId: organization.id },
     });
-    if (!transfer || !/\sRollover$/i.test(String(transfer.sourceFund || ""))) {
+    if (!first || !/\sRollover$/i.test(String(first.sourceFund || ""))) {
       throw new Error("An authorized rollover record was not found.");
     }
-    if (toCents(transfer.amount) <= 0) throw new Error("The rollover amount is invalid.");
-    const closure = await tx.academicPeriodTransition.findFirst({
-      where: { organizationId: organization.id, transferId: id, status: "Closed" },
-    });
-    if (closure) {
-      const active = await tx.organization.findUnique({ where: { id: organization.id },
-        select: { activeAy: true, activeTerm: true } });
-      if (!active || active.activeAy !== closure.destinationAY || active.activeTerm !== closure.destinationTerm) {
-        throw new Error("Destination is no longer the active period. Reopen transitions in reverse order with accounting approval.");
+
+    const firstMetadata = parseRolloverMetadata(first.reason);
+    const groupId = firstMetadata?.groupId || first.id;
+    if (firstMetadata?.groupId && first.id !== firstMetadata.groupId) {
+      throw new Error("The rollover group reference is inconsistent. No records were changed.");
+    }
+
+    let transferRows = [first];
+    if (firstMetadata?.groupId) {
+      const candidates = await tx.fundTransfer.findMany({
+        where: {
+          organizationId: organization.id,
+          sourceFund: { contains: "Rollover", mode: "insensitive" },
+          academicYear: first.academicYear,
+          term: first.term,
+        },
+        orderBy: [{ timestamp: "asc" }, { id: "asc" }],
+      });
+      transferRows = candidates.filter(candidate =>
+        parseRolloverMetadata(candidate.reason)?.groupId === groupId
+      );
+      if (transferRows.length === 0 || !transferRows.some(row => row.id === groupId)) {
+        throw new Error("The complete rollover group could not be found. No records were changed.");
       }
     }
-    const previous = await tx.voidTransaction.findFirst({
-      where: { organizationId: organization.id, transactionType: "ROLLOVER_REVERSAL", referenceId: id },
+
+    const closureRecord = await tx.academicPeriodTransition.findFirst({
+      where: { organizationId: organization.id, transferId: groupId, status: "Closed" },
     });
-    if (previous) throw new Error("This rollover has already been reversed.");
-    const destination = await getPeriodLedger(tx, organization.id, transfer.academicYear, transfer.term);
-    // A destination that has since been carried forward must be reversed FIRST.
+    const deferred = Boolean(firstMetadata?.deferred || closureRecord?.feePolicy === "deferred");
+    if ((closureRecord?.feePolicy === "deferred" && !firstMetadata?.deferred) ||
+        (firstMetadata?.deferred && closureRecord?.feePolicy !== "deferred")) {
+      throw new Error("The deferred close-out record and rollover metadata do not agree. No records were changed.");
+    }
+    if (deferred && (transferRows.length < 1 || transferRows.some(row => {
+      const metadata = parseRolloverMetadata(row.reason);
+      return !metadata || metadata.groupId !== groupId || metadata.deferred !== true ||
+        metadata.sourceAY !== firstMetadata?.sourceAY || metadata.sourceTerm !== firstMetadata?.sourceTerm ||
+        metadata.totalAmountCents !== firstMetadata?.totalAmountCents ||
+        metadata.destinationBalanceBeforeCents === undefined;
+    }))) {
+      throw new Error("Deferred rollover metadata is incomplete or inconsistent. No records were changed.");
+    }
+
+    const groupTotalCents = transferRows.reduce((sum, row) => sum + toCents(row.amount), 0);
+    if (!Number.isSafeInteger(groupTotalCents) || groupTotalCents <= 0 ||
+        (deferred && groupTotalCents !== firstMetadata?.totalAmountCents)) {
+      throw new Error("The rollover group total is invalid. No records were changed.");
+    }
+    if (deferred) {
+      const allSourceSplits = transferRows.flatMap(row => parseRolloverMetadata(row.reason)!.splits);
+      const uniqueSourceNames = new Set(allSourceSplits.map(split => split.name));
+      const splitTotalCents = allSourceSplits.reduce((sum, split) => sum + split.cents, 0);
+      const rowAmountsMatch = transferRows.every(row => {
+        const metadata = parseRolloverMetadata(row.reason)!;
+        return metadata.splits.reduce((sum, split) => sum + split.cents, 0) === toCents(row.amount);
+      });
+      if (uniqueSourceNames.size !== allSourceSplits.length ||
+          !Number.isSafeInteger(splitTotalCents) || splitTotalCents !== groupTotalCents ||
+          !rowAmountsMatch) {
+        throw new Error("Rollover source-pool splits do not reconcile to the grouped transfer amounts.");
+      }
+    }
+    if (transferRows.some(row =>
+      row.academicYear !== first.academicYear || row.term !== first.term ||
+      row.sourceFund !== first.sourceFund || toCents(row.amount) <= 0
+    )) {
+      throw new Error("The rollover group contains mismatched destination periods or source references.");
+    }
+
+    const closure = closureRecord;
+    if (deferred && !closure) {
+      throw new Error("The deferred period closure record is missing. Contact an accounting administrator before reversal.");
+    }
+    if (closure) {
+      const active = await tx.organization.findUnique({
+        where: { id: organization.id }, select: { activeAy: true, activeTerm: true },
+      });
+      if (!active || active.activeAy !== closure.destinationAY || active.activeTerm !== closure.destinationTerm) {
+        throw new Error("Destination is no longer the active period. Reverse subsequent transitions first.");
+      }
+    }
+
+    const previousReversals = await tx.voidTransaction.findMany({
+      where: {
+        organizationId: organization.id,
+        transactionType: "ROLLOVER_REVERSAL",
+        referenceId: { in: transferRows.map(row => row.id) },
+      },
+      select: { referenceId: true },
+    });
+    if (previousReversals.length > 0) {
+      throw new Error("This rollover or one of its pool transfers has already been reversed.");
+    }
+
+    const destination = await getPeriodLedger(tx, organization.id, first.academicYear, first.term);
     if (destination.activeRollover) {
       throw new Error("The destination term has already been carried forward. Reverse its subsequent rollover first.");
     }
-    const creditedPool = destination.funds.find(f => f.name === transfer.destinationFund);
-    if (!creditedPool || toCents(creditedPool.balance) < toCents(transfer.amount)) {
-      throw new Error("The destination fund no longer has enough available balance to reverse this rollover. Reconcile expenditures and realignments first.");
+
+    if (deferred) {
+      // A deferred reversal must not consume funds that existed before rollover.
+      // Each destination pool must retain at least its original balance plus the
+      // full inbound amount, net of subsequent expenses and realignments.
+      for (const transfer of transferRows) {
+        const metadata = parseRolloverMetadata(transfer.reason)!;
+        const currentPool = destination.funds.find(f => f.name === transfer.destinationFund);
+        const currentCents = toCents(currentPool?.balance ?? 0);
+        const requiredCents = metadata.destinationBalanceBeforeCents! + toCents(transfer.amount);
+        if (currentCents < requiredCents) {
+          throw new Error(
+            `Cannot reverse the rollover safely: ${transfer.destinationFund} now has ₱${fromCents(currentCents).toFixed(2)}, but at least ₱${fromCents(requiredCents).toFixed(2)} must remain to restore its pre-rollover balance.`
+          );
+        }
+      }
+    } else {
+      if (transferRows.length !== 1) {
+        throw new Error("Only a grouped deferred close-out can contain multiple destination-pool transfers.");
+      }
+      const creditedPool = destination.funds.find(f => f.name === first.destinationFund);
+      if (!creditedPool || toCents(creditedPool.balance) < toCents(first.amount)) {
+        throw new Error("The destination fund no longer has enough available balance to reverse this rollover. Reconcile expenditures and realignments first.");
+      }
     }
-    const metadata = parseRolloverMetadata(transfer.reason);
-    if (metadata?.copiedFeeIds?.length) {
+
+    if (firstMetadata?.copiedFeeIds?.length) {
       const [receipts, dues, penalties, advances, audits, remittances, cashier, enrollments] = await Promise.all([
-        tx.collection.count({ where: { organizationId: organization.id, academicYear: transfer.academicYear, term: transfer.term } }),
-        tx.collectible.count({ where: { organizationId: organization.id, academicYear: transfer.academicYear, term: transfer.term } }),
-        tx.penalty.count({ where: { organizationId: organization.id, academicYear: transfer.academicYear, term: transfer.term } }),
-        tx.cashAdvance.count({ where: { organizationId: organization.id, academicYear: transfer.academicYear, term: transfer.term } }),
-        tx.audit.count({ where: { organizationId: organization.id, academicYear: transfer.academicYear, term: transfer.term } }),
-        tx.onlineRemittance.count({ where: { organizationId: organization.id, academicYear: transfer.academicYear, term: transfer.term } }),
-        tx.cashierRemittance.count({ where: { organizationId: organization.id, academicYear: transfer.academicYear, term: transfer.term } }),
-        tx.enrollment.count({ where: { organizationId: organization.id, academicYear: transfer.academicYear, term: transfer.term } }),
+        tx.collection.count({ where: { organizationId: organization.id, academicYear: first.academicYear, term: first.term } }),
+        tx.collectible.count({ where: { organizationId: organization.id, academicYear: first.academicYear, term: first.term } }),
+        tx.penalty.count({ where: { organizationId: organization.id, academicYear: first.academicYear, term: first.term } }),
+        tx.cashAdvance.count({ where: { organizationId: organization.id, academicYear: first.academicYear, term: first.term } }),
+        tx.audit.count({ where: { organizationId: organization.id, academicYear: first.academicYear, term: first.term } }),
+        tx.onlineRemittance.count({ where: { organizationId: organization.id, academicYear: first.academicYear, term: first.term } }),
+        tx.cashierRemittance.count({ where: { organizationId: organization.id, academicYear: first.academicYear, term: first.term } }),
+        tx.enrollment.count({ where: { organizationId: organization.id, academicYear: first.academicYear, term: first.term } }),
       ]);
       if ([receipts, dues, penalties, advances, audits, remittances, cashier, enrollments].some(n => n > 0)) {
         throw new Error("Cannot reverse a rollover that copied collection fees after destination-period activity has begun. Reconcile the destination period and fee schedule first.");
       }
       const saved = await tx.collectionSetup.findMany({ where: {
-        organizationId: organization.id, academicYear: transfer.academicYear,
-        term: transfer.term, id: { in: metadata.copiedFeeIds },
+        organizationId: organization.id, academicYear: first.academicYear,
+        term: first.term, id: { in: firstMetadata.copiedFeeIds },
       }});
-      const snapshots = metadata.copiedFeeSnapshot || [];
-      if (saved.length !== metadata.copiedFeeIds.length || snapshots.length !== saved.length ||
+      const snapshots = firstMetadata.copiedFeeSnapshot || [];
+      if (saved.length !== firstMetadata.copiedFeeIds.length || snapshots.length !== saved.length ||
         saved.some(f => !snapshots.some(original => original.id === f.id &&
           original.category === f.category && original.name === f.name &&
           moneyCentavos(original.amount) === moneyCentavos(f.amount) && original.targetFund === f.targetFund &&
@@ -527,35 +628,53 @@ export async function reverseRollover(
         throw new Error("Copied destination fees have been changed or removed. Reversal requires accounting reconciliation; no records were changed.");
       }
       await tx.collectionSetup.deleteMany({ where: {
-        organizationId: organization.id, id: { in: metadata.copiedFeeIds },
+        organizationId: organization.id, id: { in: firstMetadata.copiedFeeIds },
       }});
     }
-    const row = await tx.voidTransaction.create({
-      data: {
-        organizationId: organization.id,
-        transactionType: "ROLLOVER_REVERSAL",
-        referenceId: id,
-        amount: transfer.amount,
-        reason: explanation,
-        voidedBy: officerName,
-      },
-    });
-    if (closure) {
-      await tx.academicPeriodTransition.update({ where: { id: closure.id },
-        data: { status: "Reopened", reopenedAt: new Date() } });
-      await tx.organization.update({ where: { id: organization.id },
-        data: { activeAy: closure.sourceAY, activeTerm: closure.sourceTerm } });
+
+    let firstReversalDate: Date | null = null;
+    for (const transfer of transferRows) {
+      const reversalRow = await tx.voidTransaction.create({
+        data: {
+          organizationId: organization.id,
+          transactionType: "ROLLOVER_REVERSAL",
+          referenceId: transfer.id,
+          amount: transfer.amount,
+          reason: explanation,
+          voidedBy: officerName,
+        },
+      });
+      firstReversalDate ??= reversalRow.date;
     }
+
+    if (closure) {
+      await tx.academicPeriodTransition.update({
+        where: { id: closure.id },
+        data: { status: "Reopened", reopenedAt: new Date() },
+      });
+      // A normal sequential rollover reopens its source as the active period.
+      // A deferred close-out is historical: keep the current destination active.
+      if (!deferred) {
+        await tx.organization.update({
+          where: { id: organization.id },
+          data: { activeAy: closure.sourceAY, activeTerm: closure.sourceTerm },
+        });
+      }
+    }
+
     await tx.systemLog.create({
       data: {
         organizationId: organization.id,
         user: officerName,
         action: "ROLLOVER_REVERSAL",
-        details: `Reversed rollover ${id}; ₱${Number(transfer.amount).toFixed(2)}; ${transfer.sourceFund} -> ${transfer.destinationFund}; destination ${transfer.term} (${transfer.academicYear}); reason: ${explanation}`,
+        details: `Reversed rollover group ${groupId}; ₱${fromCents(groupTotalCents).toFixed(2)} across ${transferRows.length} destination pool(s); source ${first.sourceFund}; destination ${first.term} (${first.academicYear}); active period ${deferred ? "preserved" : "reopened to source"}; reason: ${explanation}`,
       },
     });
-    return { reversedBy: row.voidedBy, reversedAt: manilaDateInput(row.date) };
-  }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable, timeout: 20000 });
+    return {
+      reversedBy: officerName,
+      reversedAt: manilaDateInput(firstReversalDate || new Date()),
+    };
+  }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable, timeout: 30000, maxWait: 10000 });
 
   const root = `/department/${cleanDepartment}`;
   for (const route of ["", "/setup", "/setup/collections", "/collections", "/collectibles", "/summary", "/realign", "/reports", "/advances", "/liquidations"]) {

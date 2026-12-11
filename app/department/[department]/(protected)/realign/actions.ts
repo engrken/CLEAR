@@ -16,6 +16,7 @@ import {
   type RolloverMetadata,
 } from "./ledger";
 import { followingAcademicYear, isValidPeriod, configurationForYear, type CalendarByYear } from "@/lib/academic-periods";
+import { groupDeferredRolloverPools } from "@/lib/financial/deferred-rollover-mapping";
 
 type TransferRequest = {
   fromFund: string;
@@ -319,6 +320,211 @@ export async function carryOverTermBalance(department: string, data: CarryReques
       },
     });
     return { id: transfer?.id || "ZERO-BALANCE", amount: fromCents(total), destinationAY: next.ay, destinationTerm: next.term, feePolicy: data.feePolicy, copiedFeeCount };
+  });
+
+  revalidateModule(cleanDepartment);
+  return { success: true, ...record };
+}
+
+
+type DeferredCarryRequest = {
+  sourceAY: string;
+  sourceTerm: string;
+  destAY: string;
+  destTerm: string;
+  amount: number;
+  mappings: { sourceFund: string; destinationFund: string }[];
+  reason: string;
+};
+
+/**
+ * Close a previous period after its immediate successor has already become
+ * active and started collecting. Unlike the sequential rollover above, this
+ * action never changes Organization.activeAy/activeTerm and never copies or
+ * overwrites destination fees or opening allocations.
+ *
+ * Each destination pool receives one ledger transfer. All rows share a
+ * groupId, so the history/reversal UI treats them as one atomic close-out.
+ */
+export async function carryOverPreviousPeriod(department: string, data: DeferredCarryRequest) {
+  const { cleanDepartment, orgId, actor } = await authorize(department);
+  const sourceAY = textValue(data.sourceAY);
+  const sourceTerm = textValue(data.sourceTerm);
+  const destAY = textValue(data.destAY);
+  const destTerm = textValue(data.destTerm);
+  const reason = textValue(data.reason);
+
+  if (!sourceAY || !sourceTerm || !destAY || !destTerm) {
+    throw new Error("Source and destination accounting periods are required.");
+  }
+  if (sourceAY === destAY && sourceTerm === destTerm) {
+    throw new Error("Source and destination periods must differ.");
+  }
+  if (!reason || reason.length > 500) {
+    throw new Error("A carry-over justification of 1–500 characters is required.");
+  }
+  if (!Number.isFinite(Number(data.amount)) ||
+      Math.abs(Number(data.amount) * 100 - Math.round(Number(data.amount) * 100)) > 0.000001) {
+    throw new Error("The carry-over amount must use whole centavos.");
+  }
+  if (!Array.isArray(data.mappings) || data.mappings.length === 0) {
+    throw new Error("Map every positive source fund pool to an existing destination pool.");
+  }
+
+  const normalizedMappings = data.mappings.map(row => ({
+    sourceFund: textValue(row?.sourceFund),
+    destinationFund: textValue(row?.destinationFund),
+  }));
+  if (normalizedMappings.some(row => !row.sourceFund || !row.destinationFund)) {
+    throw new Error("Every source and destination fund selection must be valid.");
+  }
+
+  const record = await serializable(async tx => {
+    const upcomingAy = followingAcademicYear(sourceAY);
+    const rows = await tx.academicPeriodConfig.findMany({
+      where: { organizationId: orgId, academicYear: { in: [sourceAY, upcomingAy] } },
+      select: { academicYear: true, mode: true, includeSummer: true },
+    });
+    const calendars: CalendarByYear = Object.fromEntries(rows.map(row => [row.academicYear, {
+      mode: row.mode as "Semester" | "Trimester" | "FullYear", includeSummer: row.includeSummer,
+    }]));
+    if (!isValidPeriod(sourceAY, sourceTerm, configurationForYear(sourceAY, calendars))) {
+      throw new Error("Invalid source term for this organization's academic calendar.");
+    }
+    const next = getNextPeriod(sourceAY, sourceTerm, calendars);
+    if (destAY !== next.ay || destTerm !== next.term) {
+      throw new Error("The destination must be the immediate next accounting period. Refresh the period selection.");
+    }
+
+    const orgState = await tx.organization.findUnique({
+      where: { id: orgId }, select: { activeAy: true, activeTerm: true },
+    });
+    if (!orgState || orgState.activeAy !== destAY || orgState.activeTerm !== destTerm) {
+      throw new Error("Deferred close-out is available only when the immediate next period is already the organization's active period.");
+    }
+
+    const existingClosure = await tx.academicPeriodTransition.findUnique({
+      where: { organizationId_sourceAY_sourceTerm: { organizationId: orgId, sourceAY, sourceTerm } },
+    });
+    if (existingClosure && existingClosure.status !== "Reopened") {
+      throw new Error("This source period already has an active closure. Reverse that close-out before repeating it.");
+    }
+
+    const [sourceLedger, destinationLedger, pendingSourceRemittances] = await Promise.all([
+      getPeriodLedger(tx, orgId, sourceAY, sourceTerm),
+      getPeriodLedger(tx, orgId, destAY, destTerm),
+      tx.onlineRemittance.count({
+        where: { organizationId: orgId, academicYear: sourceAY, term: sourceTerm,
+          status: { contains: "Pending", mode: "insensitive" } },
+      }),
+    ]);
+
+    if (sourceLedger.activeRollover) {
+      throw new Error("The source period already has an active rollover. Reverse it before creating a deferred close-out.");
+    }
+    if (destinationLedger.activeRollover) {
+      throw new Error("The active destination period has already been carried forward. Complete transitions in order.");
+    }
+    if (pendingSourceRemittances > 0) {
+      throw new Error("Verify or reject pending online remittances in the source period before closing it.");
+    }
+    if (sourceLedger.unliquidated > 0) {
+      throw new Error(`Resolve pending/unliquidated source-period cash advances (₱${sourceLedger.unliquidated.toFixed(2)}) before closing.`);
+    }
+    if (Math.abs(sourceLedger.cashierBalance) > 0.005) {
+      throw new Error(`University Cashier still holds ₱${sourceLedger.cashierBalance.toFixed(2)} from the source period. Settle custody first.`);
+    }
+    if (sourceLedger.hasNegativeFunds) {
+      const names = sourceLedger.negativeFunds.map(f => `${f.name} (₱${f.balance.toFixed(2)})`).join(", ");
+      throw new Error(`Resolve negative source fund balances before closing: ${names}.`);
+    }
+
+    const sourceBalances = sourceLedger.funds
+      .map(f => ({ name: f.name, cents: toCents(f.balance) }))
+      .filter(f => f.cents > 0);
+    const sourceTotalCents = sourceBalances.reduce((sum, f) => sum + f.cents, 0);
+    if (!Number.isSafeInteger(sourceTotalCents) || sourceTotalCents <= 0) {
+      throw new Error("There is no positive available source-period balance to carry forward. Reconcile the period before closing.");
+    }
+    if (toCents(data.amount) !== sourceTotalCents) {
+      throw new Error("The source-period balance changed after preview. Refresh and review the fund mapping again.");
+    }
+
+    const mappingPlan = groupDeferredRolloverPools(sourceBalances, normalizedMappings);
+    if (mappingPlan.totalCents !== sourceTotalCents) {
+      throw new Error("The mapped allocation total does not equal the verified source balance.");
+    }
+
+    const destinationNames = mappingPlan.destinations.map(group => group.destinationFund);
+    const configuredDestinationFunds = await tx.fund.findMany({
+      where: { organizationId: orgId, academicYear: destAY, term: destTerm,
+        fundName: { in: destinationNames } },
+      select: { fundName: true },
+    });
+    const configuredNames = new Set(configuredDestinationFunds.map(f => f.fundName));
+    if (destinationNames.some(name => !configuredNames.has(name))) {
+      throw new Error("A selected destination pool is not configured for the active period. Configure its zero-opening pool first; no rollover was posted.");
+    }
+
+    const groupId = randomUUID();
+    const total = mappingPlan.totalCents;
+    const destinationBalanceByName = new Map(destinationLedger.funds.map(f => [f.name, toCents(f.balance)]));
+    const transferRows = mappingPlan.destinations;
+    for (let index = 0; index < transferRows.length; index++) {
+      const group = transferRows[index];
+      const destinationFund = group.destinationFund;
+      const metadata: RolloverMetadata = {
+        version: 2, sourceAY, sourceTerm, splits: group.splits,
+        groupId, deferred: true, totalAmountCents: total,
+        destinationBalanceBeforeCents: destinationBalanceByName.get(destinationFund) ?? 0,
+      };
+      await tx.fundTransfer.create({
+        data: {
+          ...(index === 0 ? { id: groupId } : {}),
+          organizationId: orgId,
+          academicYear: destAY,
+          term: destTerm,
+          sourceFund: sourceLabel(sourceAY, sourceTerm),
+          destinationFund,
+          amount: fromCents(group.amountCents),
+          reason: embedRolloverMetadata(reason, metadata),
+          encodedBy: actor,
+        },
+      });
+    }
+
+    const closureFields = {
+      destinationAY: destAY, destinationTerm: destTerm,
+      amount: fromCents(total), transferId: groupId,
+      feePolicy: "deferred", copiedFeesJson: "[]",
+      reason, closedBy: actor, closedAt: new Date(),
+      status: "Closed", reopenedAt: null,
+    };
+    if (existingClosure) {
+      await tx.academicPeriodTransition.update({
+        where: { id: existingClosure.id }, data: closureFields,
+      });
+    } else {
+      await tx.academicPeriodTransition.create({
+        data: { organizationId: orgId, sourceAY, sourceTerm, ...closureFields },
+      });
+    }
+
+    const allocationSummary = transferRows.map(group =>
+      `${group.destinationFund} ₱${fromCents(group.amountCents).toFixed(2)} ← ${group.splits.map(split => split.name).join(", ")}`
+    ).join("; ");
+    await tx.systemLog.create({
+      data: {
+        organizationId: orgId, user: actor, action: "DEFERRED_PERIOD_CLOSE",
+        details: `Group ${groupId}: ₱${fromCents(total).toFixed(2)} carried from ${sourceTerm} (${sourceAY}) into already-active ${destTerm} (${destAY}). Destination pool mapping: ${allocationSummary}. Existing destination activity and fee setup were preserved. Reason: ${reason}`,
+      },
+    });
+
+    return {
+      id: groupId, amount: fromCents(total),
+      destinationAY: destAY, destinationTerm: destTerm,
+      mappedPools: transferRows.length,
+    };
   });
 
   revalidateModule(cleanDepartment);

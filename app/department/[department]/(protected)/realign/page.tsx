@@ -61,15 +61,30 @@ export default async function RealignPage({
     );
   }
 
-  const [sourceFeeCount, destFeeCount, sourceLedger, nextLedger] = await Promise.all([
+  const [sourceFeeCount, destFeeCount, sourceLedger, nextLedger, nextFundRows] = await Promise.all([
     prisma.collectionSetup.count({ where: { organizationId: organization.id, academicYear: ay, term } }),
     prisma.collectionSetup.count({ where: { organizationId: organization.id, academicYear: nextPeriod.ay, term: nextPeriod.term } }),
     getPeriodLedger(prisma, organization.id, ay, term),
     getPeriodLedger(prisma, organization.id, nextPeriod.ay, nextPeriod.term),
+    prisma.fund.findMany({
+      where: { organizationId: organization.id, academicYear: nextPeriod.ay, term: nextPeriod.term },
+      select: { fundName: true },
+      orderBy: { fundName: "asc" },
+    }),
   ]);
 
   const destinationBalance =
     nextLedger.funds.find(f => f.name === CARRIED_GENERAL_FUND)?.balance ?? 0;
+  const destinationFunds = nextFundRows.map(row => ({
+    name: row.fundName,
+    balance: nextLedger.funds.find(f => f.name === row.fundName)?.balance ?? 0,
+  }));
+  // Deferred close-out is offered only when the selected source's immediate
+  // successor is already the tenant's active period.
+  const deferredRolloverAvailable =
+    (organization.activeAy !== ay || organization.activeTerm !== term) &&
+    organization.activeAy === nextPeriod.ay &&
+    organization.activeTerm === nextPeriod.term;
 
   return (
     <div className="module card p-3 p-md-4 border-secondary shadow-sm bg-body text-body">
@@ -79,8 +94,9 @@ export default async function RealignPage({
           Fund Realignments &amp; Term Carry-Over
         </h5>
         <p className="text-muted small mb-1">
-          Close the active period, transfer verified net funds into the next General Fund,
-          and activate the next term. Recorded student arrears remain outstanding.
+          Review fund balances and realign pools, close the active period sequentially, or close a previous
+          period into the already-active next term. Deferred close-outs preserve existing destination collections,
+          opening balances and fee setup. Recorded student arrears remain outstanding.
         </p>
         <p className="text-muted small mb-0">
           Before closing a final term, choose the next school year&apos;s Full-Year, Semester, or
@@ -102,6 +118,9 @@ export default async function RealignPage({
         sourceFeeCount={sourceFeeCount}
         destinationFeeCount={destFeeCount}
         destinationGeneralBalance={destinationBalance}
+        destinationFunds={destinationFunds}
+        selectedPeriodIsActive={organization.activeAy === ay && organization.activeTerm === term}
+        deferredRolloverAvailable={deferredRolloverAvailable}
         activeRollover={sourceLedger.activeRollover}
       />
     </div>

@@ -4,7 +4,7 @@ import { useMemo, useState, useEffect, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
 import { fmt } from "@/lib/utils";
 import { confirmCommittedChange } from '@/lib/clear-dialogs';
-import { transferFunds, carryOverTermBalance } from "./actions";
+import { transferFunds, carryOverTermBalance, carryOverPreviousPeriod } from "./actions";
 
 interface Fund { name: string; balance: number }
 interface Period { ay: string; term: string }
@@ -28,6 +28,9 @@ interface RealignProps {
   sourceFeeCount: number;
   destinationFeeCount: number;
   destinationGeneralBalance: number;
+  destinationFunds: Fund[];
+  selectedPeriodIsActive: boolean;
+  deferredRolloverAvailable: boolean;
   activeRollover: ActiveRollover | null;
 }
 
@@ -48,6 +51,14 @@ type Preview =
       sourceFunds: Fund[];
       sourceTotal: number;
       destinationBalance: number;
+    }
+  | {
+      kind: "deferred";
+      amount: number;
+      reason: string;
+      sourceFunds: Fund[];
+      mappings: { sourceFund: string; destinationFund: string; amount: number; destinationBalance: number }[];
+      destinationGroups: { destinationFund: string; sourceFunds: string[]; amount: number; destinationBalance: number }[];
     };
 
 const pesos = (amount: number) => fmt(amount);
@@ -66,6 +77,9 @@ export default function RealignManager({
   sourceFeeCount,
   destinationFeeCount,
   destinationGeneralBalance,
+  destinationFunds,
+  selectedPeriodIsActive,
+  deferredRolloverAvailable,
   activeRollover,
 }: RealignProps) {
   const router = useRouter();
@@ -77,6 +91,10 @@ export default function RealignManager({
   const [carryReason, setCarryReason] = useState(
     `Term-end rollover into ${nextPeriod.term} (${nextPeriod.ay}) General Fund`
   );
+  const [deferredReason, setDeferredReason] = useState(
+    `Close ${term} (${ay}) and carry verified balances into active ${nextPeriod.term} (${nextPeriod.ay})`
+  );
+  const [deferredMappings, setDeferredMappings] = useState<Record<string, string>>({});
   const [preview, setPreview] = useState<Preview | null>(null);
   const [saving, setSaving] = useState(false);
   const [feedback, setFeedback] = useState<{ message: string; success: boolean } | null>(null);
@@ -86,8 +104,23 @@ export default function RealignManager({
     if (!funds.some(f => f.name === toFund)) setToFund(funds.find(f => f.name !== fromFund)?.name ?? "");
   }, [funds, fromFund, toFund]);
 
+  useEffect(() => {
+    setDeferredMappings(previous => {
+      const next: Record<string, string> = {};
+      for (const fund of funds.filter(f => toCents(f.balance) > 0)) {
+        const currentTarget = previous[fund.name];
+        const fallback = destinationFunds.find(d => d.name === fund.name)?.name
+          ?? destinationFunds.find(d => d.name.toLowerCase() === "general fund")?.name
+          ?? destinationFunds[0]?.name
+          ?? "";
+        next[fund.name] = destinationFunds.some(d => d.name === currentTarget) ? currentTarget : fallback;
+      }
+      return next;
+    });
+  }, [funds, destinationFunds]);
+
   const from = funds.find(f => f.name === fromFund);
-  const canCarry = !activeRollover && negativeFunds.length === 0 && toCents(totalRemaining) >= 0 && toCents(unliquidated) === 0 && toCents(cashierBalance) === 0;
+  const canCarry = selectedPeriodIsActive && !deferredRolloverAvailable && !activeRollover && negativeFunds.length === 0 && toCents(totalRemaining) >= 0 && toCents(unliquidated) === 0 && toCents(cashierBalance) === 0;
   const positiveFunds = useMemo(() => funds.filter(f => toCents(f.balance) > 0), [funds]);
 
   function openTransferPreview(event: FormEvent<HTMLFormElement>) {
@@ -105,6 +138,60 @@ export default function RealignManager({
     setPreview({
       kind: "transfer", amount: Math.round(n * 100) / 100,
       fromFund, toFund, reason, sourceBalance: from.balance, targetBalance: destination.balance,
+    });
+  }
+
+  function openDeferredPreview(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setFeedback(null);
+    if (!deferredRolloverAvailable) return;
+    if (activeRollover) return setFeedback({ message: "This source period already has an active rollover.", success: false });
+    if (unliquidated > 0 || Math.abs(cashierBalance) > 0.005 || negativeFunds.length > 0) {
+      return setFeedback({ message: "Resolve source-period advances, cashier custody and negative balances before previewing the close-out.", success: false });
+    }
+    if (positiveFunds.length === 0 || destinationFunds.length === 0) {
+      return setFeedback({ message: "Both source balances and configured destination pools are required.", success: false });
+    }
+    const reason = deferredReason.trim();
+    if (!reason) return setFeedback({ message: "Enter a close-out reason.", success: false });
+    const mappings = positiveFunds.map(fund => {
+      const destination = destinationFunds.find(row => row.name === deferredMappings[fund.name]);
+      return destination ? {
+        sourceFund: fund.name, destinationFund: destination.name,
+        amount: fund.balance, destinationBalance: destination.balance,
+      } : null;
+    });
+    if (mappings.some(row => !row)) {
+      return setFeedback({ message: "Select a valid destination pool for every positive source pool.", success: false });
+    }
+    const total = positiveFunds.reduce((sum, fund) => sum + toCents(fund.balance), 0);
+    if (!Number.isSafeInteger(total) || total <= 0) {
+      return setFeedback({ message: "The source-period balance must be a positive valid amount.", success: false });
+    }
+    const destinationGroups = new Map<string, {
+      destinationFund: string; sourceFunds: string[]; amountCents: number; destinationBalance: number;
+    }>();
+    for (const row of mappings as { sourceFund: string; destinationFund: string; amount: number; destinationBalance: number }[]) {
+      const group = destinationGroups.get(row.destinationFund) || {
+        destinationFund: row.destinationFund, sourceFunds: [], amountCents: 0,
+        destinationBalance: row.destinationBalance,
+      };
+      group.sourceFunds.push(row.sourceFund);
+      group.amountCents += toCents(row.amount);
+      destinationGroups.set(row.destinationFund, group);
+    }
+    setPreview({
+      kind: "deferred", amount: total / 100, reason,
+      sourceFunds: positiveFunds,
+      mappings: mappings as { sourceFund: string; destinationFund: string; amount: number; destinationBalance: number }[],
+      destinationGroups: [...destinationGroups.values()]
+        .sort((left, right) => left.destinationFund.localeCompare(right.destinationFund))
+        .map(group => ({
+          destinationFund: group.destinationFund,
+          sourceFunds: group.sourceFunds,
+          amount: group.amountCents / 100,
+          destinationBalance: group.destinationBalance,
+        })),
     });
   }
 
@@ -129,12 +216,19 @@ export default function RealignManager({
 
   async function execute() {
     if (!preview || saving) return;
-    if (preview.kind === 'carry' && !await confirmCommittedChange({
-      action: 'Confirm closing and carrying forward this term',
+    if (preview.kind === "carry" && !await confirmCommittedChange({
+      action: "Confirm closing and carrying forward this term",
       target: `${ay} ${term} → ${nextPeriod.ay} ${nextPeriod.term} · ${pesos(preview.amount)}`,
-      consequence: 'The source academic term will close and remaining funds will carry to the next term. Reopening requires an authorized reversal.',
+      consequence: "The source academic term will close and remaining funds will carry to the next term. Reopening requires an authorized reversal.",
       destructive: true,
-      confirmText: 'Close Term and Carry Over',
+      confirmText: "Close Term and Carry Over",
+    })) return;
+    if (preview.kind === "deferred" && !await confirmCommittedChange({
+      action: "Confirm previous-period close-out",
+      target: `${ay} ${term} → active ${nextPeriod.ay} ${nextPeriod.term} · ${pesos(preview.amount)}`,
+      consequence: "The previous period will be closed. Funds will be posted into the selected existing destination pools; current-period receipts, expenses, balances and fee setup will remain in place. Reversal is allowed only while each mapped destination pool retains the carried amount above its pre-rollover balance.",
+      destructive: true,
+      confirmText: "Close Previous Period",
     })) return;
     setSaving(true);
     setFeedback(null);
@@ -147,7 +241,7 @@ export default function RealignManager({
         setTransferAmount("");
         setTransferReason("");
         setFeedback({ message: `${pesos(preview.amount)} transferred successfully. Balances have been updated.`, success: true });
-      } else {
+      } else if (preview.kind === "carry") {
         const result = await carryOverTermBalance(department, {
           sourceAY: ay, sourceTerm: term,
           destAY: nextPeriod.ay, destTerm: nextPeriod.term,
@@ -156,6 +250,19 @@ export default function RealignManager({
         });
         setFeedback({
           message: `Closed ${term} (${ay}); opened ${result.destinationTerm} (${result.destinationAY}). ${pesos(result.amount)} transferred to General Fund. Outstanding student arrears remain enforceable.`,
+          success: true,
+        });
+        router.push(`/department/${encodeURIComponent(department)}/realign?ay=${encodeURIComponent(result.destinationAY)}&term=${encodeURIComponent(result.destinationTerm)}`);
+      } else {
+        const result = await carryOverPreviousPeriod(department, {
+          sourceAY: ay, sourceTerm: term,
+          destAY: nextPeriod.ay, destTerm: nextPeriod.term,
+          amount: preview.amount,
+          mappings: preview.mappings.map(row => ({ sourceFund: row.sourceFund, destinationFund: row.destinationFund })),
+          reason: preview.reason,
+        });
+        setFeedback({
+          message: `Closed previous period ${term} (${ay}). ${pesos(result.amount)} was carried into ${result.destinationTerm} (${result.destinationAY}) across ${result.mappedPools} destination pool(s). The active period and existing collection setup were preserved.`,
           success: true,
         });
         router.push(`/department/${encodeURIComponent(department)}/realign?ay=${encodeURIComponent(result.destinationAY)}&term=${encodeURIComponent(result.destinationTerm)}`);
@@ -209,6 +316,77 @@ export default function RealignManager({
         <div role="alert" className={`alert ${feedback.success ? "alert-success" : "alert-danger"} d-flex justify-content-between align-items-start`}>
           <span>{feedback.message}</span>
           <button type="button" className="btn-close ms-2" aria-label="Dismiss" onClick={() => setFeedback(null)} />
+        </div>
+      )}
+
+      {deferredRolloverAvailable && (
+        <div className="card p-3 p-md-4 mb-4 border-warning shadow-sm">
+          <h6 className="fw-bold text-warning mb-2">
+            <i className="bi bi-calendar2-check me-2" />Close Previous Period &amp; Carry Into Active Term
+          </h6>
+          <p className="small text-muted mb-3">
+            {term} ({ay}) can now be closed while {nextPeriod.term} ({nextPeriod.ay}) remains active.
+            Map each remaining source pool into an existing destination pool. Existing active-term
+            receipts, expenses, opening balances and collection fees are preserved; the active term is not changed.
+          </p>
+          {activeRollover ? (
+            <div className="alert alert-info small">This previous period already has an active rollover. Reverse it from Setup before attempting another close-out.</div>
+          ) : unliquidated > 0 ? (
+            <div className="alert alert-warning small">Resolve source-period unliquidated advances ({pesos(unliquidated)}) first.</div>
+          ) : Math.abs(cashierBalance) > 0.005 ? (
+            <div className="alert alert-warning small">Settle source-period University Cashier custody ({pesos(cashierBalance)}) first.</div>
+          ) : negativeFunds.length > 0 ? (
+            <div className="alert alert-warning small">Resolve all negative source pools before close-out: {negativeFunds.map(f => `${f.name} (${pesos(f.balance)})`).join(", ")}.</div>
+          ) : null}
+          {destinationFunds.length === 0 && (
+            <div className="alert alert-danger small">No destination fund pools are configured for the active term. Configure its zero-opening fund pools first.</div>
+          )}
+          <form onSubmit={openDeferredPreview}>
+            <div className="table-responsive mb-3">
+              <table className="table table-sm table-bordered align-middle mb-0">
+                <thead>
+                  <tr><th>Previous-Term Pool</th><th className="text-end">Available</th><th>Active-Term Destination Pool</th><th className="text-end">Current Balance</th></tr>
+                </thead>
+                <tbody>
+                  {positiveFunds.map(fund => {
+                    const target = destinationFunds.find(d => d.name === deferredMappings[fund.name]);
+                    return (
+                      <tr key={fund.name}>
+                        <td className="fw-semibold">{fund.name}</td>
+                        <td className="text-end">{pesos(fund.balance)}</td>
+                        <td>
+                          <select className="form-select form-select-sm" value={deferredMappings[fund.name] || ""}
+                            onChange={event => setDeferredMappings(previous => ({ ...previous, [fund.name]: event.target.value }))}
+                            disabled={saving || destinationFunds.length === 0} required>
+                            <option value="" disabled>Select destination pool</option>
+                            {destinationFunds.map(destination => (
+                              <option key={destination.name} value={destination.name}>{destination.name}</option>
+                            ))}
+                          </select>
+                        </td>
+                        <td className="text-end">{pesos(target?.balance ?? 0)}</td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+                <tfoot>
+                  <tr className="fw-bold">
+                    <td>Total from previous term</td>
+                    <td className="text-end">{pesos(positiveFunds.reduce((sum, f) => sum + f.balance, 0))}</td>
+                    <td colSpan={2}>Mapped destination pools retain their current balances and receive the amounts above.</td>
+                  </tr>
+                </tfoot>
+              </table>
+            </div>
+            <label className="form-label small fw-semibold">Close-Out Reason / Authorization Reference</label>
+            <input className="form-control mb-3" maxLength={500} value={deferredReason}
+              onChange={event => setDeferredReason(event.target.value)} disabled={saving} required />
+            <button type="submit" className="btn btn-warning fw-bold w-100"
+              disabled={saving || !!activeRollover || unliquidated > 0 || Math.abs(cashierBalance) > 0.005 ||
+                negativeFunds.length > 0 || positiveFunds.length === 0 || destinationFunds.length === 0}>
+              <i className="bi bi-eye me-2" />Preview Deferred Close-Out
+            </button>
+          </form>
         </div>
       )}
 
@@ -299,6 +477,8 @@ export default function RealignManager({
                 {negativeFunds.map(f => <div key={f.name}>{f.name}: {pesos(f.balance)}</div>)}
                 Realign available funds to these pools before carrying over.
               </div>
+            ) : !selectedPeriodIsActive ? (
+              <div className="alert alert-secondary small">The selected period is historical. It can only be closed through the deferred workflow when its immediate successor is already active.</div>
             ) : totalRemaining <= 0 ? (
               <div className="alert alert-secondary small">A zero-balance period may still be closed and the next period opened.</div>
             ) : (
@@ -346,7 +526,7 @@ export default function RealignManager({
           <div className="modal-dialog modal-dialog-centered modal-lg">
             <div className="modal-content bg-body text-body border-secondary shadow-lg clear-theme-modal">
               <div className="modal-header border-secondary">
-                <h5 className="modal-title fw-bold"><i className="bi bi-shield-check me-2" />{preview.kind === "transfer" ? "Confirm Fund Realignment" : "Confirm End-of-Term Carry-Over"}</h5>
+                <h5 className="modal-title fw-bold"><i className="bi bi-shield-check me-2" />{preview.kind === "transfer" ? "Confirm Fund Realignment" : preview.kind === "deferred" ? "Confirm Deferred Period Close-Out" : "Confirm End-of-Term Carry-Over"}</h5>
                 <button type="button" className="btn-close" disabled={saving} onClick={() => setPreview(null)} aria-label="Close" />
               </div>
               <div className="modal-body">
@@ -362,7 +542,7 @@ export default function RealignManager({
                       <tr><td>{preview.toFund}</td><td className="text-end">{pesos(preview.targetBalance)}</td><td className="text-end text-success">+{pesos(preview.amount)}</td><td className="text-end fw-bold">{pesos(preview.targetBalance + preview.amount)}</td></tr>
                     </tbody>
                   </table>
-                ) : (
+                ) : preview.kind === "carry" ? (
                   <>
                     <div className="mb-2"><strong>From:</strong> {term} ({ay})</div>
                     <div className="mb-3"><strong>To:</strong> {nextPeriod.term} ({nextPeriod.ay}), General Fund</div>
@@ -375,6 +555,29 @@ export default function RealignManager({
                       <tfoot><tr className="fw-bold"><td>Total Forwarded</td><td className="text-end">{pesos(preview.sourceTotal)}</td></tr></tfoot>
                     </table>
                     <p className="small mb-0">Destination General Fund after carry-over: <strong>{pesos(preview.destinationBalance + preview.amount)}</strong>.</p>
+                  </>
+                ) : (
+                  <>
+                    <div className="mb-2"><strong>Previous period:</strong> {term} ({ay}) — will be closed.</div>
+                    <div className="mb-3"><strong>Active destination:</strong> {nextPeriod.term} ({nextPeriod.ay}) — remains active and open.</div>
+                    <div className="table-responsive">
+                      <table className="table table-sm table-bordered">
+                        <thead><tr><th>Destination Pool</th><th>Source Pools Included</th><th className="text-end">Current Balance</th><th className="text-end">Total Incoming</th><th className="text-end">After Transfer</th></tr></thead>
+                        <tbody>
+                          {preview.destinationGroups.map(group => (
+                            <tr key={group.destinationFund}>
+                              <td>{group.destinationFund}</td>
+                              <td>{group.sourceFunds.join(", ")}</td>
+                              <td className="text-end">{pesos(group.destinationBalance)}</td>
+                              <td className="text-end text-success">+{pesos(group.amount)}</td>
+                              <td className="text-end fw-semibold">{pesos(group.destinationBalance + group.amount)}</td>
+                            </tr>
+                          ))}
+                        </tbody>
+                        <tfoot><tr className="fw-bold"><td colSpan={3}>Total forwarded</td><td className="text-end">{pesos(preview.amount)}</td><td /></tr></tfoot>
+                      </table>
+                    </div>
+                    <p className="small mb-0">Existing destination fee configuration, collections, expenses and opening balances are not replaced.</p>
                   </>
                 )}
                 <div className="small text-muted mt-3"><strong>Reason:</strong> {preview.reason}</div>
