@@ -475,6 +475,11 @@ export async function carryOverPreviousPeriod(department: string, data: Deferred
         version: 2, sourceAY, sourceTerm, splits: group.splits,
         groupId, deferred: true, totalAmountCents: total,
         destinationBalanceBeforeCents: destinationBalanceByName.get(destinationFund) ?? 0,
+        ...(destinationPlan.fallbackRequired ? {
+          fallbackFundName: destinationPlan.fallbackFundName,
+          fallbackSources: [...destinationPlan.fallbackSources].sort((a, b) => a.localeCompare(b)),
+          fallbackDestinationBalanceBeforeCents: destinationBalanceByName.get(destinationPlan.fallbackFundName) ?? 0,
+        } : {}),
       };
       await tx.fundTransfer.create({
         data: {
