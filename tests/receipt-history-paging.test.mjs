@@ -112,7 +112,8 @@ test('group query is tenant-scoped, receipt-aware, repeatable-read and checks co
 test('history page retains protected fallback and never paginates raw allocation lines', () => {
   const page = read('app/department/[department]/(protected)/collections/history/page.tsx');
   assert.match(page, /requireTabAccess\("tab-payment", slug\)/);
-  assert.match(page, /canPageDefaultReceiptHistory/);
+  assert.match(page, /const GROUP_PAGING_ENABLED = false/);
+  assert.match(page, /GROUP_PAGING_ENABLED && canPageDefaultReceiptHistory/);
   assert.match(page, /loadDefaultReceiptGroups/);
   assert.match(page, /paged \?\? await/);
   assert.match(page, /buildIssuedReceipts\(allocationLines\)/);
