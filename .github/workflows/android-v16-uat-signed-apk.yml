@@ -124,6 +124,7 @@ jobs:
         run: |
           set -euo pipefail
           node scripts/verify-live-viewer.mjs
+          node ../scripts/ci/android-v16-release-gate.mjs --readonly-uat
           node --input-type=module <<'CHECK'
           import { readFileSync } from 'node:fs';
           const app = JSON.parse(readFileSync('app.json', 'utf8')).expo;
