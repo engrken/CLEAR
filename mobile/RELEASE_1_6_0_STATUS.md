@@ -1,6 +1,6 @@
 # CLEAR Android v1.6.0 — release candidate status
 
-**Status:** source implementation staged for review; not merged, signed, submitted to Google Play, or published.  
+**Status:** implementation and CI validation passed; PR ready for review. Not merged, production-deployed, signed for UAT, submitted to Google Play, or published.  
 **Source branch:** feat/android-v1.6.0-mobile-parity-20261215  
 **Base:** 024c8f72900c0be78813639b258480042e8275f7  
 **Target package:** com.rupertbulquerin.clear  
@@ -43,13 +43,26 @@
 - The Play AAB is a separate later step after APK device UAT, biometric/OTP/role/tenant tests, successful CI, owner-approved signing provenance, and an unused Play versionCode check.
 - No Vercel Preview or Production deployment is requested. The release branch is disabled in vercel.json to avoid consuming Preview deployment capacity.
 
-## Required verification before any build
+## Automated verification completed
 
-1. Run the root mobile parity contract: node --experimental-strip-types --test tests/mobile-fund-transfer-history.test.mjs.
-2. Run npm run test:mobile-roles at repository root.
-3. Run cd mobile && npm ci && npm run typecheck && npm run lint.
-4. Run node scripts/ci/android-v16-release-gate.mjs at repository root.
-5. Review GitHub/CircleCI checks and resolve any regression.
-6. After merge and Production server deployment, use the manual v1.6.0 UAT APK workflow only after verifying the deployed SHA and database mapping. Complete real-device UAT before preparing a Play AAB.
+All 15 GitHub Actions checks on source commit `ed11dd2f533444bed83433fed5baac55c247afcd` completed successfully (14 successful checks plus the intentionally skipped Preview API smoke test because this branch must not create a Vercel Preview deployment).
 
-**Not yet verified in this environment:** the full Next.js build, Expo typecheck/lint, CI results, signed APK, Google Play Console versionCode, physical-device UAT, and Google Play release.
+- Consolidated source regression suite: **444 tests passed, 0 failed**.
+- Focused mobile security/release contract suite: **40 tests passed, 0 failed**.
+- CLEAR mobile CI job: passed, including dependency installation, TypeScript and lint validation.
+- Android Gradle validation: passed TypeScript, Expo native project generation, adaptive launcher asset checks, and `assembleDebug`.
+- Next.js production build against isolated PostgreSQL: passed.
+- Prisma migration rehearsal, student-auth runtime, authenticated-actions integration, timezone/type tests, dependency audit, and receipt sequence checks: passed.
+
+The Android workflow uploaded `clear-android-debug-unverified` (40,807,176 bytes; SHA-256 `603a85ab142e321f1c8a29003edf28ccd2fcf58ff57b1afdb6df50bc68a01dea`). This is a CI debug artifact only. It is **not** the EAS signed UAT APK and is not suitable for Play submission.
+
+## Remaining release gates
+
+1. Review and merge this PR after code review. No merge or production deployment has been performed.
+2. Verify the merged commit is the exact successful Vercel Production SHA and confirm Production tenant-database mapping.
+3. Confirm the next unused Google Play versionCode and EAS remote build-number state; the source `versionCode: 16` is not evidence that 16 is unused.
+4. Run the manual `android-v16-uat-signed-apk.yml` workflow only after the exact SHA/database checks pass. It queues an internal APK, not an AAB.
+5. Complete real-device UAT for OTP/auth, roles, tenant isolation, all-period history and cursor pagination, biometric lock, navigation, and the read-only financial boundaries.
+6. Only after UAT, verify Play upload signing provenance and prepare a production AAB for a separately approved store release.
+
+**Not completed:** merge, Vercel Production deployment, EAS signed UAT build, Google Play versionCode verification, physical-device UAT, Play AAB signing, and Google Play publication.
