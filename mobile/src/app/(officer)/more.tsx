@@ -46,10 +46,13 @@ export default function More() {
   const isTenantAdmin = ['admin', 'administrator', 'master'].includes(String(session.officer.role).trim().toLowerCase());
   const modules = grantedModules(session.officer.allowedTabs);
   const ready = modules.filter(m => m.availability === 'available' || m.availability === 'review-only' || (m.availability === 'web-only' && !!m.webPath));
+  const secureWebCount = modules.reduce((count, module) => count + (module.webLinks?.length ?? 0), 0);
   const normalized = query.trim().toLowerCase();
   const filtered = modules.filter(m => {
     if (!showAll && !normalized && m.availability === 'paused') return false;
-    return !normalized || [m.name, m.detail, state[m.availability]].some(value => value.toLowerCase().includes(normalized));
+    const parentMatches = [m.name, m.detail, state[m.availability]].some(value => value.toLowerCase().includes(normalized));
+    const childMatches = (m.webLinks ?? []).some(link => [link.name, link.detail, 'Secure web'].some(value => value.toLowerCase().includes(normalized)));
+    return !normalized || parentMatches || childMatches;
   });
   const groups = GROUPS.map(group => ({
     title: group.title,
@@ -90,6 +93,8 @@ export default function More() {
     const action = m.availability === 'available' || m.availability === 'review-only' ? actionFor(m.tab) : null;
     const webAction = m.webPath && m.availability !== 'paused' ?
       { text: 'Open secure web module', open: () => void openDepartmentModule(session.org.subdomain, m.webPath!) } : null;
+    const parentMatches = !normalized || [m.name, m.detail, state[m.availability]].some(value => value.toLowerCase().includes(normalized));
+    const relatedLinks = (m.webLinks ?? []).filter(link => !normalized || parentMatches || [link.name, link.detail, 'Secure web'].some(value => value.toLowerCase().includes(normalized)));
     return (
       <Card key={m.id ?? m.tab} style={styles.module}>
         <View style={styles.moduleBody}>
@@ -111,6 +116,22 @@ export default function More() {
               The web portal asks you to sign in separately and enforces the latest tenant permissions.
             </Text>
           ) : null}
+          {relatedLinks.map(link => (
+            <View key={link.id} style={[styles.relatedModule, { borderTopColor: c.soft }]}>
+              <View style={styles.grow}>
+                <View style={styles.moduleTitle}>
+                  <Text variant="bodyStrong" style={styles.grow}>{link.name}</Text>
+                  <View style={[styles.badge, { backgroundColor: c.mint }]}>
+                    <Text variant="caption" color="mintInk">Secure web</Text>
+                  </View>
+                </View>
+                <Text variant="bodySm" color="inkMuted">{link.detail}</Text>
+              </View>
+              <Button size="sm" variant="secondary" onPress={() => void openDepartmentModule(session.org.subdomain, link.webPath)}>
+                Open web module
+              </Button>
+            </View>
+          ))}
         </View>
       </Card>
     );
@@ -134,7 +155,7 @@ export default function More() {
         <View style={styles.intro}>
           <Text variant="title" accessibilityRole="header">My modules</Text>
           <Text variant="bodySm" color="inkMuted">
-            {ready.length} available in app or secure web · {modules.length} assigned to your role.
+            {ready.length + secureWebCount} available in app or secure web · {modules.length} assigned permission tabs.
           </Text>
         </View>
 
@@ -249,6 +270,7 @@ const styles = StyleSheet.create({
   group: { gap: spacing[2], marginTop: spacing[2] },
   module: { paddingVertical: 14, paddingHorizontal: 16 },
   moduleBody: { gap: spacing[2] },
+  relatedModule: { gap: spacing[2], paddingTop: spacing[2], borderTopWidth: StyleSheet.hairlineWidth },
   moduleTitle: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   badge: { paddingVertical: 5, paddingHorizontal: 10, borderRadius: radius.pill },
   link: {

@@ -40,8 +40,8 @@ test('mobile transfer screen supports both scopes and cursor pagination without 
 });
 
 test('new web workflows are visible but clearly web-only and remain behind server grants', () => {
-  const arrears = MODULE_CATALOG.find(row => row.id === 'arrears-reconciliation');
-  const cashier = MODULE_CATALOG.find(row => row.id === 'cashier-safekeeping');
+  const arrears = MODULE_CATALOG.find(row => row.tab === 'tab-reports')?.webLinks?.find(row => row.id === 'arrears-reconciliation');
+  const cashier = MODULE_CATALOG.find(row => row.tab === 'tab-payment')?.webLinks?.find(row => row.id === 'cashier-safekeeping');
   assert.equal(arrears?.tab, 'tab-reports');
   assert.equal(arrears?.availability, 'web-only');
   assert.equal(arrears?.webPath, '/arrears-reconciliation');
@@ -50,7 +50,8 @@ test('new web workflows are visible but clearly web-only and remain behind serve
   assert.equal(cashier?.webPath, '/cashier-remittance');
   const ui = read('mobile/src/app/(officer)/more.tsx');
   assert.match(ui, /grantedModules\(session\.officer\.allowedTabs\)/);
-  assert.match(ui, /m\.id \?\? m\.tab/);
+  assert.match(ui, /link\.id/);
+  assert.match(ui, /link\.webPath/);
   assert.match(ui, /openDepartmentModule\(session\.org\.subdomain, m\.webPath!\)/);
   const config = read('mobile/src/api/config.ts');
   const mobileLinks = read('mobile/src/lib/links.ts');
