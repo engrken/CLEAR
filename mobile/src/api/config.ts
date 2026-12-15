@@ -62,3 +62,16 @@ if (!__DEV__) {
 
 export const API_MODE: 'http' | 'mock' = __DEV__ && configuredMode === 'mock' ? 'mock' : 'http';
 export const API_URL = apiUrl;
+
+
+// v1.6 APK UAT and Play AAB retain the v1.5 web-first safety contract.
+// All-period fund history is GET-only; the server still checks the live tab grant
+// and tenant for every request. Student roster changes remain separately gated.
+if (releaseKind === 'v16-production-uat' || releaseKind === 'v16-production') {
+  if (__DEV__ || configuredMode === 'mock' || apiUrl !== PROD_URL ||
+      PAYMENT_WRITES_ENABLED !== false || REMITTANCE_WRITES_ENABLED !== false ||
+      MOBILE_BUSINESS_WRITES_ENABLED !== false || TENANT_OPERATIONS_ENABLED !== false ||
+      STUDENT_ROSTER_WRITES_ENABLED !== true) {
+    throw new Error('CLEAR v1.6 live build requires Production HTTPS, server-gated roster edits, and read-only financial operations.');
+  }
+}

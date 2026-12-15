@@ -31,8 +31,8 @@ This is **functional parity**, not permission to expose restricted information o
 | First-time student clearance tutorial | Draft [#62](https://github.com/engrken/CLEAR/pull/62) | Mobile counterpart staged alongside this policy in a separate draft | Privacy-first, replayable, student-only, no student data persisted |
 | Reactive student roster search | Draft [#63](https://github.com/engrken/CLEAR/pull/63) | Already reactive in `mobile/src/app/(officer)/students.tsx`, subject to device QA | Search only authorized returned roster; no extra student email exposure |
 | Reactive tenant search | Existing tenant client interface | Already reactive in `mobile/src/app/global/provisions/index.tsx` | Global read-only, independent global session |
-| Reactive receipt history search | Draft [#63](https://github.com/engrken/CLEAR/pull/63) | Dedicated receipt history search UI not yet available in read-only mobile | Track mobile read-only visibility; do not enable receipt creation or resend via mobile |
-| Reactive Void Center search | Draft [#63](https://github.com/engrken/CLEAR/pull/63) | Void Center remains intentionally web-only in mobile source | Requires separately authorized **read-only lookup** design; no mobile VOID action |
+| Reactive receipt reference search | Web Receipt History supports full-period search and allocation grouping | Implemented in mobile/src/app/(officer)/reference-search.tsx for authorized OR/reference lookups; complete multi-period ledger and official receipt actions remain web-only | Search is limited to authorized returned references; no OR creation, resend, or posting in Android |
+| Reactive Void Center search | Web Void Center is the canonical audit and reversal workspace | Android provides reactive reference lookup plus paginated read-only Void audit history | Reversals remain secure-web-only; Android never exposes a VOID mutation |
 
 ### Mandatory regression checks before merge
 
@@ -42,3 +42,16 @@ This is **functional parity**, not permission to expose restricted information o
 - Do not run staging tests against actual Production records or an out-of-sync preview database.
 
 **Ownership:** every reviewer and future patch author must explicitly address both platforms. See [standing policy #64](https://github.com/engrken/CLEAR/issues/64) and [Android release queue #61](https://github.com/engrken/CLEAR/issues/61).
+
+
+## Android v1.6.0 source candidate — 15 December 2026
+
+| Web workflow / recent change | Android parity in the v1.6.0 source candidate | Mobile boundary |
+| --- | --- | --- |
+| Prior-term close-out, deferred rollover, dual-term collections and designated-fund preservation (merged web changes #187–#189) | Native fund movement screen now supports current-period and all-period transfer history with tenant-scoped keyset pagination and accounting-period labels | View-only. No transfer, close-out, activation, reallocation or reversal controls |
+| Arrears reconciliation report (/arrears-reconciliation, tab-reports) | Listed in the authorized module directory as a secure-web module; native student clearance continues to show individual historical obligations | Period-wide reconciliation remains on web until a dedicated mobile API, report parity and reconciliation QA exist |
+| Cashier deposits and safekeeping (/cashier-remittance, tab-payment) | Listed in the authorized module directory as a secure-web module | Cash custody, deposits and remittance posting remain web-only |
+| Penalty hours and payment/community-service history (web clearance updates #185–#186) | Existing native officer/student clearance history and settlement presentation retained | Student history is OTP-protected and identity-safe; no mobile settlement writes |
+| Officer financial review, Collections, Advances, Liquidations, Collectibles and Void | Existing role-granted native review screens retained; full certified/audit workflows link to secure web | Cash-sensitive mutations remain unavailable on Android |
+
+The v1.6.0 app version is a source candidate, not a published Play build. The release branch disables Vercel deployment for its own branch. A manual v1.6.0 UAT workflow packages only an internal APK after exact Production SHA and database mapping checks. A Play AAB requires separate device acceptance and confirmation of the unused Play version code and owner-approved signing provenance.

@@ -14,7 +14,8 @@
       "education-development-setup": false,
       "feat/clear-deferred-semester-rollover-20261211": false,
       "feat/clear-dual-term-collection-20261211": false,
-      "feat/clear-rollover-general-fund-fallback-20261211": false
+      "feat/clear-rollover-general-fund-fallback-20261211": false,
+      "feat/android-v1.6.0-mobile-parity-20261215": false
     }
   }
 }

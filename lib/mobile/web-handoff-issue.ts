@@ -5,7 +5,7 @@ import { createWebHandoffTicket } from '@/lib/mobile/web-handoff-ticket.mjs';
 const WEB_ORIGIN = 'https://clearsys.vercel.app';
 export const GLOBAL_WEB_PATHS = new Set(['/dashboard/provisions', '/dashboard/provisions/maintenance']);
 
-export const OFFICER_WEB_PATHS = new Set(["/summary","/students","/clearance","/collections","/collections/history","/remittances","/penalties","/advances","/liquidations","/collectibles","/reports","/void","/realign","/users","/setup"]);
+export const OFFICER_WEB_PATHS = new Set(["/summary","/students","/clearance","/collections","/collections/history","/remittances","/penalties","/advances","/liquidations","/collectibles","/reports","/void","/realign","/users","/setup","/arrears-reconciliation","/cashier-remittance"]);
 
 /** Route destinations are fixed, tenant-scoped, and cannot contain query strings. */
 export function isAllowedOfficerHandoffDestination(destination: string, slug: string): boolean {
