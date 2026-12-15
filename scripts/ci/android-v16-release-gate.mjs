@@ -9,7 +9,7 @@ import { resolve } from 'node:path';
 const root = resolve(import.meta.dirname, '../..');
 const read = p => readFileSync(resolve(root, p), 'utf8');
 const blockers = [];
-const phase = process.argv.includes('--production') ? 'production' : 'pre-apk';
+const phase = process.argv.includes('--readonly-uat') ? 'readonly-uat' : process.argv.includes('--production') ? 'production' : 'pre-apk';
 const config = read('mobile/src/api/config.ts');
 const portal = read('mobile/src/app/(officer)/more.tsx');
 const student = read('mobile/src/app/(officer)/students.tsx');
@@ -148,15 +148,24 @@ if (bundle.expo?.version !== '1.6.0' ||
     bundle.expo.android.versionCode <= 15) {
   blockers.push('Android package identity/versionCode has not been staged for v1.6.0');
 }
-const profileUat = eas.build?.['v16-uat'];
+const readonlyUat = phase === 'readonly-uat';
+const profileUat = eas.build?.[readonlyUat ? 'live-readonly-internal' : 'v16-uat'];
 const prodAab = eas.build?.production;
 const prodUrl = 'https://clearsys.vercel.app/api/mobile';
+const expectedUatReleaseKind = readonlyUat ? 'live-readonly-internal' : 'v16-production-uat';
+const uatWriteFlagsAreSafe = readonlyUat
+  ? profileUat?.env?.EXPO_PUBLIC_CLEAR_TENANT_OPERATIONS !== 'true' &&
+    profileUat?.env?.EXPO_PUBLIC_CLEAR_STUDENT_ROSTER_WRITES !== 'true'
+  : profileUat?.env?.EXPO_PUBLIC_CLEAR_TENANT_OPERATIONS === 'false' &&
+    profileUat?.env?.EXPO_PUBLIC_CLEAR_STUDENT_ROSTER_WRITES === 'true';
 if (profileUat?.distribution !== 'internal' || profileUat.android?.buildType !== 'apk' ||
+    profileUat.environment !== 'production' || profileUat.autoIncrement !== true ||
     profileUat.env?.EXPO_PUBLIC_API_URL !== prodUrl ||
-    profileUat.env?.EXPO_PUBLIC_CLEAR_RELEASE_KIND !== 'v16-production-uat' ||
-    profileUat.env?.EXPO_PUBLIC_CLEAR_TENANT_OPERATIONS !== 'false' ||
-    profileUat.env?.EXPO_PUBLIC_CLEAR_STUDENT_ROSTER_WRITES !== 'true') {
-  blockers.push('APK UAT must target the pinned Production HTTPS API with independently granted student roster editing');
+    profileUat.env?.EXPO_PUBLIC_CLEAR_RELEASE_KIND !== expectedUatReleaseKind ||
+    !uatWriteFlagsAreSafe) {
+  blockers.push(readonlyUat
+    ? 'Read-only device UAT must use the pinned Production APK profile with native roster and tenant writes disabled'
+    : 'Write-enabled roster UAT must target the pinned Production APK profile with independently server-granted student roster editing');
 }
 if (prodAab?.android?.buildType !== 'app-bundle' ||
     prodAab.env?.EXPO_PUBLIC_API_URL !== prodUrl ||
