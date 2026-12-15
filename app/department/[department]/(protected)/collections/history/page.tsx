@@ -73,7 +73,7 @@ export default async function ReceiptHistoryPage({
     from, to, inconsistentOnly,
   });
 
-  let paged = null;
+  let paged: Awaited<ReturnType<typeof loadDefaultReceiptGroups>> = null;
   if (eligibleForGroupPaging) {
     try {
       paged = await loadDefaultReceiptGroups({
