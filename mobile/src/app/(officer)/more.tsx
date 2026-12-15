@@ -91,7 +91,7 @@ export default function More() {
     const webAction = m.webPath && m.availability !== 'paused' ?
       { text: 'Open secure web module', open: () => void openDepartmentModule(session.org.subdomain, m.webPath!) } : null;
     return (
-      <Card key={m.tab} style={styles.module}>
+      <Card key={m.id ?? m.tab} style={styles.module}>
         <View style={styles.moduleBody}>
           <View style={styles.moduleTitle}>
             <Text variant="bodyStrong" style={styles.grow}>{m.name}</Text>
