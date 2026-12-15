@@ -68,7 +68,7 @@ export async function loadDefaultReceiptGroups(input: {
 
     // One tenant scan and one grouping CTE provide total count, current page,
     // filter dropdown values, and cross-period collision counts.
-    const pageRows = await tx.$queryRaw<GroupPageRow[]>\`
+    const pageRows = await tx.$queryRaw<GroupPageRow[]>`
       WITH receipt_group_rows AS MATERIALIZED (
         SELECT
           "academicYear",
@@ -79,7 +79,7 @@ export async function loadDefaultReceiptGroups(input: {
           ARRAY_REMOVE(ARRAY_AGG(DISTINCT "category"), NULL) AS categories,
           ARRAY_REMOVE(ARRAY_AGG(DISTINCT "paymentType"), NULL) AS payment_types
         FROM "Collection"
-        WHERE "organizationId" = \${organizationId}
+        WHERE "organizationId" = ${organizationId}
         GROUP BY
           "academicYear",
           "term",
@@ -94,8 +94,8 @@ export async function loadDefaultReceiptGroups(input: {
       filtered_groups AS MATERIALIZED (
         SELECT *
         FROM tenant_receipt_groups
-        WHERE (\${ay} = '' OR "academicYear" = \${ay})
-          AND (\${term} = '' OR "term" = \${term})
+        WHERE (${ay} = '' OR "academicYear" = ${ay})
+          AND (${term} = '' OR "term" = ${term})
       ),
       facets AS (
         SELECT
@@ -120,10 +120,10 @@ export async function loadDefaultReceiptGroups(input: {
       page_info AS (
         SELECT
           total,
-          GREATEST(1::bigint, CEIL(total::numeric / \${pageSize})::bigint) AS max_page,
+          GREATEST(1::bigint, CEIL(total::numeric / ${pageSize})::bigint) AS max_page,
           LEAST(
-            \${requestedPage}::bigint,
-            GREATEST(1::bigint, CEIL(total::numeric / \${pageSize})::bigint)
+            ${requestedPage}::bigint,
+            GREATEST(1::bigint, CEIL(total::numeric / ${pageSize})::bigint)
           ) AS page
         FROM totals
       ),
@@ -140,8 +140,8 @@ export async function loadDefaultReceiptGroups(input: {
           "academicYear" DESC,
           "term" DESC,
           base ASC
-        LIMIT \${pageSize}
-        OFFSET ((SELECT page FROM page_info) - 1) * \${pageSize}
+        LIMIT ${pageSize}
+        OFFSET ((SELECT page FROM page_info) - 1) * ${pageSize}
       )
       SELECT
         page_info.total,
@@ -161,7 +161,7 @@ export async function loadDefaultReceiptGroups(input: {
         paged_groups."academicYear" DESC,
         paged_groups."term" DESC,
         paged_groups.base ASC
-    \`;
+    `;
 
     if (!pageRows.length) return null;
     const first = pageRows[0];
