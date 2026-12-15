@@ -233,7 +233,7 @@ export async function loadDefaultReceiptGroups(input: {
 
     const groupingStartedAt = performance.now();
     const grouped = buildIssuedReceipts(exactLines);
-    const byKey = new Map(grouped.map(receipt => [receipt.key, receipt]));
+    const byKey = new Map<string, IssuedReceipt>(grouped.map(receipt => [receipt.key, receipt] as const));
     const ordered = groups.map(group =>
       byKey.get(receiptGroupKey(group.academicYear, group.term, group.base))
     );
