@@ -72,7 +72,7 @@ jobs:
         run: |
           set -euo pipefail
           node ../scripts/ci/android-v16-release-gate.mjs
-          node -e "const a=require('./app.json').expo; const e=require('./eas.json').build['v16-uat'];if(a.version!=='1.5.0'||a.android.package!=='com.rupertbulquerin.clear'||a.android.versionCode<=15||e.android.buildType!=='apk'||e.distribution!=='internal'||e.env.EXPO_PUBLIC_API_URL!=='https://clearsys.vercel.app/api/mobile'){process.exit(1)}"
+          node -e "const a=require('./app.json').expo; const e=require('./eas.json').build['v16-uat'];if(a.version!=='1.6.0'||a.android.package!=='com.rupertbulquerin.clear'||a.android.versionCode<=15||e.android.buildType!=='apk'||e.distribution!=='internal'||e.env.EXPO_PUBLIC_API_URL!=='https://clearsys.vercel.app/api/mobile'){process.exit(1)}"
       - name: Confirm public Production API responding
         run: |
           node --input-type=module <<'CHECK'
@@ -99,7 +99,7 @@ jobs:
         run: node --experimental-strip-types --test ../tests/mobile-fund-transfer-history.test.mjs
       - name: Install EAS CLI
         run: npm install --global eas-cli
-      - name: Queue signed v1.5 UAT APK
+      - name: Queue signed v1.6 UAT APK
         env:
           EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
         run: |

@@ -120,17 +120,22 @@ if (!existsSync(resolve(root, 'app/api/mobile/orgs/[org]/students/manage/route.t
 
 const fundReview = read('mobile/src/app/(officer)/realign-review.tsx');
 const fundRoute = read('app/api/mobile/orgs/[org]/realign-review/route.ts');
+const moduleCatalog = read('mobile/src/lib/module-access.ts');
+const forbiddenFundWrites = [
+  'prisma.fundTransfer.create(', 'prisma.fundTransfer.update(',
+  'prisma.fundTransfer.upsert(', 'prisma.fundTransfer.delete(',
+];
 if (!fundReview.includes("api.getRealignmentReview(session,undefined,scope)") ||
     !fundReview.includes("api.getRealignmentReview(session,cursor,scope)") ||
     !fundRoute.includes("requireMobileOfficer(req,slug,'tab-transfer')") ||
     !fundRoute.includes("q.get('scope')") ||
-    !fundRoute.includes("scope==='all'") ||
-    /prisma\\.fundTransfer\\.(create|update|upsert|delete)/.test(fundRoute)) {
+    !fundRoute.includes("scopeRaw!=='active'&&scopeRaw!=='all'") ||
+    forbiddenFundWrites.some(pattern => fundRoute.includes(pattern))) {
   blockers.push('All-period fund history must remain paginated, tenant/tab-authorized and GET-only');
 }
-if (!portal.includes("'arrears-reconciliation'") ||
-    !portal.includes("'cashier-safekeeping'") ||
-    !portal.includes("availability: 'web-only'")) {
+if (!moduleCatalog.includes("'arrears-reconciliation'") ||
+    !moduleCatalog.includes("'cashier-safekeeping'") ||
+    !moduleCatalog.includes("availability: 'web-only'")) {
   blockers.push('Arrears reconciliation and cashier custody must be visible as secure-web-only workflows');
 }
 if (!existsSync(resolve(root, 'tests/mobile-fund-transfer-history.test.mjs'))) {

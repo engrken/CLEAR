@@ -20,6 +20,7 @@ test('all-period fund movement history remains tenant-scoped and role-checked', 
   assert.match(route, /toCentavos\(row\.amount\)/);
   assert.match(route, /split\('\[\[CLEAR_ROLLOVER_V2:'/);
   assert.doesNotMatch(route, /prisma\.fundTransfer\.(create|update|upsert|delete)/);
+  assert.doesNotMatch(route, /encodedBy/);
 });
 
 test('mobile transfer screen supports both scopes and cursor pagination without write actions', () => {
