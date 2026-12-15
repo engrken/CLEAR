@@ -1,6 +1,6 @@
-name: CLEAR Android v1.6 signed Production-API UAT APK
+name: CLEAR Android v1.6 signed Production-API read-only UAT APK
 
-# Manual only. This queues one EAS internal APK, never an AAB.
+# Manual only. This queues one EAS internal, Production-read-only APK, never an AAB.
 # The signing fingerprint inputs are operator attestations: this workflow
 # compares the EAS and Play upload-certificate fingerprints but never downloads
 # or exposes the private keystore.
@@ -35,7 +35,7 @@ permissions:
   contents: read
   statuses: read
 concurrency:
-  group: clear-v16-production-uat-apk
+  group: clear-v16-production-readonly-uat-apk
   cancel-in-progress: false
 jobs:
   signed-v16-uat:
@@ -82,7 +82,7 @@ jobs:
             exit 1
           fi
           normalize_fingerprint() {
-            printf '%s' "$1" | tr -d ':[:space:]' | tr '[:upper:]' '[:lower:]'
+            printf '%s' "$1" | tr -d ':[[:space:]]' | tr '[:upper:]' '[:lower:]'
           }
           PLAY_CERT="$(normalize_fingerprint "$PLAY_CERT_SHA256")"
           EAS_CERT="$(normalize_fingerprint "$EAS_CERT_SHA256")"
@@ -123,24 +123,27 @@ jobs:
       - name: Confirm release profile and app identity
         run: |
           set -euo pipefail
-          node ../scripts/ci/android-v16-release-gate.mjs
+          node scripts/verify-live-viewer.mjs
           node --input-type=module <<'CHECK'
           import { readFileSync } from 'node:fs';
           const app = JSON.parse(readFileSync('app.json', 'utf8')).expo;
           const eas = JSON.parse(readFileSync('eas.json', 'utf8'));
-          const profile = eas.build?.['v16-uat'];
+          const profile = eas.build?.['live-readonly-internal'];
           if (app.version !== '1.6.0' ||
               app.android.package !== 'com.rupertbulquerin.clear' ||
               app.android.versionCode <= 15 ||
               eas.cli?.appVersionSource !== 'remote' ||
               profile?.android?.buildType !== 'apk' ||
               profile?.distribution !== 'internal' ||
+              profile?.environment !== 'production' ||
               profile?.autoIncrement !== true ||
               profile?.env?.EXPO_PUBLIC_API_URL !== 'https://clearsys.vercel.app/api/mobile' ||
-              profile?.env?.EXPO_PUBLIC_CLEAR_RELEASE_KIND !== 'v16-production-uat') {
-            throw Error('v1.6 UAT profile, remote versioning, Production API, or app identity does not match the approved release contract.');
+              profile?.env?.EXPO_PUBLIC_CLEAR_RELEASE_KIND !== 'live-readonly-internal' ||
+              profile?.env?.EXPO_PUBLIC_CLEAR_STUDENT_ROSTER_WRITES === 'true' ||
+              profile?.env?.EXPO_PUBLIC_CLEAR_TENANT_OPERATIONS === 'true') {
+            throw Error('v1.6 read-only UAT profile, remote versioning, Production API, or app identity does not match the approved release contract.');
           }
-          console.log('v1.6 UAT profile confirmed: internal APK, Production API, remote version source, autoIncrement enabled.');
+          console.log('v1.6 read-only UAT profile confirmed: internal APK, Production API, roster/tenant writes disabled, remote version source and autoIncrement enabled.');
           CHECK
       - name: Confirm public Production API responding
         run: |
@@ -167,7 +170,7 @@ jobs:
         run: |
           set -euo pipefail
           eas whoami --non-interactive
-          VERSION_JSON="$(eas build:version:get --platform android --profile v16-uat --json --non-interactive)"
+          VERSION_JSON="$(eas build:version:get --platform android --profile live-readonly-internal --json --non-interactive)"
           EAS_REMOTE_VERSION_JSON="$VERSION_JSON" node --input-type=module <<'CHECK'
           import { readFileSync } from 'node:fs';
           const result = JSON.parse(process.env.EAS_REMOTE_VERSION_JSON);
@@ -184,7 +187,7 @@ jobs:
           if (remote < required) {
             throw Error(`EAS remote versionCode ${remote} is below the highest Play-uploaded/local versionCode ${required}. Refusing to build or modify the remote version automatically.`);
           }
-          console.log(`Read-only EAS version preflight passed. Current remote versionCode=${remote}; highest Play-uploaded versionCode=${play}; local app.json versionCode=${local}; next auto-incremented build is expected to use ${remote + 1}.`);
+          console.log(`Read-only EAS version preflight passed. Current remote versionCode=${remote}; highest Play-uploaded versionCode=${play}; local app.json versionCode=${local}; next auto-incremented read-only APK is expected to use ${remote + 1}.`);
           CHECK
       - name: Reconcile dependencies and verify Expo source
         run: |
@@ -198,6 +201,6 @@ jobs:
         env:
           EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
         run: |
-          eas build --platform android --profile v16-uat --non-interactive --no-wait
+          eas build --platform android --profile live-readonly-internal --non-interactive --no-wait
       - name: Output warning
         run: echo 'EAS build queued, not yet completed. Verify in Expo before device UAT.'
