@@ -99,7 +99,7 @@ test('unsafe money and mixed-void allocations remain inconsistent after grouping
 
 test('group query is tenant-scoped, receipt-aware, repeatable-read and checks complete allocation sets', () => {
   const query = read('app/department/[department]/(protected)/collections/history/paged-group-query.ts');
-  assert.match(query, /WHERE "organizationId" = \\$\{organizationId\}/);
+  assert.ok(query.includes("WHERE \"organizationId\" = ${organizationId}"));
   assert.match(query, /GROUP BY\s+"academicYear",\s+"term"/);
   assert.match(query, /COUNT\(\*\) OVER \(PARTITION BY base\)/);
   assert.match(query, /MAX\("timestamp"\)/);
