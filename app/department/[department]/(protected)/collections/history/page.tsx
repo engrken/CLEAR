@@ -68,7 +68,9 @@ export default async function ReceiptHistoryPage({
   // The fast path is read-only and verifies every selected group's allocation
   // count before returning anything to the UI.
   const profile = process.env.CLEAR_PROFILE_RECEIPT_HISTORY === '1';
-  const eligibleForGroupPaging = canPageDefaultReceiptHistory({
+  // Keep the optimization disabled until local release verification and owner-approved rollout.
+  const GROUP_PAGING_ENABLED = false;
+  const eligibleForGroupPaging = GROUP_PAGING_ENABLED && canPageDefaultReceiptHistory({
     ay, term, q, exactOr, status, category, description, paymentType,
     from, to, inconsistentOnly,
   });
