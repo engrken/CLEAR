@@ -14,11 +14,13 @@ test('financial reporting is a non-certified role isolated snapshot, not OR tota
  assert.match(ui,/not official/);
  assert.match(ui,/openDepartmentModule/);
 });
-test('fund movement is an isolated, cursor-paginated GET-only history',()=>{
+test('fund movement history supports current and all periods as an isolated, cursor-paginated GET-only view',()=>{
  const s=src('app/api/mobile/orgs/[org]/realign-review/route.ts');
  assert.match(s,/requireMobileOfficer\(req,slug,'tab-transfer'\)/);
- assert.match(s,/organizationId:org\.id,academicYear:org\.activeAy,term:org\.activeTerm/);
- assert.match(s,/parseCursor\(q\.get\('cursor'\),org\.id,org\.activeAy,org\.activeTerm\)/);
+ assert.match(s,/organizationId:org\.id/);
+ assert.match(s,/scope==='active'\?\{academicYear:org\.activeAy,term:org\.activeTerm\}/);
+ assert.match(s,/scopeRaw!=='active'&&scopeRaw!=='all/);
+ assert.match(s,/parseCursor\(q\.get\('cursor'\),org\.id,scope,ay,term\)/);
  assert.match(s,/orderBy:\[\{timestamp:'desc'\},\{id:'desc'\}\]/);
  assert.match(s,/row\.reason\.split\('\[\[CLEAR_ROLLOVER_V2:'\)/);
  assert.doesNotMatch(s,/export const POST|export const DELETE|fundTransfer\.create|fundTransfer\.update/);
