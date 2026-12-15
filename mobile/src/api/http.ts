@@ -175,7 +175,7 @@ export const httpApi: ClearApi = {
   getFinanceSnapshot: (s) => request(`${org(s.org.subdomain)}/reports`, as(s)),
   getReportSignatories: (s) => request(`${org(s.org.subdomain)}/report-signatories`,as(s)),
   saveReportSignatories: (s,input) => request(`${org(s.org.subdomain)}/report-signatories`,{...as(s),method:'POST',json:input}),
-  getRealignmentReview: (s,cursor) => request(`${org(s.org.subdomain)}/realign-review`,{...as(s),query:{cursor,limit:25}}),
+  getRealignmentReview: (s,cursor,scope='active') => request(`${org(s.org.subdomain)}/realign-review`,{...as(s),query:{scope,cursor,limit:25}}),
   updateAcademicCalendar: (s, change) => request(`${org(s.org.subdomain)}/academic-calendar`, { ...as(s), method: 'POST', json: change }),
   listCollectibles: (s, cursor) => request(`${org(s.org.subdomain)}/collectibles`, {
     ...as(s), query: { cursor, limit: 30 },

@@ -152,10 +152,11 @@ export type FinanceSnapshot = {
   totals:{label:string;count:number;amountCentavos:number;meaning:string}[];
 };
 export type RealignmentRecord = {
-  id:string; when:string; from:string;to:string;amountCentavos:number;reason:string;encodedBy:string|null;
+  id:string; when:string; academicYear:string; term:string;
+  from:string;to:string;amountCentavos:number;reason:string;encodedBy:string|null;
 };
 export type RealignmentPage = {
-  scope:'active_period';ay:string;term:string;hasMore:boolean;nextCursor:string|null;entries:RealignmentRecord[];
+  scope:'active_period'|'all_periods';ay:string;term:string;hasMore:boolean;nextCursor:string|null;entries:RealignmentRecord[];
 };
 export type SetupReview={
  scope:'active_period';ay:string;term:string;
@@ -516,7 +517,7 @@ export type ClearApi = {
   getFinanceSnapshot(s: Session): Promise<FinanceSnapshot>;
   getReportSignatories(s:Session):Promise<ReportSignatoriesSnapshot>;
   saveReportSignatories(s:Session,input:ReportSignatoriesChange):Promise<{success:true}>;
-  getRealignmentReview(s: Session, cursor?:string): Promise<RealignmentPage>;
+  getRealignmentReview(s: Session, cursor?:string, scope?:'active'|'all'): Promise<RealignmentPage>;
   updateAcademicCalendar(s: Session, change: MobileAcademicCalendarChange): Promise<{ success: true }>;
   listTenantUsers(s: Session, search?: string, cursor?: string): Promise<TenantUsersPage>;
   listCollectibles(s: Session, cursor?: string): Promise<CollectiblePage>;
