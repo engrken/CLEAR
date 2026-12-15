@@ -68,7 +68,6 @@ export default async function ReceiptHistoryPage({
   // The fast path is read-only and verifies every selected group's allocation
   // count before returning anything to the UI.
   const profile = process.env.CLEAR_PROFILE_RECEIPT_HISTORY === '1';
-  const queryStartedAt = profile ? performance.now() : 0;
   const eligibleForGroupPaging = canPageDefaultReceiptHistory({
     ay, term, q, exactOr, status, category, description, paymentType,
     from, to, inconsistentOnly,
@@ -186,18 +185,6 @@ export default async function ReceiptHistoryPage({
     select: { referenceNo: true }, distinct: ["referenceNo"],
   }) : [];
   const retryableReceiptNumbers = retryableRows.map(row => row.referenceNo);
-  if (profile) {
-    console.info('[clear/perf/receipt-history]', {
-      dbMs: Math.round(queryDurationMs),
-      groupingMs: Math.round(performance.now() - groupingStartedAt),
-      allocationLines: allocationLines.length,
-      receiptGroups: grouped.length,
-      resultGroups: total,
-      pageSize,
-      narrowed: Boolean(exactOr || receiptCandidates !== null),
-    });
-  }
-
   return (
     <section className="module card shadow-sm border-secondary p-3 p-md-4">
       <div className="d-flex align-items-center justify-content-between gap-2 flex-wrap mb-3">
