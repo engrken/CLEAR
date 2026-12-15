@@ -21,7 +21,7 @@ const CLEAR_WEB_APP = 'https://clearsys.vercel.app';
 const WEB_MODULE_PATHS = new Set([
   '/summary', '/students', '/clearance', '/collections', '/collections/history', '/remittances',
   '/penalties', '/advances', '/liquidations', '/collectibles', '/reports',
-  '/void', '/realign', '/users', '/setup',
+  '/void', '/realign', '/users', '/setup', '/arrears-reconciliation', '/cashier-remittance',
 ]);
 
 function safeDepartmentUrl(slug: string, route = ''): string {

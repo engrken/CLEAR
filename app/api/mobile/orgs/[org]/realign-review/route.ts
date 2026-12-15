@@ -45,7 +45,7 @@ export const GET=handler(async(req,{params}:Ctx)=>{
   ]}:baseWhere;
   const rows=await prisma.fundTransfer.findMany({
     where,
-    select:{id:true,timestamp:true,academicYear:true,term:true,sourceFund:true,destinationFund:true,amount:true,reason:true,encodedBy:true},
+    select:{id:true,timestamp:true,academicYear:true,term:true,sourceFund:true,destinationFund:true,amount:true,reason:true},
     orderBy:[{timestamp:'desc'},{id:'desc'}],take:limit+1,
   });
   const page=rows.slice(0,limit),last=page[page.length-1],hasMore=rows.length>limit;
@@ -61,8 +61,7 @@ export const GET=handler(async(req,{params}:Ctx)=>{
       catch{throw new ApiFailure(422,'financial_data_review','A transfer amount needs review.');}
       const reason=row.reason.split('[[CLEAR_ROLLOVER_V2:')[0].trim();
       return {id:row.id,when:row.timestamp.toISOString(),academicYear:row.academicYear,term:row.term,
-        from:row.sourceFund,to:row.destinationFund,amountCentavos,reason:reason.slice(0,250),
-        encodedBy:row.encodedBy??null};
+        from:row.sourceFund,to:row.destinationFund,amountCentavos,reason:reason.slice(0,250)};
     }),
   };
 });

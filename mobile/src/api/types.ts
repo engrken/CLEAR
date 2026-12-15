@@ -153,7 +153,7 @@ export type FinanceSnapshot = {
 };
 export type RealignmentRecord = {
   id:string; when:string; academicYear:string; term:string;
-  from:string;to:string;amountCentavos:number;reason:string;encodedBy:string|null;
+  from:string;to:string;amountCentavos:number;reason:string;
 };
 export type RealignmentPage = {
   scope:'active_period'|'all_periods';ay:string;term:string;hasMore:boolean;nextCursor:string|null;entries:RealignmentRecord[];
