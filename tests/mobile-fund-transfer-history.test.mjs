@@ -52,9 +52,13 @@ test('new web workflows are visible but clearly web-only and remain behind serve
   assert.match(ui, /m\.id \?\? m\.tab/);
   assert.match(ui, /openDepartmentModule\(session\.org\.subdomain, m\.webPath!\)/);
   const config = read('mobile/src/api/config.ts');
+  const mobileLinks = read('mobile/src/lib/links.ts');
+  const serverHandoff = read('lib/mobile/web-handoff-issue.ts');
   assert.match(config, /PAYMENT_WRITES_ENABLED = false/);
   assert.match(config, /REMITTANCE_WRITES_ENABLED = false/);
   assert.match(config, /MOBILE_BUSINESS_WRITES_ENABLED = false/);
+  assert.match(mobileLinks, /'\/arrears-reconciliation', '\/cashier-remittance'/);
+  assert.match(serverHandoff, /"\/arrears-reconciliation","\/cashier-remittance"/);
 });
 
 test('module directory uses unique keys when one permission exposes multiple routes', () => {

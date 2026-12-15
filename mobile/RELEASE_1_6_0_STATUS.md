@@ -2,7 +2,7 @@
 
 **Status:** source implementation staged for review; not merged, signed, submitted to Google Play, or published.  
 **Source branch:** feat/android-v1.6.0-mobile-parity-20261215  
-**Base:** 0c1fd58b09e83dc7d076347dba9a92a6a4647acd  
+**Base:** 024c8f72900c0be78813639b258480042e8275f7  
 **Target package:** com.rupertbulquerin.clear  
 **Candidate version name:** 1.6.0
 
