@@ -137,9 +137,9 @@ export async function loadDefaultReceiptGroups(input: {
           latest_timestamp
         FROM filtered_groups
         ORDER BY latest_timestamp DESC NULLS LAST,
+          base ASC,
           "academicYear" DESC,
-          "term" DESC,
-          base ASC
+          "term" DESC
         LIMIT ${pageSize}
         OFFSET ((SELECT page FROM page_info) - 1) * ${pageSize}
       )
@@ -158,9 +158,9 @@ export async function loadDefaultReceiptGroups(input: {
       CROSS JOIN facets
       LEFT JOIN paged_groups ON TRUE
       ORDER BY paged_groups.latest_timestamp DESC NULLS LAST,
+        paged_groups.base ASC,
         paged_groups."academicYear" DESC,
-        paged_groups."term" DESC,
-        paged_groups.base ASC
+        paged_groups."term" DESC
     `;
 
     if (!pageRows.length) return null;
