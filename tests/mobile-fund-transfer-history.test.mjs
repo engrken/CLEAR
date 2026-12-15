@@ -42,10 +42,10 @@ test('mobile transfer screen supports both scopes and cursor pagination without 
 test('new web workflows are visible but clearly web-only and remain behind server grants', () => {
   const arrears = MODULE_CATALOG.find(row => row.tab === 'tab-reports')?.webLinks?.find(row => row.id === 'arrears-reconciliation');
   const cashier = MODULE_CATALOG.find(row => row.tab === 'tab-payment')?.webLinks?.find(row => row.id === 'cashier-safekeeping');
-  assert.equal(arrears?.tab, 'tab-reports');
+  assert.equal(MODULE_CATALOG.find(row => row.webLinks?.some(link => link.id === 'arrears-reconciliation'))?.tab, 'tab-reports');
   assert.equal(arrears?.availability, 'web-only');
   assert.equal(arrears?.webPath, '/arrears-reconciliation');
-  assert.equal(cashier?.tab, 'tab-payment');
+  assert.equal(MODULE_CATALOG.find(row => row.webLinks?.some(link => link.id === 'cashier-safekeeping'))?.tab, 'tab-payment');
   assert.equal(cashier?.availability, 'web-only');
   assert.equal(cashier?.webPath, '/cashier-remittance');
   const ui = read('mobile/src/app/(officer)/more.tsx');

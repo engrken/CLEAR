@@ -19,7 +19,7 @@ test('fund movement history supports current and all periods as an isolated, cur
  assert.match(s,/requireMobileOfficer\(req,slug,'tab-transfer'\)/);
  assert.match(s,/organizationId:org\.id/);
  assert.match(s,/scope==='active'\?\{academicYear:org\.activeAy,term:org\.activeTerm\}/);
- assert.match(s,/scopeRaw!=='active'&&scopeRaw!=='all/);
+ assert.match(s,/scopeRaw!=='active'&&scopeRaw!=='all'/);
  assert.match(s,/parseCursor\(q\.get\('cursor'\),org\.id,scope,ay,term\)/);
  assert.match(s,/orderBy:\[\{timestamp:'desc'\},\{id:'desc'\}\]/);
  assert.match(s,/row\.reason\.split\('\[\[CLEAR_ROLLOVER_V2:'\)/);
