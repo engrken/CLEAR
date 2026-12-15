@@ -1,6 +1,9 @@
 name: CLEAR Android v1.6 signed Production-API UAT APK
 
 # Manual only. This queues one EAS internal APK, never an AAB.
+# The signing fingerprint inputs are operator attestations: this workflow
+# compares the EAS and Play upload-certificate fingerprints but never downloads
+# or exposes the private keystore.
 on:
   workflow_dispatch:
     inputs:
@@ -12,6 +15,18 @@ on:
         description: 'Production tenant database mapping has been independently verified'
         required: true
         type: boolean
+      highest_play_version_code:
+        description: 'Highest Android versionCode already uploaded to ANY Google Play track for this package'
+        required: true
+        type: string
+      play_upload_certificate_sha256:
+        description: 'SHA-256 fingerprint of the Google Play upload certificate (64 hex characters; colons optional)'
+        required: true
+        type: string
+      eas_android_keystore_certificate_sha256:
+        description: 'SHA-256 fingerprint of the EAS Android keystore certificate (independently checked; 64 hex characters; colons optional)'
+        required: true
+        type: string
       confirmation:
         description: 'Type BUILD_CLEAR_V16_APK'
         required: true
@@ -24,10 +39,8 @@ concurrency:
   cancel-in-progress: false
 jobs:
   signed-v16-uat:
-    if: >-
-      github.ref == 'refs/heads/main' &&
-      inputs.production_database_mapping_verified &&
-      inputs.confirmation == 'BUILD_CLEAR_V16_APK'
+    # Keep the job visible even when approval inputs are wrong. The first
+    # validation step fails with a useful message instead of silently skipping.
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     defaults:
@@ -38,17 +51,56 @@ jobs:
       EXPO_NO_TELEMETRY: '1'
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: '22'
-          cache: npm
-          cache-dependency-path: mobile/package-lock.json
+      - name: Validate manual release approvals before EAS access
+        env:
+          DATABASE_MAPPING_VERIFIED: ${{ inputs.production_database_mapping_verified }}
+          CONFIRMATION: ${{ inputs.confirmation }}
+          APPROVED_SHA: ${{ inputs.production_sha }}
+          PLAY_VERSION_CODE: ${{ inputs.highest_play_version_code }}
+          PLAY_CERT_SHA256: ${{ inputs.play_upload_certificate_sha256 }}
+          EAS_CERT_SHA256: ${{ inputs.eas_android_keystore_certificate_sha256 }}
+        run: |
+          set -euo pipefail
+          if [ "$GITHUB_REF" != "refs/heads/main" ]; then
+            echo "::error::Dispatch this release workflow from main only."
+            exit 1
+          fi
+          if [ "$DATABASE_MAPPING_VERIFIED" != "true" ]; then
+            echo "::error::Production tenant database mapping approval must be true."
+            exit 1
+          fi
+          if [ "$CONFIRMATION" != "BUILD_CLEAR_V16_APK" ]; then
+            echo "::error::Confirmation must exactly equal BUILD_CLEAR_V16_APK."
+            exit 1
+          fi
+          if ! [[ "$APPROVED_SHA" =~ ^[0-9a-fA-F]{40}$ ]]; then
+            echo "::error::A full 40-character Production Git SHA is required."
+            exit 1
+          fi
+          if ! [[ "$PLAY_VERSION_CODE" =~ ^[0-9]+$ ]] || [ "$PLAY_VERSION_CODE" -lt 1 ]; then
+            echo "::error::Enter the highest versionCode already uploaded to Google Play."
+            exit 1
+          fi
+          normalize_fingerprint() {
+            printf '%s' "$1" | tr -d ':[:space:]' | tr '[:upper:]' '[:lower:]'
+          }
+          PLAY_CERT="$(normalize_fingerprint "$PLAY_CERT_SHA256")"
+          EAS_CERT="$(normalize_fingerprint "$EAS_CERT_SHA256")"
+          if ! [[ "$PLAY_CERT" =~ ^[0-9a-f]{64}$ ]] || ! [[ "$EAS_CERT" =~ ^[0-9a-f]{64}$ ]]; then
+            echo "::error::Both upload-certificate SHA-256 fingerprints must contain exactly 64 hexadecimal characters."
+            exit 1
+          fi
+          if [ "$PLAY_CERT" != "$EAS_CERT" ]; then
+            echo "::error::EAS keystore certificate does not match the Google Play upload certificate. No build attempted."
+            exit 1
+          fi
+          echo "Approval preflight passed: main ref, explicit database approval, exact confirmation, Play versionCode, and manually verified matching upload-certificate fingerprints."
+          echo "Certificate fingerprint match: ${PLAY_CERT:0:8}...${PLAY_CERT: -8}"
       - name: Verify exact deployed main SHA
         env:
           APPROVED: ${{ inputs.production_sha }}
         run: |
           set -euo pipefail
-          test "${#APPROVED}" -eq 40 || { echo "::error::A full Git SHA is required"; exit 1; }
           if [ "$APPROVED" != "$GITHUB_SHA" ]; then
             echo "::error::Deployed Production SHA does not match the checked-out Android/web source."
             exit 1
@@ -72,7 +124,24 @@ jobs:
         run: |
           set -euo pipefail
           node ../scripts/ci/android-v16-release-gate.mjs
-          node -e "const a=require('./app.json').expo; const e=require('./eas.json').build['v16-uat'];if(a.version!=='1.6.0'||a.android.package!=='com.rupertbulquerin.clear'||a.android.versionCode<=15||e.android.buildType!=='apk'||e.distribution!=='internal'||e.env.EXPO_PUBLIC_API_URL!=='https://clearsys.vercel.app/api/mobile'){process.exit(1)}"
+          node --input-type=module <<'CHECK'
+          import { readFileSync } from 'node:fs';
+          const app = JSON.parse(readFileSync('app.json', 'utf8')).expo;
+          const eas = JSON.parse(readFileSync('eas.json', 'utf8'));
+          const profile = eas.build?.['v16-uat'];
+          if (app.version !== '1.6.0' ||
+              app.android.package !== 'com.rupertbulquerin.clear' ||
+              app.android.versionCode <= 15 ||
+              eas.cli?.appVersionSource !== 'remote' ||
+              profile?.android?.buildType !== 'apk' ||
+              profile?.distribution !== 'internal' ||
+              profile?.autoIncrement !== true ||
+              profile?.env?.EXPO_PUBLIC_API_URL !== 'https://clearsys.vercel.app/api/mobile' ||
+              profile?.env?.EXPO_PUBLIC_CLEAR_RELEASE_KIND !== 'v16-production-uat') {
+            throw Error('v1.6 UAT profile, remote versioning, Production API, or app identity does not match the approved release contract.');
+          }
+          console.log('v1.6 UAT profile confirmed: internal APK, Production API, remote version source, autoIncrement enabled.');
+          CHECK
       - name: Confirm public Production API responding
         run: |
           node --input-type=module <<'CHECK'
@@ -81,14 +150,42 @@ jobs:
           if(!res.ok||!Array.isArray(await res.json()))
             throw Error('Live CLEAR organization directory is unavailable.');
           CHECK
-      - name: Verify Expo token exists before spending build credits
+      - name: Verify Expo token exists before EAS preflight
         env:
           EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
         run: |
           if [ -z "$EXPO_TOKEN" ]; then
-            echo "::error::EXPO_TOKEN GitHub secret missing. No build attempted."
+            echo "::error::EXPO_TOKEN GitHub secret missing. No EAS build attempted."
             exit 1
           fi
+      - name: Install EAS CLI
+        run: npm install --global eas-cli
+      - name: Verify Expo account and read-only remote Android versionCode
+        env:
+          EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
+          PLAY_VERSION_CODE: ${{ inputs.highest_play_version_code }}
+        run: |
+          set -euo pipefail
+          eas whoami --non-interactive
+          VERSION_JSON="$(eas build:version:get --platform android --profile v16-uat --json --non-interactive)"
+          EAS_REMOTE_VERSION_JSON="$VERSION_JSON" node --input-type=module <<'CHECK'
+          import { readFileSync } from 'node:fs';
+          const result = JSON.parse(process.env.EAS_REMOTE_VERSION_JSON);
+          const remote = Number(result.versionCode);
+          const play = Number(process.env.PLAY_VERSION_CODE);
+          const local = Number(JSON.parse(readFileSync('app.json', 'utf8')).expo.android.versionCode);
+          if (!Number.isSafeInteger(remote) || remote < 1) {
+            throw Error('EAS did not return a valid remote Android versionCode. No build attempted.');
+          }
+          if (!Number.isSafeInteger(play) || play < 1 || !Number.isSafeInteger(local) || local < 1) {
+            throw Error('Play Console or local Android versionCode is invalid. No build attempted.');
+          }
+          const required = Math.max(play, local);
+          if (remote < required) {
+            throw Error(`EAS remote versionCode ${remote} is below the highest Play-uploaded/local versionCode ${required}. Refusing to build or modify the remote version automatically.`);
+          }
+          console.log(`Read-only EAS version preflight passed. Current remote versionCode=${remote}; highest Play-uploaded versionCode=${play}; local app.json versionCode=${local}; next auto-incremented build is expected to use ${remote + 1}.`);
+          CHECK
       - name: Reconcile dependencies and verify Expo source
         run: |
           npm install --package-lock-only --ignore-scripts --no-audit --no-fund
@@ -97,13 +194,10 @@ jobs:
           npm run lint
       - name: Run v1.6.0 mobile fund-history security contract
         run: node --experimental-strip-types --test ../tests/mobile-fund-transfer-history.test.mjs
-      - name: Install EAS CLI
-        run: npm install --global eas-cli
       - name: Queue signed v1.6 UAT APK
         env:
           EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
         run: |
-          eas whoami --non-interactive
           eas build --platform android --profile v16-uat --non-interactive --no-wait
       - name: Output warning
         run: echo 'EAS build queued, not yet completed. Verify in Expo before device UAT.'
