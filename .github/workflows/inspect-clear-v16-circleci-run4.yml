@@ -1,0 +1,72 @@
+name: Inspect CLEAR v1.6.0 CircleCI run 4
+
+on:
+  push:
+    branches:
+      - automation/inspect-clear-v16-circleci-run4
+
+permissions:
+  contents: read
+
+jobs:
+  inspect:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Inspect CircleCI tag-triggered release workflow
+        shell: bash
+        env:
+          CIRCLECI_API_TOKEN: ${{ secrets.CIRCLECI_API_TOKEN }}
+          CIRCLECI_PROJECT_ID: f969699e-a075-4797-8d0b-460fa6127dcb
+          RELEASE_TAG: clear-v1.6.0
+          RELEASE_SHA: 67450befb4ecd0b9298ca1c3235d71b18b79af4d
+        run: |
+          set -euo pipefail
+          test -n "${CIRCLECI_API_TOKEN:-}" || {
+            echo "CIRCLECI_API_TOKEN is missing."
+            exit 1
+          }
+          auth=(-H "Authorization: Bearer $CIRCLECI_API_TOKEN" -H "Accept: application/json")
+
+          run_json=""
+          run_id=""
+          for attempt in $(seq 1 10); do
+            run_json="$(curl --fail-with-body --silent --show-error "${auth[@]}" \
+              "https://circleci.com/api/v3/runs?filter%5Bproject_id%5D=$CIRCLECI_PROJECT_ID&page%5Blimit%5D=20")"
+            run_id="$(echo "$run_json" | jq -r --arg tag "$RELEASE_TAG" --arg sha "$RELEASE_SHA" \
+              '[.data[]? | select((tojson | contains($tag)) and (tojson | contains($sha)))] | first | .id // empty')"
+            [[ -n "$run_id" ]] && break
+            sleep 5
+          done
+          if [[ -z "$run_id" ]]; then
+            echo "No CircleCI run for exact release tag and commit $RELEASE_SHA was found."
+            exit 1
+          fi
+
+          run_detail="$(curl --fail-with-body --silent --show-error "${auth[@]}" \
+            "https://circleci.com/api/v3/runs/$run_id")"
+          workflows="$(curl --fail-with-body --silent --show-error "${auth[@]}" \
+            "https://circleci.com/api/v3/workflows?filter%5Brun_id%5D=$run_id&page%5Blimit%5D=20")"
+
+          echo "CIRCLECI RUN"
+          echo "$run_detail" | jq '{id:.data.id,number:.data.attributes.number,phase:.data.attributes.phase,current_outcome:.data.attributes.current_outcome,pre_workflow_errors:.data.attributes.pre_workflow_errors}'
+
+          workflow_id="$(echo "$workflows" | jq -r '.data[]? | select(.attributes.name=="android_play_internal_release_from_tag") | .id' | head -n 1)"
+          if [[ -z "$workflow_id" ]]; then
+            echo "The Android tag-release workflow is missing from this CircleCI run."
+            echo "$workflows" | jq '[.data[]? | {id:.id,name:.attributes.name,phase:.attributes.phase,current_outcome:.attributes.current_outcome}]'
+            exit 1
+          fi
+
+          jobs="$(curl --fail-with-body --silent --show-error "${auth[@]}" \
+            "https://circleci.com/api/v3/jobs?filter%5Bworkflow_id%5D=$workflow_id")"
+          echo "RELEASE WORKFLOW JOBS"
+          echo "$jobs" | jq '[.data[]? | {id:.id,number:.attributes.number,name:.attributes.name,phase:.attributes.phase,outcome:.attributes.outcome}]'
+
+          release_job_id="$(echo "$jobs" | jq -r '.data[]? | select(.attributes.name=="auto_release_android_play_internal") | .id' | head -n 1)"
+          if [[ -n "$release_job_id" ]]; then
+            release_detail="$(curl --fail-with-body --silent --show-error "${auth[@]}" \
+              "https://circleci.com/api/v3/jobs/$release_job_id")"
+            echo "ANDROID RELEASE JOB STEPS"
+            echo "$release_detail" | jq '[.data.attributes.parallel_executions[]?.steps[]? | {num:.num,name:.name,phase:.phase,outcome:.outcome,exit_code:.exit_code}]'
+          fi
