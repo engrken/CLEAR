@@ -1,0 +1,98 @@
+name: Diagnose failed CircleCI Android release job
+
+on:
+  push:
+    branches:
+      - automation/validate-clear-v16-circleci
+
+permissions:
+  contents: read
+
+jobs:
+  diagnose:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      CIRCLECI_API_TOKEN: ${{ secrets.CIRCLECI_API_TOKEN }}
+      CIRCLECI_JOB_ID: 007d234c-3c2d-4559-b97b-3e06f2df7bbb
+      CIRCLECI_PROJECT_SLUG: circleci/6ik8HFaSaoQH7G6TdNcPVu/XoJuxm8HRjMrmAfk5t3kEE
+    steps:
+      - name: Fetch CircleCI job metadata and failed step output
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ -z "${CIRCLECI_API_TOKEN:-}" ]]; then
+            echo "CIRCLECI_API_TOKEN secret is unavailable."
+            exit 1
+          fi
+          mkdir -p /tmp/circleci-diagnostic
+          curl -fsS \
+            -H "Circle-Token: ${CIRCLECI_API_TOKEN}" \
+            "https://circleci.com/api/v2/jobs/${CIRCLECI_JOB_ID}" \
+            -o /tmp/circleci-diagnostic/job.json
+          job_number="$(node -e 'const j=JSON.parse(require("node:fs").readFileSync(process.argv[1],"utf8")); if (!Number.isInteger(j.job_number)) throw new Error("CircleCI job number unavailable"); console.log(j.job_number);' /tmp/circleci-diagnostic/job.json)"
+          node -e 'const j=JSON.parse(require("node:fs").readFileSync(process.argv[1],"utf8")); console.log(JSON.stringify({name:j.name,job_number:j.job_number,status:j.status,project_id:j.project_id,pipeline_id:j.pipeline_id,workflow_id:j.workflow_id,started_at:j.started_at,stopped_at:j.stopped_at},null,2));' /tmp/circleci-diagnostic/job.json
+
+          # Legacy CircleCI job-step API exposes short-lived output URLs.
+          api_url="https://circleci.com/api/v1.1/project/${CIRCLECI_PROJECT_SLUG}/${job_number}"
+          api_status="$(curl -sS -o /tmp/circleci-diagnostic/steps.json -w '%{http_code}' \
+            -H "Circle-Token: ${CIRCLECI_API_TOKEN}" "${api_url}")"
+          echo "CircleCI step-output API HTTP status: ${api_status}"
+          if [[ "${api_status}" != "200" ]]; then
+            # Fall back to a useful failure message without printing headers or secrets.
+            node -e 'const s=require("node:fs").readFileSync(process.argv[1],"utf8"); console.log(s.slice(0,1200));' /tmp/circleci-diagnostic/steps.json
+            exit 0
+          fi
+
+          python3 - <<'PY'
+          import json, os, re, urllib.request
+          path = "/tmp/circleci-diagnostic/steps.json"
+          data = json.load(open(path, encoding="utf-8"))
+          steps = data.get("steps") or []
+          failures = []
+          for step in steps:
+              for action in step.get("actions") or []:
+                  failures.append({
+                      "step": step.get("name") or action.get("step"),
+                      "action": action.get("name"),
+                      "status": action.get("status"),
+                      "exit_code": action.get("exit_code"),
+                      "output_url": action.get("output_url"),
+                  })
+          print("CircleCI steps:")
+          for item in failures:
+              print(json.dumps({k:v for k,v in item.items() if k!="output_url"}))
+          failed = [x for x in failures if x.get("output_url") and (
+              x.get("exit_code") not in (None, 0) or str(x.get("status","")).lower() in ("failed","failure")
+          )]
+          if not failed:
+              failed = [x for x in failures if x.get("output_url")][-2:]
+          secret = os.environ.get("CIRCLECI_API_TOKEN","")
+          patterns = [
+              (re.compile(r"(?i)(EXPO_TOKEN|CIRCLECI_API_TOKEN|GOOGLE_APPLICATION_CREDENTIALS|private_key)\s*[:=]\s*\S+"), r"\1=[REDACTED]"),
+              (re.compile(r"-----BEGIN PRIVATE KEY-----.*?-----END PRIVATE KEY-----", re.S), "[REDACTED PRIVATE KEY]"),
+              (re.compile(r"\b[A-Za-z0-9_-]{48,}\b"), "[REDACTED_LONG_TOKEN]"),
+          ]
+          for item in failed:
+              print("\n=== FAILURE OUTPUT: " + str(item.get("step")) + " / " + str(item.get("action")) + " ===")
+              try:
+                  with urllib.request.urlopen(item["output_url"], timeout=20) as response:
+                      raw = response.read().decode("utf-8", "replace")
+              except Exception as exc:
+                  print("Could not download this step output: " + type(exc).__name__)
+                  continue
+              if secret:
+                  raw = raw.replace(secret, "[REDACTED_CIRCLECI_TOKEN]")
+              lines = raw.splitlines()
+              selected = []
+              for i, line in enumerate(lines):
+                  if re.search(r"(?i)error|failed|failure|exception|not found|invalid|denied|missing|refus|unauthorized|forbidden|timed out|unexpected", line):
+                      selected.extend(lines[max(0,i-2):min(len(lines),i+3)])
+              if not selected:
+                  selected = lines[-35:]
+              # Keep only the last 90 selected lines and redact credential-like values.
+              for line in selected[-90:]:
+                  for pattern, replacement in patterns:
+                      line = pattern.sub(replacement, line)
+                  print(line[:1200])
+          PY
