@@ -4,6 +4,9 @@ parameters:
   trigger_android_readonly_apk:
     type: boolean
     default: false
+  trigger_eas_workflow_inspection:
+    type: boolean
+    default: false
 
 jobs:
   web:
@@ -490,6 +493,93 @@ jobs:
               -F minimum_version_code="$minimum_version_code" \
               -F expected_git_sha="$tag_sha"
 
+  inspect_eas_workflow_run:
+    docker:
+      - image: cimg/node:22.23
+    working_directory: ~/project
+    steps:
+      - checkout
+      - restore_cache:
+          keys:
+            - v1-mobile-npm-{{ checksum "mobile/package-lock.json" }}
+      - run:
+          name: Install Expo dependencies for read-only EAS inspection
+          command: |
+            set -euo pipefail
+            cd mobile
+            npm install --package-lock-only --ignore-scripts --no-audit --no-fund
+            npm ci --no-audit --no-fund
+            git restore -- package-lock.json
+            npx expo config --type public --json > /tmp/clear-mobile-expo-config.json
+            node -e 'const c=JSON.parse(require("node:fs").readFileSync("/tmp/clear-mobile-expo-config.json","utf8")); if (!c.slug) throw new Error("Expo config did not resolve a project slug"); console.log("Expo config and plugins resolved for " + c.slug);'
+      - run:
+          name: Inspect existing EAS workflow run and production AAB (read-only)
+          command: |
+            set -euo pipefail
+            if [[ -z "$(printenv EXPO_TOKEN 2>/dev/null || true)" ]]; then
+              echo "Missing EXPO_TOKEN in CircleCI context clear-eas-release."
+              exit 1
+            fi
+
+            cd mobile
+            npx --yes eas-cli@28.4.1 workflow:view 01a27ea0-6e7a-73b9-8781-aa52f0f13ffd --json --non-interactive > /tmp/clear-eas-workflow-view.json
+
+            node -e '
+              const fs = require("node:fs");
+              const raw = JSON.parse(fs.readFileSync("/tmp/clear-eas-workflow-view.json", "utf8"));
+              const jobs = Array.isArray(raw.jobs) ? raw.jobs : [];
+              const cleanError = error => ({
+                title: typeof error?.title === "string" ? error.title : null,
+                message: typeof error?.message === "string" ? error.message : null
+              });
+              console.log("EAS WORKFLOW RUN");
+              console.log(JSON.stringify({
+                id: raw.id ?? null,
+                status: raw.status ?? null,
+                workflowFileName: raw.workflowFileName ?? raw.workflow?.fileName ?? null,
+                gitCommitHash: raw.gitCommitHash ?? null,
+                createdAt: raw.createdAt ?? null,
+                updatedAt: raw.updatedAt ?? null,
+                finishedAt: raw.finishedAt ?? null,
+                errors: Array.isArray(raw.errors) ? raw.errors.map(cleanError) : [],
+                jobs: jobs.map(job => ({
+                  id: job.id ?? null,
+                  key: job.key ?? null,
+                  name: job.name ?? job.jobName ?? null,
+                  type: job.type ?? null,
+                  status: job.status ?? null,
+                  errors: Array.isArray(job.errors) ? job.errors.map(cleanError) : []
+                }))
+              }, null, 2));
+              if (!raw.id || !Array.isArray(raw.jobs)) {
+                throw new Error("EAS workflow:view response did not include a run ID and jobs array.");
+              }
+            '
+
+            npx --yes eas-cli@28.4.1 build:list --platform android --build-profile production --distribution store --app-version 1.6.0 --git-commit-hash 2a36fef85e88de630b77df74b8f94f40a493c527 --limit 50 --json --non-interactive > /tmp/clear-eas-production-builds.json
+
+            node -e '
+              const fs = require("node:fs");
+              const raw = JSON.parse(fs.readFileSync("/tmp/clear-eas-production-builds.json", "utf8"));
+              const builds = Array.isArray(raw) ? raw : (raw.builds || raw.data || []);
+              if (!Array.isArray(builds)) throw new Error("EAS build:list response shape was unexpected.");
+              console.log("PRODUCTION ANDROID AAB BUILDS FOR EXACT RELEASE COMMIT");
+              console.log(JSON.stringify(builds.map(build => ({
+                id: build.id ?? null,
+                status: build.status ?? null,
+                platform: build.platform ?? null,
+                profile: build.buildProfile ?? build.build_profile ?? null,
+                distribution: build.distribution ?? null,
+                appVersion: build.appVersion ?? build.app_version ?? null,
+                versionCode: build.appBuildVersion ?? build.app_build_version ?? null,
+                gitCommitHash: build.gitCommitHash ?? build.git_commit_hash ?? null,
+                artifacts: {
+                  applicationArchiveUrl: build.artifacts?.applicationArchiveUrl ?? null,
+                  buildUrl: build.artifacts?.buildUrl ?? build.artifacts?.build_url ?? null
+                }
+              })), null, 2));
+            '
+
 workflows:
 
   android_play_internal_release_from_tag:
@@ -533,7 +623,10 @@ workflows:
               only: /^clear-v1\.6\.0$/
 
   starter:
-    unless: << pipeline.parameters.trigger_android_readonly_apk >>
+    unless:
+      or:
+        - << pipeline.parameters.trigger_android_readonly_apk >>
+        - << pipeline.parameters.trigger_eas_workflow_inspection >>
     jobs:
       - web:
           filters:
@@ -551,6 +644,12 @@ workflows:
           filters:
             tags:
               ignore: /.*/
+
+  inspect_eas_workflow:
+    when: << pipeline.parameters.trigger_eas_workflow_inspection >>
+    jobs:
+      - inspect_eas_workflow_run:
+          context: clear-eas-release
 
   release_android_readonly_apk:
     when: << pipeline.parameters.trigger_android_readonly_apk >>
