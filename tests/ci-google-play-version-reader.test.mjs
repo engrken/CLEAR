@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { collectVersionCodes } from '../scripts/ci/read-google-play-version-codes.mjs';
+import { collectVersionCodes, parseServiceAccountJson } from '../scripts/ci/read-google-play-version-codes.mjs';
 
 test('finds the highest uploaded versionCode across all Play tracks, bundles and APKs', () => {
   const result = collectVersionCodes({
@@ -33,4 +33,22 @@ test('fails closed on a malformed versionCode rather than guessing', () => {
 
 test('fails closed on unsafe integer version codes', () => {
   assert.throws(() => collectVersionCodes({ bundles: [{ versionCode: '9007199254740992' }] }), /unsafe versionCode/);
+});
+
+test('parses a raw Google service-account JSON secret from CircleCI', () => {
+  const key = {
+    type: 'service_account',
+    client_email: 'clear-play-reader@example-project.iam.gserviceaccount.com',
+    private_key: '-----BEGIN PRIVATE KEY-----\\nunit-test-only\\n-----END PRIVATE KEY-----\\n',
+  };
+  assert.deepEqual(parseServiceAccountJson(JSON.stringify(key)), key);
+});
+
+test('rejects missing or malformed raw service-account JSON', () => {
+  assert.throws(() => parseServiceAccountJson(''), /Missing GOOGLE_PLAY_SERVICE_ACCOUNT_JSON/);
+  assert.throws(() => parseServiceAccountJson('{not-json'), /not valid raw JSON/);
+});
+
+test('rejects JSON that is not a Google service-account key', () => {
+  assert.throws(() => parseServiceAccountJson(JSON.stringify({ client_email: 'x@example.com' })), /missing required service-account fields/);
 });

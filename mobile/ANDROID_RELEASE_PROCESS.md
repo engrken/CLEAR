@@ -31,24 +31,40 @@ The production build profile remains pinned to the production API. Student roste
 
 ## One-time CircleCI credential configuration
 
-The existing EXPO_TOKEN must remain in the restricted CircleCI Context named clear-eas-release.
+The existing `EXPO_TOKEN` must remain in the restricted CircleCI Context named `clear-eas-release`.
 
 Add one additional environment variable to that same context:
 
-GOOGLE_PLAY_SERVICE_ACCOUNT_JSON_B64
+`GOOGLE_PLAY_SERVICE_ACCOUNT_JSON`
 
-This is a base64-encoded copy of the Google Play service-account JSON key already assigned to the Expo Android app credentials. CircleCI uses it only to obtain an OAuth token and read Android Publisher API state. Expo retains its own stored service credential and uses it for the actual AAB submission. The JSON key and its base64 value must never be committed to Git, printed in CI logs, or pasted into chat.
+This value is the **raw JSON text** of a Google Cloud service-account key. No base64 conversion, PowerShell, terminal, Git clone or local workstation is required.
 
-On Windows PowerShell, generate the value without displaying it in the terminal by copying it directly to the clipboard:
+### Create a separate key for the existing Play service account
 
-~~~powershell
-$bytes = [System.IO.File]::ReadAllBytes("C:\Secure\clear-google-play-service-account.json")
-[Convert]::ToBase64String($bytes) | Set-Clipboard
-~~~
+Expo stores the key already assigned for Expo Submit encrypted on its servers. That stored key is used by Expo for Play submissions, but it is not provided back as a downloadable private-key file. Keep that Expo credential unchanged. <https://docs.expo.dev/app-signing/security/>
 
-Then open CircleCI → Organization Settings → Contexts → clear-eas-release, add GOOGLE_PLAY_SERVICE_ACCOUNT_JSON_B64, and paste the clipboard value as its secret environment variable. Restrict this context to the CLEAR project and authorized maintainers. Keep the original key file in a secure location and clear the clipboard after saving.
+For CircleCI's live version-code read, create a separate JSON key for the **same Google Cloud service account principal** already authorized for the CLEAR Play app:
 
-The service account must have Android Publisher API access to com.rupertbulquerin.clear. The key used for Expo Submit is already configured in Expo; the CircleCI variable is a secure copy for the automated read-only version query.
+1. Open the Google Cloud Console in a browser and select the Google Cloud project containing the service account used for CLEAR's Google Play access.
+2. Open **IAM & Admin → Service Accounts** and select that existing service account. Verify it is the same principal that has the Android Publisher access used for the CLEAR app.
+3. Open its **Keys** tab, choose **Add key → Create new key → JSON**, and download the JSON file. Creating another key for the same service-account principal does not replace or rotate the key already stored in Expo.
+4. Keep the downloaded key private. Open the downloaded JSON file in a trusted file viewer on a phone, tablet or computer and copy its complete contents, including the opening and closing braces. A separate workstation is not required. Do not paste it into ChatGPT, email, a public website, or this repository.
+
+The service account must already have access to the CLEAR Android application in Google Play Console and the Android Publisher API permissions required to read the app's tracks, uploaded app bundles and APKs. If the service account does not have that access, add the appropriate Play Console app permission before continuing.
+
+### Save the key in CircleCI using the browser
+
+1. Open the CircleCI web app for the CLEAR organization.
+2. Go to **Organization Settings → Contexts → clear-eas-release**.
+3. Choose **Add Environment Variable**.
+4. Set the name to `GOOGLE_PLAY_SERVICE_ACCOUNT_JSON`.
+5. Paste the complete raw JSON text as the value and save it.
+6. Keep the existing context restricted to the CLEAR project and authorized maintainers. Do not create a public context.
+
+CircleCI injects context variables only into authorized jobs at runtime. The release script parses the JSON in memory, never prints it, exchanges it for a short-lived OAuth token, reads Play state, and deletes its temporary Play inspection edit. The new JSON key is not committed to Git. <https://circleci.com/docs/guides/security/contexts/>
+
+Once the variable is saved, no local development environment is needed. Tell me that the CircleCI variable has been saved; I can verify the merged release configuration and create the `clear-v1.6.0` tag remotely on GitHub. That tag will start the automated validation/build/submission path.
+
 
 ## Upload certificate verification
 
@@ -79,7 +95,7 @@ The previously reported Play versionCode 17 is historical only. The earlier read
 
 ## Running the release
 
-After the automation PR is merged and GOOGLE_PLAY_SERVICE_ACCOUNT_JSON_B64 has been added to the clear-eas-release context, verify that the release tag has not already been created.
+After the automation PR is merged and GOOGLE_PLAY_SERVICE_ACCOUNT_JSON has been added to the clear-eas-release context, verify that the release tag has not already been created.
 
 The tag must point to the exact current main HEAD. From a clean local clone:
 
