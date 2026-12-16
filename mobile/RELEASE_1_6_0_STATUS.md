@@ -57,7 +57,7 @@ A legacy v1.6.0 read-only APK build completed successfully earlier, with EAS bui
 ## Not yet completed
 
 - Merge the automatic release pipeline PR after CI validation.
-- Create and push clear-v1.6.0 on the exact current main HEAD.
+- Create the `clear-v1.6.0` GitHub release from the exact current main HEAD using the browser after CI approval.
 - Build and inspect the signed v1.6.0 AAB through EAS.
 - Submit to Internal Testing and complete Google Play processing.
 - Perform device UAT using the Google Play-installed app.
