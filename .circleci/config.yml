@@ -524,6 +524,14 @@ jobs:
               exit 1
             fi
 
+            echo "Relevant release-context variable names (values are not read or displayed):"
+            env | cut -d= -f1 | grep -Ei '(GOOGLE|PLAY|SERVICE|ACCOUNT|CREDENTIAL)' | sort -u || true
+            for credential_var in GOOGLE_SERVICE_ACCOUNT_KEY_PATH GOOGLE_SERVICE_ACCOUNT_JSON GOOGLE_PLAY_SERVICE_ACCOUNT_JSON GOOGLE_PLAY_SERVICE_ACCOUNT_KEY GOOGLE_SERVICE_ACCOUNT_KEY; do
+              if [[ -n "${!credential_var:-}" ]]; then
+                echo "Credential variable present: $credential_var"
+              fi
+            done
+
             cd mobile
             workflow_id="01a27ea0-6e7a-73b9-8781-aa52f0f13ffd"
 
@@ -564,7 +572,7 @@ jobs:
               console.log("Existing AAB build ID: " + process.env.EXISTING_BUILD_ID);
             '
 
-            recovery_run_id="01a2812d-5355-77a3-a577-34fe2937e822"
+            recovery_run_id="01a2812f-db1a-7040-956e-9ed8d3dc6ec7"
             echo "READ-ONLY STATUS FOR EXISTING-AAB SUBMISSION RECOVERY: $recovery_run_id"
             npx --yes eas-cli@28.4.1 workflow:view "$recovery_run_id" --json --non-interactive > /tmp/clear-aab-recovery-view.json
             RECOVERY_RUN_ID="$recovery_run_id" node -e '
