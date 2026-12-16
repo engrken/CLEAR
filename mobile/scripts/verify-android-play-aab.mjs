@@ -8,7 +8,7 @@ import { pathToFileURL } from 'node:url';
 export function validateAndroidPlayAab(build, {
   expectedBuildId,
   expectedGitSha,
-  highestPlayCode,
+  minimumVersionCode,
   artifactPath,
 }) {
   const status = String(build?.status ?? '').toLowerCase();
@@ -35,7 +35,8 @@ export function validateAndroidPlayAab(build, {
     [appIdentifier === 'com.rupertbulquerin.clear', 'Android application ID does not match CLEAR.'],
     [appVersion === '1.6.0', 'App version is not 1.6.0.'],
     [/^[1-9][0-9]*$/.test(String(versionCode)) && Number.isSafeInteger(versionCode), 'Android versionCode is missing or invalid.'],
-    [Number.isSafeInteger(versionCode) && versionCode > highestPlayCode, 'AAB versionCode is not greater than the latest version uploaded to Google Play.'],
+    [Number.isSafeInteger(minimumVersionCode) && minimumVersionCode > 0, 'Minimum Android versionCode is missing or invalid.'],
+    [Number.isSafeInteger(versionCode) && Number.isSafeInteger(minimumVersionCode) && versionCode >= minimumVersionCode, 'AAB versionCode is below the minimum computed from EAS remote versioning and the last confirmed Play baseline.'],
     [gitSha === expectedGitSha.toLowerCase(), 'AAB source commit does not match the tagged source commit.'],
     [localAab ? (existsSync(localAab) && /\.aab$/i.test(localAab)) : (typeof artifactUrl === 'string' && /^https:\/\//i.test(artifactUrl) && /\.aab(?:$|[?#])/i.test(artifactUrl)), 'AAB artifact is missing, not local, or not an Android App Bundle.'],
   ];
@@ -45,9 +46,9 @@ export function validateAndroidPlayAab(build, {
 }
 
 function main() {
-  const [jsonPath, expectedBuildId, expectedGitSha, highestPlayCodeRaw, artifactPath] = process.argv.slice(2);
-  if (!jsonPath || !expectedBuildId || !expectedGitSha || !highestPlayCodeRaw) {
-    throw new Error('Usage: node verify-android-play-aab.mjs <build-json> <build-id> <expected-git-sha> <highest-play-version-code> [downloaded-aab-path]');
+  const [jsonPath, expectedBuildId, expectedGitSha, minimumVersionCodeRaw, artifactPath] = process.argv.slice(2);
+  if (!jsonPath || !expectedBuildId || !expectedGitSha || !minimumVersionCodeRaw) {
+    throw new Error('Usage: node verify-android-play-aab.mjs <build-json> <build-id> <expected-git-sha> <minimum-version-code> [downloaded-aab-path]');
   }
   if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(expectedBuildId)) {
     throw new Error('Build ID must be a UUID.');
@@ -55,18 +56,18 @@ function main() {
   if (!/^[0-9a-f]{40}$/i.test(expectedGitSha)) {
     throw new Error('Expected source commit must be a full 40-character Git SHA.');
   }
-  const highestPlayCode = Number(highestPlayCodeRaw);
-  if (!Number.isSafeInteger(highestPlayCode) || highestPlayCode < 1) {
-    throw new Error('Highest Play-uploaded versionCode must be a positive integer.');
+  const minimumVersionCode = Number(minimumVersionCodeRaw);
+  if (!Number.isSafeInteger(minimumVersionCode) || minimumVersionCode < 1) {
+    throw new Error('Minimum Android versionCode must be a positive integer.');
   }
   const raw = JSON.parse(readFileSync(jsonPath, 'utf8'));
   const build = raw?.build ?? raw?.data?.build ?? raw;
   const result = validateAndroidPlayAab(build, {
-    expectedBuildId, expectedGitSha, highestPlayCode, artifactPath,
+    expectedBuildId, expectedGitSha, minimumVersionCode, artifactPath,
   });
   console.log('PASS: exact EAS build verified for CLEAR Android 1.6.0 Google Play Internal Testing.');
   console.log('Build ID: ' + result.buildId);
-  console.log('Version code: ' + result.versionCode + ' (latest uploaded Play code: ' + highestPlayCode + ')');
+  console.log('Version code: ' + result.versionCode + ' (minimum required for this release: ' + minimumVersionCode + ')');
   console.log('Source commit: ' + result.gitSha);
   console.log('Package: ' + result.appIdentifier);
   console.log('Profile: production | Distribution: store | Platform: Android | Artifact: AAB');
