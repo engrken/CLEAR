@@ -584,14 +584,14 @@ jobs:
               },null,2));
               if (r.id !== process.env.RECOVERY_RUN_ID) throw new Error("Unexpected recovery EAS run ID.");
             '
+            echo "Querying EAS workflow runs (read-only)"
             npx --yes eas-cli@28.4.1 workflow:runs --limit 100 --json > /tmp/clear-eas-workflow-runs-latest.json
+            echo "EAS workflow-runs query completed; interpreting active run metadata."
             node -e '
               const fs=require("node:fs");
               const raw=JSON.parse(fs.readFileSync("/tmp/clear-eas-workflow-runs-latest.json","utf8"));
               const rows=Array.isArray(raw)?raw:(raw.runs||raw.data||[]);
-              const active=rows.filter(r=>["WAITING","IN_PROGRESS","NEW","ACTION_REQUIRED"].includes(String(r.status||"").toUpperCase()));
-              console.log("ACTIVE / QUEUED EAS WORKFLOW RUNS");
-              console.log(JSON.stringify(active.map(r=>({
+              const clean=rows.map(r=>({
                 id:r.id??null,
                 status:r.status??null,
                 workflowFileName:r.workflowFileName??null,
@@ -599,9 +599,14 @@ jobs:
                 createdAt:r.createdAt??null,
                 updatedAt:r.updatedAt??null,
                 gitCommitHash:r.gitCommitHash??null,
-                queueOrConcurrencyFields:Object.fromEntries(Object.entries(r).filter(([key])=>/wait|queue|concurr/i.test(key)))
-              })),null,2));
+                keys:Object.keys(r||{}).filter(k=>/wait|queue|concurr|group/i.test(k))
+              }));
+              console.log("TOTAL EAS WORKFLOW RUNS RETURNED: "+rows.length);
+              console.log("ACTIVE / QUEUED WORKFLOW RUNS");
+              console.log(JSON.stringify(clean.filter(r=>["WAITING","IN_PROGRESS","NEW","ACTION_REQUIRED"].includes(String(r.status||"").toUpperCase())),null,2));
+              if (rows.length===0) console.log("RAW RESPONSE KEYS: "+JSON.stringify(Object.keys(raw||{})));
             '
+            echo "EAS workflow-run queue diagnostics completed."
             recovery_job_ids="$(node -e 'const r=JSON.parse(require("node:fs").readFileSync("/tmp/clear-aab-recovery-view.json","utf8")); for(const j of (r.jobs||[])) if(j.id) console.log(j.id);')"
             while IFS= read -r job_id; do
               [[ -z "$job_id" ]] && continue
