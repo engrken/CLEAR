@@ -532,7 +532,7 @@ jobs:
             existing_build_id="94971882-778c-4ad4-b225-161a470c21c1"
             expected_aab_sha="2a36fef85e88de630b77df74b8f94f40a493c527"
             recovery_branch="automation/clear-v16-submit-existing-aab"
-            expected_recovery_sha="7d1e0bd8ed934f014dc4e3fc5e2b3e2749dcd2f8"
+            expected_recovery_sha="753a39ea7dd3bc57fd43b774d6a67131b0d9ba87"
 
             git fetch --no-tags origin "refs/heads/$recovery_branch"
             recovery_sha="$(git rev-parse FETCH_HEAD)"
@@ -564,7 +564,7 @@ jobs:
               console.log("Existing AAB build ID: " + process.env.EXISTING_BUILD_ID);
             '
 
-            recovery_run_id="01a27f16-9d40-70c5-8358-068c9df5379d"
+            recovery_run_id="01a27f69-508f-7659-adc2-873906eb5303"
             echo "READ-ONLY STATUS FOR EXISTING-AAB SUBMISSION RECOVERY: $recovery_run_id"
             npx --yes eas-cli@28.4.1 workflow:view "$recovery_run_id" --json --non-interactive > /tmp/clear-aab-recovery-view.json
             RECOVERY_RUN_ID="$recovery_run_id" node -e '
