@@ -22,7 +22,7 @@ A legacy v1.6.0 read-only APK build completed successfully earlier, with EAS bui
 1. Only Git tag clear-v1.6.0 is accepted for this static v1.6.0 release configuration.
 2. Tag must point to the exact current main HEAD.
 3. CircleCI runs web, mobile, financial-security and student-auth-security checks.
-4. CircleCI reads the live highest uploaded versionCode across Play tracks, bundles and APKs using the Android Publisher API, deletes its temporary inspection edit, and checks the EAS production remote counter.
+4. CircleCI reads the EAS production remote version counter and compares it against the last confirmed Play baseline (versionCode 17). It does not require Google Play Console or Android Publisher API access.
 5. CircleCI checks for existing EAS production/store builds from the exact source SHA and refuses duplicate AAB builds.
 6. The v1.6.0 source gate checks financial write restrictions, server-authorized roster policy, EAS profiles, internal-only submission and the approved Upload key fingerprint.
 7. Expo builds an Android App Bundle from the exact tag commit.
@@ -33,15 +33,15 @@ A legacy v1.6.0 read-only APK build completed successfully earlier, with EAS bui
 
 - EXPO_TOKEN already exists in the restricted CircleCI clear-eas-release context.
 - Google Play service-account JSON is already assigned to the Expo Android app credentials for Expo Submit.
-- **One remaining one-time setup for the automated Play API version check:** add GOOGLE_PLAY_SERVICE_ACCOUNT_JSON to the restricted CircleCI context clear-eas-release using the raw JSON contents of a separate key created for the same Google Cloud service-account principal. This can be done in the Google Cloud and CircleCI browser interfaces; no local workstation, terminal or base64 conversion is required. Keep the key private; never commit it to Git or paste it into chat.
+- No separate Google Cloud or Google Play credential is needed in CircleCI. The existing Expo EAS Play submission credential remains assigned and is used by Expo Submit. CircleCI only uses the existing EXPO_TOKEN to query EAS and dispatch the release workflow.
 - The EAS upload keystore fingerprint was previously confirmed against the Google Play Upload key certificate and is recorded as a public SHA-256 fingerprint in mobile/android-upload-certificate.sha256. The AAB signature is checked automatically before submission.
 
 ## Release counters
 
 - cli.appVersionSource remains remote.
 - build.production.autoIncrement remains enabled.
-- The production remote version must be at least the live highest Play-uploaded versionCode before a new build. The automation will not reset or lower the EAS counter.
-- The old reported Play baseline of versionCode 17 and unused APK build code 18 are historical only.
+- The production EAS remote version counter must be at least the last confirmed Play versionCode baseline (17). The next AAB must be at least `max(EAS remote versionCode, 17) + 1`. The automation will not reset or lower the EAS counter.
+- The prior read-only APK build code 18 was not uploaded to Play. The live Play maximum cannot be independently confirmed without authorized Play Console access; Google Play may reject the AAB if a newer versionCode has since been uploaded.
 - Re-running or retrying a release tag cannot silently create another AAB if an active or finished production/store build already exists for the exact source SHA.
 
 ## Security / deployment boundaries
@@ -50,14 +50,13 @@ A legacy v1.6.0 read-only APK build completed successfully earlier, with EAS bui
 - Student roster operations remain separately server-authorized and tenant-scoped.
 - No Prisma migration or Neon database change is part of this release.
 - The automation branch is disabled for Vercel Preview deployments.
-- The release tag dispatches EAS only after CircleCI test gates pass.
+- The release tag dispatches EAS only after CircleCI test gates and EAS remote-version checks pass; no direct Play API read is performed.
 - Expo Submit uses only the play-internal profile (track: internal, releaseStatus: completed).
 - The generic production submit profile remains releaseStatus: draft; no public Production upload or rollout is automated.
 
 ## Not yet completed
 
 - Merge the automatic release pipeline PR after CI validation.
-- Add GOOGLE_PLAY_SERVICE_ACCOUNT_JSON to CircleCI Context clear-eas-release.
 - Create and push clear-v1.6.0 on the exact current main HEAD.
 - Build and inspect the signed v1.6.0 AAB through EAS.
 - Submit to Internal Testing and complete Google Play processing.
