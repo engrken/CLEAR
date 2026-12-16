@@ -1,0 +1,71 @@
+name: CLEAR Android 1.6.0 — submit the existing verified AAB to Internal Testing
+run_name: CLEAR v1.6.0 existing AAB Internal submission recovery
+
+on:
+  workflow_dispatch:
+    inputs:
+      confirmation:
+        type: choice
+        description: Authorize the one-time submission of the already-built CLEAR 1.6.0 AAB to Google Play Internal Testing.
+        required: true
+        options:
+          - SUBMIT_EXISTING_CLEAR_V16_AAB_TO_INTERNAL
+
+concurrency:
+  group: clear-android-v16-existing-aab-internal-submit
+  cancel_in_progress: false
+  queue: single
+
+jobs:
+  verify_and_submit_existing_aab:
+    name: Verify and submit the existing production AAB
+    environment: production
+    env:
+      EXPO_DEBUG: "1"
+    steps:
+      - uses: eas/checkout
+
+      - uses: eas/download_build
+        id: download_aab
+        with:
+          build_id: 94971882-778c-4ad4-b225-161a470c21c1
+          extensions: [aab]
+
+      - name: Verify original build metadata and approved upload-key signature
+        run: |
+          set -euo pipefail
+          build_id="94971882-778c-4ad4-b225-161a470c21c1"
+          expected_git_sha="2a36fef85e88de630b77df74b8f94f40a493c527"
+          minimum_version_code="19"
+          artifact="${{ steps.download_aab.outputs.artifact_path }}"
+
+          test -n "$artifact"
+          test -f "$artifact"
+          command -v unzip >/dev/null
+          command -v openssl >/dev/null
+
+          npx --yes eas-cli@28.4.1 build:view "$build_id" --json > /tmp/clear-existing-aab-build.json
+
+          node scripts/verify-android-play-aab.mjs \
+            /tmp/clear-existing-aab-build.json \
+            "$build_id" \
+            "$expected_git_sha" \
+            "$minimum_version_code" \
+            "$artifact"
+
+          approved_fingerprint="$(tr -d '[:space:]:' < android-upload-certificate.sha256)"
+          node scripts/verify-android-upload-certificate.mjs "$artifact" "$approved_fingerprint"
+
+          echo "Pre-submit verification passed. This job will submit only the existing AAB shown above."
+
+      - name: Submit the same AAB directly through EAS CLI with diagnostics
+        run: |
+          set -euo pipefail
+          export EXPO_DEBUG="1"
+          npx --yes eas-cli@28.4.1 submit \
+            --platform android \
+            --profile play-internal \
+            --id 94971882-778c-4ad4-b225-161a470c21c1 \
+            --non-interactive \
+            --verbose \
+            --wait
