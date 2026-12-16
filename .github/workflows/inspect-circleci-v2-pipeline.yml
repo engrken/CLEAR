@@ -1,0 +1,42 @@
+name: Read CLEAR CircleCI pipeline 47 status
+
+on:
+  push:
+    branches:
+      - automation/peek-eas-run-stage
+
+permissions:
+  contents: read
+
+jobs:
+  inspect-v2:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Read pipeline, workflow, and job metadata without starting work
+        shell: bash
+        env:
+          CIRCLECI_API_TOKEN: ${{ secrets.CIRCLECI_API_TOKEN }}
+          CIRCLECI_PIPELINE_ID: d3ba5047-1bcb-4ed5-a0af-1d7ac7d424b6
+        run: |
+          set -euo pipefail
+          test -n "${CIRCLECI_API_TOKEN:-}" || exit 1
+          auth=(-H "Circle-Token: $CIRCLECI_API_TOKEN" -H "Accept: application/json")
+
+          pipeline="$(curl --fail-with-body --silent --show-error "${auth[@]}" \
+            "https://circleci.com/api/v2/pipeline/$CIRCLECI_PIPELINE_ID")"
+          echo "PIPELINE METADATA"
+          echo "$pipeline" | jq '{id,number,state,created_at,trigger,vcs:{branch:.vcs.branch,revision:.vcs.revision,provider:.vcs.provider,origin_repository_url:.vcs.origin_repository_url}}'
+
+          workflows="$(curl --fail-with-body --silent --show-error "${auth[@]}" \
+            "https://circleci.com/api/v2/pipeline/$CIRCLECI_PIPELINE_ID/workflow")"
+          echo "WORKFLOWS"
+          echo "$workflows" | jq '[.items[]? | {id,name,status,started_at,stopped_at}]'
+
+          while IFS=$'\t' read -r workflow_id workflow_name; do
+            [[ -z "$workflow_id" ]] && continue
+            jobs="$(curl --fail-with-body --silent --show-error "${auth[@]}" \
+              "https://circleci.com/api/v2/workflow/$workflow_id/job")"
+            echo "JOBS FOR $workflow_name"
+            echo "$jobs" | jq '[.items[]? | {id,name,status,job_number,started_at,stopped_at,web_url}]'
+          done < <(echo "$workflows" | jq -r '.items[]? | [.id,.name] | @tsv')
