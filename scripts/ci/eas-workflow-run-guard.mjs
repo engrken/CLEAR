@@ -1,4 +1,6 @@
 import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+import { pathToFileURL } from 'node:url';
 
 function normalizeRuns(raw) {
   if (Array.isArray(raw)) return raw;
@@ -55,7 +57,7 @@ function readFlag(name) {
   return process.argv[index + 1];
 }
 
-if (process.argv[1] && import.meta.url === new URL(`file://${process.argv[1]}`).href) {
+if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
   try {
     const workflowFileName = readFlag('--workflow');
     const expectedGitSha = readFlag('--commit');
