@@ -17,7 +17,7 @@ jobs:
         shell: bash
         env:
           CIRCLECI_API_TOKEN: ${{ secrets.CIRCLECI_API_TOKEN }}
-          INSPECTION_RUN_ID: 2223556f-a885-4431-8f8a-879f51f4b186
+          INSPECTION_RUN_ID: 017eed52-4ead-4fea-b441-739d125ddced
         run: |
           set -euo pipefail
           test -n "${CIRCLECI_API_TOKEN:-}" || exit 1
