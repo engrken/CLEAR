@@ -4,7 +4,7 @@
  * OpenSSL and unzip are used; no JDK installation is required.
  */
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, writeFileSync, rmSync } from 'node:fs';
+import { mkdtempSync, writeFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -41,23 +41,16 @@ export function verifyAndroidUploadCertificate(aabPath, expectedFingerprint) {
     const { signatureBlock, signatureFile } = findAabSignerEntries(listing);
     const blockPath = join(temp, 'signer.p7');
     const sfPath = join(temp, 'signer.sf');
-    const certsPath = join(temp, 'certificates.pem');
     const signerPath = join(temp, 'signer.pem');
 
     writeFileSync(blockPath, execFileSync('unzip', ['-p', aabPath, signatureBlock], { encoding: 'buffer' }));
     writeFileSync(sfPath, execFileSync('unzip', ['-p', aabPath, signatureFile], { encoding: 'buffer' }));
+    // Verify the detached CMS signature and extract the actual SignerInfo certificate.
     execFileSync('openssl', [
       'smime', '-verify', '-binary', '-inform', 'DER', '-in', blockPath,
-      '-content', sfPath, '-noverify', '-out', join(temp, 'verified-sf.bin'),
+      '-content', sfPath, '-noverify', '-signer', signerPath,
+      '-out', join(temp, 'verified-sf.bin'),
     ], { stdio: ['ignore', 'pipe', 'pipe'] });
-    execFileSync('openssl', [
-      'pkcs7', '-inform', 'DER', '-in', blockPath, '-print_certs', '-out', certsPath,
-    ], { stdio: ['ignore', 'pipe', 'pipe'] });
-
-    const certText = readFileSync(certsPath, 'utf8');
-    const firstCertificate = certText.match(/-----BEGIN CERTIFICATE-----[\s\S]+?-----END CERTIFICATE-----/);
-    if (!firstCertificate) throw new Error('AAB signing block did not contain an X.509 certificate.');
-    writeFileSync(signerPath, firstCertificate[0] + '\n');
     const fingerprintOutput = execFileSync('openssl', [
       'x509', '-in', signerPath, '-noout', '-fingerprint', '-sha256',
     ], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
