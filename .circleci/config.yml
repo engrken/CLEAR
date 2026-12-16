@@ -421,31 +421,31 @@ jobs:
             fi
             echo "Approved release source: $tag_sha"
       - run:
-          name: Reconcile live Google Play and EAS version codes
+          name: Verify EAS production version counter without Google Play Console access
           command: |
             set -euo pipefail
             if [[ -z "$(printenv EXPO_TOKEN 2>/dev/null || true)" ]]; then
               echo "Missing EXPO_TOKEN in CircleCI context clear-eas-release."
               exit 1
             fi
-            if [[ -z "$(printenv GOOGLE_PLAY_SERVICE_ACCOUNT_JSON 2>/dev/null || true)" ]]; then
-              echo "Missing GOOGLE_PLAY_SERVICE_ACCOUNT_JSON in CircleCI context clear-eas-release."
-              exit 1
-            fi
-            play_state="$(node scripts/ci/read-google-play-version-codes.mjs)"
-            highest_play_code="$(node -e 'const d=JSON.parse(process.argv[1]); if(!Number.isSafeInteger(d.highestVersionCode)||d.highestVersionCode<1) process.exit(2); process.stdout.write(String(d.highestVersionCode));' "$play_state")"
             tag_sha="$(git rev-parse "$CIRCLE_TAG^{commit}")"
             app_version="$(node -p "require('./mobile/app.json').expo.version")"
-            echo "Google Play uploaded version-code count: $(node -e 'process.stdout.write(String(JSON.parse(process.argv[1]).uploadedVersionCount))' "$play_state")"
-            echo "Highest uploaded Google Play versionCode: $highest_play_code"
             cd mobile
             remote_version_json="$(npx --yes eas-cli@28.4.1 build:version:get --platform android --profile production --json --non-interactive)"
             remote_version_code="$(node -e 'const d=JSON.parse(process.argv[1]); const n=Number(d.versionCode); if(!Number.isSafeInteger(n)||n<0) process.exit(2); process.stdout.write(String(n));' "$remote_version_json")"
             echo "EAS production remote versionCode: $remote_version_code"
-            if (( remote_version_code < highest_play_code )); then
-              echo "EAS remote version is behind the live Google Play maximum. Stop; do not reset or lower the counter automatically."
+            # Last confirmed Play upload was versionCode 17. We cannot read newer
+            # Play uploads from this developer account, so keep that historical
+            # floor explicit and let Expo's existing Play credential submit the AAB.
+            known_play_version_floor=17
+            if (( remote_version_code < known_play_version_floor )); then
+              echo "EAS production version counter is below the last confirmed Google Play versionCode 17."
+              echo "Stop; do not reset or lower the counter. An authorized EAS version reconciliation is required."
               exit 1
             fi
+            minimum_version_code=$(( remote_version_code > known_play_version_floor ? remote_version_code + 1 : known_play_version_floor + 1 ))
+            echo "Minimum accepted AAB versionCode for this run: $minimum_version_code"
+            echo "Note: this is based on EAS remote versioning and the last confirmed Play baseline, not a live Play Console query."
             builds_json="$(npx --yes eas-cli@28.4.1 build:list --platform android --build-profile production --distribution store --app-version "$app_version" --git-commit-hash "$tag_sha" --limit 50 --json --non-interactive)"
             node -e '
               const raw = JSON.parse(process.argv[1]);
@@ -499,7 +499,7 @@ jobs:
             fi
             echo "No existing EAS workflow run references this release commit."
             cd ..
-            CLEAR_ANDROID_V16_PLAY_VERSIONCODE_CONFIRMED=true node scripts/ci/android-v16-release-gate.mjs --play-internal
+            CLEAR_ANDROID_V16_EAS_VERSIONCODE_CONFIRMED=true node scripts/ci/android-v16-release-gate.mjs --play-internal
             cd mobile
             npx --yes eas-cli@28.4.1 workflow:validate .eas/workflows/clear-v16-play-internal-aab.yml --non-interactive
             npx --yes eas-cli@28.4.1 workflow:run .eas/workflows/clear-v16-play-internal-aab.yml \
@@ -507,7 +507,7 @@ jobs:
               --git-commit-hash "$tag_sha" \
               --non-interactive \
               -F confirmation=RELEASE_CLEAR_V16_PLAY_INTERNAL \
-              -F play_highest_version_code="$highest_play_code" \
+              -F minimum_version_code="$minimum_version_code" \
               -F expected_git_sha="$tag_sha"
 
 workflows:
