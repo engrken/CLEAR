@@ -1,0 +1,47 @@
+name: CLEAR Android v1.6.0 read-only UAT APK
+run_name: CLEAR Android v1.6.0 read-only UAT APK
+
+# Manual only. This workflow creates an internal APK for device UAT.
+# It never submits an AAB to Google Play and never triggers on push or PR.
+on:
+  workflow_dispatch:
+    inputs:
+      confirmation:
+        type: choice
+        description: Confirm that an internal Production-API read-only UAT APK may be built.
+        required: true
+        options:
+          - BUILD_CLEAR_V16_READONLY_APK
+
+# Prevent duplicate builds from racing the remote EAS version auto-increment.
+concurrency:
+  group: clear-android-v16-readonly-uat
+  cancel_in_progress: false
+  queue: single
+
+jobs:
+  release_preflight:
+    name: Enforce main-only release confirmation
+    steps:
+      - name: Verify main ref and explicit confirmation
+        run: |
+          set -euo pipefail
+          if [ "${{ github.ref_name }}" != "main" ]; then
+            echo "Only the exact main branch may produce this Production-API UAT APK."
+            echo "Connect the Expo project to GitHub and trigger with --git-branch main plus the full main commit SHA."
+            exit 1
+          fi
+          if [ "${{ inputs.confirmation }}" != "BUILD_CLEAR_V16_READONLY_APK" ]; then
+            echo "Explicit build confirmation is missing or invalid."
+            exit 1
+          fi
+          echo "Manual main-branch release confirmation passed."
+
+  build_android:
+    name: Build signed read-only internal APK
+    needs: [release_preflight]
+    type: build
+    params:
+      platform: android
+      profile: live-readonly-internal
+      message: CLEAR Android v1.6.0 read-only Production API UAT APK
