@@ -4,6 +4,7 @@ import { mkdtempSync, writeFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { validateAndroidPlayAab } from '../mobile/scripts/verify-android-play-aab.mjs';
+import { assertNoDuplicatePlayInternalWorkflowRun } from '../scripts/ci/check-eas-workflow-duplicate.mjs';
 
 const buildId = '2ce35d4a-5fe9-43db-903a-81387adcf275';
 const gitSha = '8bab11d15aa1aae3c2af0662f376329f070af311';
@@ -86,7 +87,6 @@ test('rejects an invalid minimum versionCode', () => {
 });
 
 
-import { assertNoDuplicatePlayInternalWorkflowRun } from '../scripts/ci/check-eas-workflow-duplicate.mjs';
 
 const playInternalWorkflowFile = 'clear-v16-play-internal-aab.yml';
 const otherRunSha = '144b8e6c3292c75fb160f79c04a818188d902c31';
