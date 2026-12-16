@@ -600,7 +600,7 @@ jobs:
               else
                 echo "Job logs not available yet for $job_id."
               fi
-            done <<< "$recovery_job_ids"
+            done \<<< "$recovery_job_ids"
             npx --yes eas-cli@28.4.1 submit:list --platform android --limit 10 --json --non-interactive > /tmp/clear-android-submit-list.json
             node -e '
               const fs=require("node:fs");
