@@ -95,7 +95,7 @@ The previously reported Play versionCode 17 is historical only. The earlier read
 
 ## Running the release
 
-After the automation PR is merged and GOOGLE_PLAY_SERVICE_ACCOUNT_JSON_B64 has been added to the clear-eas-release context, verify that the release tag has not already been created.
+After the automation PR is merged and GOOGLE_PLAY_SERVICE_ACCOUNT_JSON has been added to the clear-eas-release context, verify that the release tag has not already been created.
 
 The tag must point to the exact current main HEAD. From a clean local clone:
 
