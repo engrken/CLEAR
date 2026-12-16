@@ -120,17 +120,26 @@ async function playApi(accessToken, path, method = 'GET', body) {
   return responseJson(response, 'Google Play ' + method + ' ' + path);
 }
 
-export async function readGooglePlayVersionCodes(serviceAccountJsonBase64) {
-  if (typeof serviceAccountJsonBase64 !== 'string' || serviceAccountJsonBase64.trim() === '') {
-    throw new Error('Missing GOOGLE_PLAY_SERVICE_ACCOUNT_JSON_B64 in the restricted CircleCI context.');
+export function parseServiceAccountJson(serviceAccountJson) {
+  if (typeof serviceAccountJson !== 'string' || serviceAccountJson.trim() === '') {
+    throw new Error('Missing GOOGLE_PLAY_SERVICE_ACCOUNT_JSON in the restricted CircleCI context.');
   }
   let serviceAccount;
   try {
-    serviceAccount = JSON.parse(Buffer.from(serviceAccountJsonBase64.trim(), 'base64').toString('utf8'));
+    serviceAccount = JSON.parse(serviceAccountJson);
   } catch {
-    throw new Error('GOOGLE_PLAY_SERVICE_ACCOUNT_JSON_B64 is not valid base64-encoded service-account JSON.');
+    throw new Error('GOOGLE_PLAY_SERVICE_ACCOUNT_JSON is not valid raw JSON.');
   }
+  if (serviceAccount?.type !== 'service_account' ||
+      typeof serviceAccount.client_email !== 'string' ||
+      typeof serviceAccount.private_key !== 'string') {
+    throw new Error('GOOGLE_PLAY_SERVICE_ACCOUNT_JSON is missing required service-account fields.');
+  }
+  return serviceAccount;
+}
 
+export async function readGooglePlayVersionCodes(serviceAccountJson) {
+  const serviceAccount = parseServiceAccountJson(serviceAccountJson);
   const token = await getAccessToken(serviceAccount);
   const appPath = '/applications/' + encodeURIComponent(PACKAGE_NAME);
   const edit = await playApi(token, appPath + '/edits', 'POST', {});
@@ -173,7 +182,7 @@ export async function readGooglePlayVersionCodes(serviceAccountJsonBase64) {
 }
 
 async function main() {
-  const result = await readGooglePlayVersionCodes(process.env.GOOGLE_PLAY_SERVICE_ACCOUNT_JSON_B64);
+  const result = await readGooglePlayVersionCodes(process.env.GOOGLE_PLAY_SERVICE_ACCOUNT_JSON);
   process.stdout.write(JSON.stringify(result) + '\n');
 }
 
