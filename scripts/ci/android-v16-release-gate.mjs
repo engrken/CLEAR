@@ -198,7 +198,7 @@ if (!playWorkflow.includes('RELEASE_CLEAR_V16_PLAY_INTERNAL') ||
     !playWorkflow.includes('before_submit') ||
     !playWorkflow.includes('verify-android-play-aab.mjs') ||
     !playWorkflow.includes('verify-android-upload-certificate.mjs') ||
-    !playWorkflow.includes('inputs.play_highest_version_code') ||
+    !playWorkflow.includes('inputs.minimum_version_code') ||
     !playWorkflow.includes('inputs.expected_git_sha')) {
   blockers.push('Google Play workflow must build, verify exact AAB metadata and upload-key signature, then submit only to the Internal track');
 }
@@ -209,7 +209,7 @@ if (playInternalSubmit?.track !== 'internal' || playInternalSubmit?.releaseStatu
 }
 
 if (phase === 'play-internal') {
-  if (process.env.CLEAR_ANDROID_V16_PLAY_VERSIONCODE_CONFIRMED !== 'true') blockers.push('Live Google Play uploaded versionCodes and the EAS production remote version have not been reconciled');
+  if (process.env.CLEAR_ANDROID_V16_EAS_VERSIONCODE_CONFIRMED !== 'true') blockers.push('EAS production remote version counter has not been checked against the last confirmed Play baseline');
 }
 
 if (phase === 'production') {
