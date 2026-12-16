@@ -33,7 +33,7 @@ A legacy v1.6.0 read-only APK build completed successfully earlier, with EAS bui
 
 - EXPO_TOKEN already exists in the restricted CircleCI clear-eas-release context.
 - Google Play service-account JSON is already assigned to the Expo Android app credentials for Expo Submit.
-- **One remaining one-time setup for the automated Play API version check:** add GOOGLE_PLAY_SERVICE_ACCOUNT_JSON_B64 to the same restricted CircleCI context using a secure base64 copy of that service-account JSON. The JSON key must never be committed to Git or shared in chat.
+- **One remaining one-time setup for the automated Play API version check:** add GOOGLE_PLAY_SERVICE_ACCOUNT_JSON to the restricted CircleCI context clear-eas-release, using the raw JSON contents of a separate key created for the same Google Cloud service-account principal. No local workstation or base64 conversion is required. Keep this key private; never commit it to Git or paste it into chat.
 - The EAS upload keystore fingerprint was previously confirmed against the Google Play Upload key certificate and is recorded as a public SHA-256 fingerprint in mobile/android-upload-certificate.sha256. The AAB signature is checked automatically before submission.
 
 ## Release counters
