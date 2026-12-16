@@ -453,7 +453,7 @@ jobs:
               }
               console.log("No existing production/store AAB build was found for this release tag.");
             ' "$builds_json"
-            workflow_runs_json="$(npx --yes eas-cli@28.4.1 workflow:runs --workflow clear-v16-play-internal-aab.yml --limit 100 --json --non-interactive)"
+            workflow_runs_json="$(npx --yes eas-cli@28.4.1 workflow:runs --workflow clear-v16-play-internal-aab.yml --limit 100 --json)"
             workflow_run_ids="$(node -e '
               const raw = JSON.parse(process.argv[1]);
               const runs = Array.isArray(raw) ? raw : (raw.data?.runs || raw.runs || raw.data || []);
