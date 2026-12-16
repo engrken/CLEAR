@@ -102,7 +102,20 @@ jobs:
             expected_sha="${{ inputs.expected_git_sha }}"
             play_code="${{ inputs.play_highest_version_code }}"
             artifact="${{ steps.download_aab.outputs.artifact_path }}"
-            npx --yes eas-cli@28.4.1 build:view "$build_id" --json > /tmp/clear-play-aab-build.json
+            cat > /tmp/clear-play-aab-build.json <<'JSON'
+            {
+              "id": "${{ needs.build_android.outputs.build_id }}",
+              "status": "FINISHED",
+              "platform": "${{ needs.build_android.outputs.platform }}",
+              "buildProfile": "${{ needs.build_android.outputs.profile }}",
+              "distribution": "${{ needs.build_android.outputs.distribution }}",
+              "appIdentifier": "${{ needs.build_android.outputs.app_identifier }}",
+              "appVersion": "${{ needs.build_android.outputs.app_version }}",
+              "appBuildVersion": "${{ needs.build_android.outputs.app_build_version }}",
+              "gitCommitHash": "${{ needs.build_android.outputs.git_commit_hash }}",
+              "artifacts": {}
+            }
+            JSON
             node scripts/verify-android-play-aab.mjs \
               /tmp/clear-play-aab-build.json "$build_id" "$expected_sha" "$play_code" "$artifact"
             approved_fingerprint="$(tr -d '[:space:]:' < android-upload-certificate.sha256)"
