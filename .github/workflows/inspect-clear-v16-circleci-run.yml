@@ -1,0 +1,30 @@
+name: Inspect CLEAR v1.6.0 CircleCI run
+
+on:
+  push:
+    branches:
+      - automation/inspect-clear-v16-circleci-run
+
+permissions:
+  contents: read
+
+jobs:
+  inspect:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Read the CircleCI release run and its workflows
+        shell: bash
+        env:
+          CIRCLECI_API_TOKEN: ${{ secrets.CIRCLECI_API_TOKEN }}
+          RELEASE_RUN_ID: d72397f7-a61a-40a1-b51d-6d95c301054c
+        run: |
+          set -euo pipefail
+          test -n "${CIRCLECI_API_TOKEN:-}" || exit 1
+          auth=(-H "Authorization: Bearer $CIRCLECI_API_TOKEN" -H "Accept: application/json")
+          run_json="$(curl --fail-with-body --silent --show-error "${auth[@]}" "https://circleci.com/api/v3/runs/$RELEASE_RUN_ID")"
+          workflows_json="$(curl --fail-with-body --silent --show-error "${auth[@]}" "https://circleci.com/api/v3/workflows?filter%5Brun_id%5D=$RELEASE_RUN_ID&page%5Blimit%5D=20")"
+          echo "RUN"
+          echo "$run_json" | jq '{data:{id:.data.id,attributes:{number:.data.attributes.number,phase:.data.attributes.phase,current_outcome:.data.attributes.current_outcome,vcs:.data.attributes.vcs,pre_workflow_errors:.data.attributes.pre_workflow_errors}}}'
+          echo "WORKFLOWS"
+          echo "$workflows_json" | jq '[.data[]? | {id:.id,name:.attributes.name,phase:.attributes.phase,current_outcome:.attributes.current_outcome}]'
