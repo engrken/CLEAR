@@ -64,7 +64,7 @@ jobs:
           command: node scripts/ci/run-clear-acceptance.mjs
       - run:
           name: Test Google Play AAB pre-submission verifier
-          command: node --test tests/ci-android-play-aab.test.mjs
+          command: node --test tests/ci-android-play-aab.test.mjs tests/ci-google-play-version-reader.test.mjs tests/ci-android-upload-certificate.test.mjs
       - run:
           name: Test sanitized database health probe diagnostics
           command: node --experimental-strip-types --test tests/clear-health-probe.test.mjs
