@@ -1,4 +1,4 @@
-name: Dispatch guarded existing-AAB submission recovery # latest recovery error check # refresh 22:36
+name: Dispatch read-only EAS workflow status inspection # latest recovery error check # refresh 22:36
 
 on:
   push:
@@ -37,8 +37,8 @@ jobs:
                   checkout: {branch: $branch},
                   parameters: {
                     trigger_android_readonly_apk: false,
-                    trigger_eas_workflow_inspection: false,
-                    trigger_existing_aab_submit_recovery: true
+                    trigger_eas_workflow_inspection: true,
+                    trigger_existing_aab_submit_recovery: false
                   }
                 },
                 references: {
