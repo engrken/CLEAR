@@ -48,7 +48,7 @@ For CircleCI's live version-code read, create a separate JSON key for the **same
 1. Open the Google Cloud Console in a browser and select the Google Cloud project containing the service account used for CLEAR's Google Play access.
 2. Open **IAM & Admin → Service Accounts** and select that existing service account. Verify it is the same principal that has the Android Publisher access used for the CLEAR app.
 3. Open its **Keys** tab, choose **Add key → Create new key → JSON**, and download the JSON file. Creating another key for the same service-account principal does not replace or rotate the key already stored in Expo.
-4. Keep the downloaded key private. Open the JSON file in a trusted local file viewer/editor and copy its complete contents, including the opening and closing braces. Do not paste it into ChatGPT, email, a public website, or this repository.
+4. Keep the downloaded key private. Open the downloaded JSON file in a trusted file viewer on a phone, tablet or computer and copy its complete contents, including the opening and closing braces. A separate workstation is not required. Do not paste it into ChatGPT, email, a public website, or this repository.
 
 The service account must already have access to the CLEAR Android application in Google Play Console and the Android Publisher API permissions required to read the app's tracks, uploaded app bundles and APKs. If the service account does not have that access, add the appropriate Play Console app permission before continuing.
 
