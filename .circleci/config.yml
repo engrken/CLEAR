@@ -472,52 +472,12 @@ jobs:
               }
               console.log("No existing production/store AAB build was found for this release tag.");
             ' "$builds_json"
-            # Do not pass --workflow here: EAS does not register a workflow file
-            # in its project workflow list until its first run. Filtering by file
-            # name at this stage would fail the very first release attempt.
+            # EAS workflow:runs summaries include workflowFileName and gitCommitHash.
+            # Use the commit SHA directly; workflow:view performs a UUID-only GraphQL lookup
+            # and is unnecessary for this fail-closed duplicate check.
             workflow_runs_json="$(npx --yes eas-cli@28.4.1 workflow:runs --limit 100 --json)"
-            workflow_run_ids="$(node -e '
-              const raw = JSON.parse(process.argv[1]);
-              const runs = Array.isArray(raw) ? raw : (raw.data?.runs || raw.runs || raw.data || []);
-              if (!Array.isArray(runs)) throw new Error("EAS workflow:runs response shape was unexpected; refusing release.");
-              const matching = runs.filter(run => run && run.workflowFileName === "clear-v16-play-internal-aab.yml");
-              const ids = matching.map(run => run.id || run.workflowRunId || run.workflow_run_id).filter(id => typeof id === "string");
-              if (matching.length && ids.length !== matching.length) throw new Error("One or more matching Play Internal workflow runs have no readable ID; refusing release.");
-              console.log("Matching Play Internal workflow runs: " + matching.length);
-              process.stdout.write(ids.join("\n"));
-            ' "$workflow_runs_json")"
-            if [[ -n "$workflow_run_ids" ]]; then
-              while IFS= read -r workflow_run_id; do
-                [[ -z "$workflow_run_id" ]] && continue
-                npx --yes eas-cli@28.4.1 workflow:view "$workflow_run_id" --json --non-interactive > "/tmp/clear-eas-run-$workflow_run_id.json"
-                duplicate_sha="$(node -e '
-                  const fs = require("node:fs");
-                  const raw = JSON.parse(fs.readFileSync(process.argv[1], "utf8"));
-                  const stack = [raw];
-                  const shas = [];
-                  while (stack.length) {
-                    const value = stack.pop();
-                    if (!value || typeof value !== "object") continue;
-                    if (Array.isArray(value)) { stack.push(...value); continue; }
-                    for (const [key, item] of Object.entries(value)) {
-                      if ((key === "gitCommitHash" || key === "git_commit_hash") && typeof item === "string") shas.push(item.toLowerCase());
-                      if (item && typeof item === "object") stack.push(item);
-                    }
-                  }
-                  if (shas.length === 0) process.exit(3);
-                  process.stdout.write(shas.join("\n"));
-                ' "/tmp/clear-eas-run-$workflow_run_id.json")" || {
-                  echo "Could not verify the source SHA for previous EAS workflow run $workflow_run_id. Refusing to risk a duplicate release."
-                  exit 1
-                }
-                if grep -Fqi "$tag_sha" \<<< "$duplicate_sha"; then
-                  echo "EAS workflow $workflow_run_id already exists for this release commit. Refusing to dispatch a second build or submission."
-                  echo "Inspect the existing run in Expo before any retry."
-                  exit 1
-                fi
-              done \<<< "$workflow_run_ids"
-            fi
-            echo "No existing EAS workflow run references this release commit."
+            printf '%s' "$workflow_runs_json" > /tmp/clear-eas-workflow-runs.json
+            node ../scripts/ci/check-eas-workflow-duplicate.mjs /tmp/clear-eas-workflow-runs.json "$tag_sha"
             cd ..
             node scripts/ci/android-v16-release-gate.mjs --play-internal
             cd mobile
