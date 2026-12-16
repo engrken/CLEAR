@@ -22,14 +22,23 @@ jobs:
           set -euo pipefail
           test -n "${CIRCLECI_API_TOKEN:-}" || exit 1
           auth=(-H "Authorization: Bearer $CIRCLECI_API_TOKEN" -H "Accept: application/json")
-          workflows="$(curl --fail-with-body --silent --show-error "${auth[@]}" \
-            "https://circleci.com/api/v3/workflows?filter%5Brun_id%5D=$INSPECTION_RUN_ID&page%5Blimit%5D=20")"
-          workflow_id="$(echo "$workflows" | jq -r '.data[]? | select(.attributes.name=="inspect_eas_workflow") | .id' | head -n 1)"
-          test -n "$workflow_id" || {
-            echo "Read-only EAS inspection workflow is not visible yet."
+          workflow_id=""
+          workflows='{}'
+          for attempt in $(seq 1 12); do
+            workflows="$(curl --fail-with-body --silent --show-error "${auth[@]}" \
+              "https://circleci.com/api/v3/workflows?filter%5Brun_id%5D=$INSPECTION_RUN_ID&page%5Blimit%5D=20")"
+            workflow_id="$(echo "$workflows" | jq -r '.data[]? | select(.attributes.name=="inspect_eas_workflow") | .id' | head -n 1)"
+            if [[ -n "$workflow_id" ]]; then
+              break
+            fi
+            echo "CircleCI inspection workflow not visible yet (poll $attempt/12); checking the same run again."
+            sleep 5
+          done
+          if [[ -z "$workflow_id" ]]; then
+            echo "No inspect_eas_workflow appeared for CircleCI run $INSPECTION_RUN_ID."
             echo "$workflows" | jq '[.data[]? | {name:.attributes.name,phase:.attributes.phase,current_outcome:.attributes.current_outcome}]'
             exit 1
-          }
+          fi
           jobs="$(curl --fail-with-body --silent --show-error "${auth[@]}" \
             "https://circleci.com/api/v3/jobs?filter%5Bworkflow_id%5D=$workflow_id")"
           echo "READ-ONLY EAS INSPECTION JOB STATE"
