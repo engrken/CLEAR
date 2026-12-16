@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-const root = resolve(fileURLToPath(new URL('../..', import.meta.url)));
+const root = resolve(fileURLToPath(new URL('../', import.meta.url)));
 const verifier = join(root, 'scripts/ci/verify-android-play-aab.mjs');
 const buildId = '2ce35d4a-5fe9-43db-903a-81387adcf275';
 const gitSha = '8bab11d15aa1aae3c2af0662f376329f070af311';
