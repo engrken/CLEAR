@@ -420,11 +420,11 @@ jobs:
           name: Reconcile live Google Play and EAS version codes
           command: |
             set -euo pipefail
-            if [[ -z "$EXPO_TOKEN" ]]; then
+            if [[ -z "$(printenv EXPO_TOKEN 2>/dev/null || true)" ]]; then
               echo "Missing EXPO_TOKEN in CircleCI context clear-eas-release."
               exit 1
             fi
-            if [[ -z "$GOOGLE_PLAY_SERVICE_ACCOUNT_JSON_B64" ]]; then
+            if [[ -z "$(printenv GOOGLE_PLAY_SERVICE_ACCOUNT_JSON_B64 2>/dev/null || true)" ]]; then
               echo "Missing GOOGLE_PLAY_SERVICE_ACCOUNT_JSON_B64 in CircleCI context clear-eas-release."
               exit 1
             fi
