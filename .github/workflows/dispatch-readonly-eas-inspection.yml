@@ -1,4 +1,4 @@
-name: Dispatch read-only EAS workflow inspection
+name: Dispatch read-only EAS workflow inspection # refresh 22:36
 
 on:
   push:
