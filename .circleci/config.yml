@@ -513,7 +513,7 @@ jobs:
             npx expo config --type public --json > /tmp/clear-mobile-expo-config.json
             node -e 'const c=JSON.parse(require("node:fs").readFileSync("/tmp/clear-mobile-expo-config.json","utf8")); if (!c.slug) throw new Error("Expo config did not resolve a project slug"); console.log("Expo config and plugins resolved for " + c.slug);'
       - run:
-          name: Inspect existing EAS workflow run and production AAB (read-only)
+          name: Poll existing EAS workflow and exact-commit production AAB list (read-only)
           command: |
             set -euo pipefail
             if [[ -z "$(printenv EXPO_TOKEN 2>/dev/null || true)" ]]; then
@@ -522,39 +522,48 @@ jobs:
             fi
 
             cd mobile
-            npx --yes eas-cli@28.4.1 workflow:view 01a27ea0-6e7a-73b9-8781-aa52f0f13ffd --json --non-interactive > /tmp/clear-eas-workflow-view.json
+            workflow_id="01a27ea0-6e7a-73b9-8781-aa52f0f13ffd"
+            for attempt in $(seq 1 20); do
+              npx --yes eas-cli@28.4.1 workflow:view "$workflow_id" --json --non-interactive > /tmp/clear-eas-workflow-view.json
 
-            node -e '
-              const fs = require("node:fs");
-              const raw = JSON.parse(fs.readFileSync("/tmp/clear-eas-workflow-view.json", "utf8"));
-              const jobs = Array.isArray(raw.jobs) ? raw.jobs : [];
-              const cleanError = error => ({
-                title: typeof error?.title === "string" ? error.title : null,
-                message: typeof error?.message === "string" ? error.message : null
-              });
-              console.log("EAS WORKFLOW RUN");
-              console.log(JSON.stringify({
-                id: raw.id ?? null,
-                status: raw.status ?? null,
-                workflowFileName: raw.workflowFileName ?? raw.workflow?.fileName ?? null,
-                gitCommitHash: raw.gitCommitHash ?? null,
-                createdAt: raw.createdAt ?? null,
-                updatedAt: raw.updatedAt ?? null,
-                finishedAt: raw.finishedAt ?? null,
-                errors: Array.isArray(raw.errors) ? raw.errors.map(cleanError) : [],
-                jobs: jobs.map(job => ({
-                  id: job.id ?? null,
-                  key: job.key ?? null,
-                  name: job.name ?? job.jobName ?? null,
-                  type: job.type ?? null,
-                  status: job.status ?? null,
-                  errors: Array.isArray(job.errors) ? job.errors.map(cleanError) : []
-                }))
-              }, null, 2));
-              if (!raw.id || !Array.isArray(raw.jobs)) {
-                throw new Error("EAS workflow:view response did not include a run ID and jobs array.");
-              }
-            '
+              node -e '
+                const fs = require("node:fs");
+                const raw = JSON.parse(fs.readFileSync("/tmp/clear-eas-workflow-view.json", "utf8"));
+                const jobs = Array.isArray(raw.jobs) ? raw.jobs : [];
+                const cleanError = error => ({
+                  title: typeof error?.title === "string" ? error.title : null,
+                  message: typeof error?.message === "string" ? error.message : null
+                });
+                console.log("EAS WORKFLOW STATUS SNAPSHOT");
+                console.log(JSON.stringify({
+                  id: raw.id ?? null,
+                  status: raw.status ?? null,
+                  workflowFileName: raw.workflowFileName ?? null,
+                  gitCommitHash: raw.gitCommitHash ?? null,
+                  createdAt: raw.createdAt ?? null,
+                  updatedAt: raw.updatedAt ?? null,
+                  finishedAt: raw.finishedAt ?? null,
+                  errors: Array.isArray(raw.errors) ? raw.errors.map(cleanError) : [],
+                  jobs: jobs.map(job => ({
+                    key: job.key ?? null,
+                    name: job.name ?? job.jobName ?? null,
+                    type: job.type ?? null,
+                    status: job.status ?? null,
+                    errors: Array.isArray(job.errors) ? job.errors.map(cleanError) : []
+                  }))
+                }, null, 2));
+                if (!raw.id || !Array.isArray(raw.jobs)) {
+                  throw new Error("EAS workflow:view response did not include a run ID and jobs array.");
+                }
+              '
+
+              workflow_status="$(node -e 'const r=JSON.parse(require("node:fs").readFileSync("/tmp/clear-eas-workflow-view.json","utf8")); process.stdout.write(String(r.status || "UNKNOWN"));')"
+              echo "EAS workflow poll $attempt/20: $workflow_status"
+              if [[ "$workflow_status" != "IN_PROGRESS" ]]; then
+                break
+              fi
+              sleep 30
+            done
 
             npx --yes eas-cli@28.4.1 build:list --platform android --build-profile production --distribution store --app-version 1.6.0 --git-commit-hash 2a36fef85e88de630b77df74b8f94f40a493c527 --limit 50 --json --non-interactive > /tmp/clear-eas-production-builds.json
 
