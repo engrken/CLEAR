@@ -3,7 +3,7 @@ run_name: CLEAR Android v1.6.0 Internal release
 
 # CircleCI dispatches this workflow only after the exact main tag has passed
 # web, mobile, financial-security and student-auth-security gates and live
-# Google Play / EAS version reconciliation.
+# EAS remote version reconciliation and the last confirmed Play version floor.
 on:
   workflow_dispatch:
     inputs:
@@ -13,9 +13,9 @@ on:
         required: true
         options:
           - RELEASE_CLEAR_V16_PLAY_INTERNAL
-      play_highest_version_code:
+      minimum_version_code:
         type: string
-        description: Highest versionCode uploaded to any Google Play track, fetched by CircleCI immediately before dispatch.
+        description: Minimum versionCode computed from the EAS production remote counter and last confirmed Play baseline.
         required: true
       expected_git_sha:
         type: string
@@ -44,9 +44,9 @@ jobs:
             echo "The release confirmation input is invalid."
             exit 1
           fi
-          play_code="${{ inputs.play_highest_version_code }}"
-          if ! [[ "$play_code" =~ ^[1-9][0-9]*$ ]]; then
-            echo "The live Google Play highest versionCode is missing or invalid."
+          minimum_code="${{ inputs.minimum_version_code }}"
+          if ! [[ "$minimum_code" =~ ^[1-9][0-9]*$ ]]; then
+            echo "The minimum Android versionCode computed by CircleCI is missing or invalid."
             exit 1
           fi
           expected_sha="${{ inputs.expected_git_sha }}"
@@ -100,7 +100,7 @@ jobs:
             set -euo pipefail
             build_id="${{ needs.build_android.outputs.build_id }}"
             expected_sha="${{ inputs.expected_git_sha }}"
-            play_code="${{ inputs.play_highest_version_code }}"
+            minimum_code="${{ inputs.minimum_version_code }}"
             artifact="${{ steps.download_aab.outputs.artifact_path }}"
             cat > /tmp/clear-play-aab-build.json <<'JSON'
             {
@@ -117,7 +117,7 @@ jobs:
             }
             JSON
             node scripts/verify-android-play-aab.mjs \
-              /tmp/clear-play-aab-build.json "$build_id" "$expected_sha" "$play_code" "$artifact"
+              /tmp/clear-play-aab-build.json "$build_id" "$expected_sha" "$minimum_code" "$artifact"
             approved_fingerprint="$(tr -d '[:space:]:' < android-upload-certificate.sha256)"
             node scripts/verify-android-upload-certificate.mjs "$artifact" "$approved_fingerprint"
             echo "All pre-submission checks passed. EAS Submit will upload this exact AAB to the internal track."
