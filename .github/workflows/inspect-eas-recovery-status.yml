@@ -40,7 +40,7 @@ jobs:
           fi
 
           jobs="$(curl --fail-with-body --silent --show-error "${auth[@]}" \
-            "https://api.circleci.com/api/v3/jobs?filter%5Bworkflow_id%5D=$workflow_id")"
+            "https://circleci.com/api/v3/jobs?filter%5Bworkflow_id%5D=$workflow_id")"
           echo "GUARDED EXISTING-AAB RECOVERY JOB"
           echo "$jobs" | jq '[.data[]? | {id:.id,number:.attributes.number,name:.attributes.name,phase:.attributes.phase,outcome:.attributes.outcome}]'
           job_id="$(echo "$jobs" | jq -r '.data[]? | select(.attributes.name=="run_existing_aab_submit_recovery") | .id' | head -n 1)"
@@ -48,7 +48,7 @@ jobs:
 
           detail='{}'
           for attempt in $(seq 1 24); do
-            detail="$(curl --fail-with-body --silent --show-error "${auth[@]}" "https://api.circleci.com/api/v3/jobs/$job_id")"
+            detail="$(curl --fail-with-body --silent --show-error "${auth[@]}" "https://circleci.com/api/v3/jobs/$job_id")"
             phase="$(echo "$detail" | jq -r '.data.attributes.phase // empty')"
             outcome="$(echo "$detail" | jq -r '.data.attributes.outcome // empty')"
             echo "CircleCI recovery job state (poll $attempt/24): phase=$phase outcome=$outcome"
@@ -71,8 +71,8 @@ jobs:
             [[ -z "$step_num" ]] && continue
             echo "===== STEP $step_num: $step_name (stdout) ====="
             curl --silent --show-error "${auth[@]}" \
-              "https://api.circleci.com/api/v3/jobs/$job_id/stdout?filter%5Bexecution%5D=0&filter%5Bstep_num%5D=$step_num" | redact | tail -n 260 || true
+              "https://circleci.com/api/v3/jobs/$job_id/stdout?filter%5Bexecution%5D=0&filter%5Bstep_num%5D=$step_num" | redact | tail -n 260 || true
             echo "===== STEP $step_num: $step_name (stderr) ====="
             curl --silent --show-error "${auth[@]}" \
-              "https://api.circleci.com/api/v3/jobs/$job_id/stderr?filter%5Bexecution%5D=0&filter%5Bstep_num%5D=$step_num" | redact | tail -n 120 || true
+              "https://circleci.com/api/v3/jobs/$job_id/stderr?filter%5Bexecution%5D=0&filter%5Bstep_num%5D=$step_num" | redact | tail -n 120 || true
           done < <(echo "$detail" | jq -r '.data.attributes.parallel_executions[]?.steps[]? | [.num,.name] | @tsv')
