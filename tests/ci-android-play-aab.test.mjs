@@ -1,20 +1,15 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
 import { mkdtempSync, writeFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { join } from 'node:path';
+import { validateAndroidPlayAab } from '../mobile/scripts/verify-android-play-aab.mjs';
 
-const root = resolve(fileURLToPath(new URL('../', import.meta.url)));
-const verifier = join(root, 'scripts/ci/verify-android-play-aab.mjs');
 const buildId = '2ce35d4a-5fe9-43db-903a-81387adcf275';
 const gitSha = '8bab11d15aa1aae3c2af0662f376329f070af311';
 
-function verify(overrides = {}) {
-  const dir = mkdtempSync(join(tmpdir(), 'clear-play-aab-'));
-  const file = join(dir, 'build.json');
-  const build = {
+function fixture(overrides = {}) {
+  return {
     id: buildId,
     status: 'FINISHED',
     platform: 'ANDROID',
@@ -22,43 +17,65 @@ function verify(overrides = {}) {
     distribution: 'STORE',
     appIdentifier: 'com.rupertbulquerin.clear',
     appVersion: '1.6.0',
-    appBuildVersion: '18',
+    appBuildVersion: '19',
     gitCommitHash: gitSha,
-    artifacts: {
-      buildUrl: 'https://expo.dev/artifacts/eas/clear-v16-internal.aab'
-    },
-    ...overrides
+    artifacts: { buildUrl: 'https://expo.dev/artifacts/eas/clear-v16-internal.aab' },
+    ...overrides,
   };
-  writeFileSync(file, JSON.stringify(build));
+}
+
+function validate(overrides = {}, extra = {}) {
+  return validateAndroidPlayAab(fixture(overrides), {
+    expectedBuildId: buildId,
+    expectedGitSha: gitSha,
+    highestPlayCode: 18,
+    ...extra,
+  });
+}
+
+test('accepts the exact finished production/store AAB with a new Play versionCode', () => {
+  const result = validate();
+  assert.equal(result.buildId, buildId);
+  assert.equal(result.versionCode, 19);
+  assert.equal(result.profile, 'production');
+});
+
+test('accepts a downloaded local AAB path for artifact-level signature checks', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'clear-aab-test-'));
+  const file = join(dir, 'candidate.aab');
+  writeFileSync(file, 'unit-test-placeholder');
   try {
-    return execFileSync(process.execPath, [verifier, file, buildId, gitSha, '17'], { encoding: 'utf8' });
+    const result = validate({ artifacts: {} }, { artifactPath: file });
+    assert.equal(result.versionCode, 19);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
-}
-
-test('accepts the exact finished CLEAR 1.6.0 production AAB with a new Play versionCode', () => {
-  assert.match(verify(), /PASS: exact EAS build verified/);
 });
 
-test('rejects builds that have not finished', () => {
-  assert.throws(() => verify({ status: 'IN_PROGRESS' }), { status: 1 });
+test('rejects a build that has not finished', () => {
+  assert.throws(() => validate({ status: 'IN_PROGRESS' }), /not FINISHED/);
 });
 
 test('rejects APK artifacts', () => {
-  assert.throws(() => verify({
-    artifacts: { buildUrl: 'https://expo.dev/artifacts/eas/clear-v16.apk' }
-  }), { status: 1 });
+  assert.throws(() => validate({
+    artifacts: { buildUrl: 'https://expo.dev/artifacts/eas/clear-v16.apk' },
+  }), /not an Android App Bundle/);
 });
 
-test('rejects a build code already used in Google Play', () => {
-  assert.throws(() => verify({ appBuildVersion: '17' }), { status: 1 });
+test('rejects a versionCode already present in Google Play', () => {
+  assert.throws(() => validate({ appBuildVersion: '18' }), /not greater than/);
 });
 
-test('rejects a build from a different source commit', () => {
-  assert.throws(() => verify({ gitCommitHash: '144b8e6c3292c75fb160f79c04a818188d902c31' }), { status: 1 });
+test('rejects a different source commit', () => {
+  assert.throws(() => validate({
+    gitCommitHash: '144b8e6c3292c75fb160f79c04a818188d902c31',
+  }), /source commit/);
 });
 
 test('rejects the wrong EAS build profile', () => {
-  assert.throws(() => verify({ buildProfile: 'live-readonly-internal' }), { status: 1 });
+  assert.throws(() => validate({ buildProfile: 'live-readonly-internal' }), /profile/);
+});
+
+test('rejects the wrong Android package', () => {
+  assert.throws(() => validate({ appIdentifier: 'com.example.other' }), /application ID/);
 });

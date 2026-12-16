@@ -58,6 +58,10 @@ jobs:
         run: npm run build
       - name: Run source regression acceptance tests
         run: node scripts/ci/run-clear-acceptance.mjs
+      - name: Test automatic Google Play release guards
+        run: node --test tests/ci-android-play-aab.test.mjs tests/ci-google-play-version-reader.test.mjs tests/ci-android-upload-certificate.test.mjs
+      - name: Parse CircleCI tag-release configuration YAML
+        run: npx --yes prettier@3.6.2 --parser yaml .circleci/config.yml > /dev/null
       - name: Validate CLEAR AI premium access and security guards
         # No Gemini key, production database or external API call is used.
         run: node --experimental-strip-types --test tests/ai-officer-access.test.mjs
@@ -131,3 +135,7 @@ jobs:
         run: npm run typecheck
       - name: Lint Expo application
         run: npm run lint
+      - name: Parse automatic Google Play Internal EAS workflow YAML
+        run: npx --yes prettier@3.6.2 --parser yaml .eas/workflows/clear-v16-play-internal-aab.yml > /dev/null
+      - name: Run local Android v1.6.0 Google Play release safety gate
+        run: cd .. && CLEAR_ANDROID_V16_PLAY_VERSIONCODE_CONFIRMED=true node scripts/ci/android-v16-release-gate.mjs --play-internal

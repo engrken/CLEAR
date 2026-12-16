@@ -185,11 +185,22 @@ if (productionSubmit?.releaseStatus !== 'draft' || productionSubmit?.track === '
   blockers.push('The generic production submit profile must remain draft and must not target the public Production track');
 }
 const playWorkflow = read('mobile/.eas/workflows/clear-v16-play-internal-aab.yml');
-if (!playWorkflow.includes('profile: production') ||
+const approvedUploadFingerprint = 'C7169C0929348A3771A961315FEC28867C8A2DB4F1258DC1DB2CF8B23F41C1A5';
+const configuredUploadFingerprint = read('mobile/android-upload-certificate.sha256').replace(/[^a-f0-9]/gi, '').toUpperCase();
+if (configuredUploadFingerprint !== approvedUploadFingerprint) {
+  blockers.push('The static Play Upload key certificate fingerprint does not match the previously approved EAS upload key');
+}
+if (!playWorkflow.includes('RELEASE_CLEAR_V16_PLAY_INTERNAL') ||
+    !playWorkflow.includes('profile: production') ||
     !playWorkflow.includes('type: build') ||
-    !playWorkflow.includes('BUILD_CLEAR_V16_PLAY_INTERNAL_AAB') ||
-    /type:\s*submit|eas submit|auto-submit/.test(playWorkflow)) {
-  blockers.push('Google Play workflow must be manual, production-profile AAB build-only, with no automatic submission');
+    !playWorkflow.includes('type: submit') ||
+    !playWorkflow.includes('profile: play-internal') ||
+    !playWorkflow.includes('before_submit') ||
+    !playWorkflow.includes('verify-android-play-aab.mjs') ||
+    !playWorkflow.includes('verify-android-upload-certificate.mjs') ||
+    !playWorkflow.includes('inputs.play_highest_version_code') ||
+    !playWorkflow.includes('inputs.expected_git_sha')) {
+  blockers.push('Google Play workflow must build, verify exact AAB metadata and upload-key signature, then submit only to the Internal track');
 }
 
 const playInternalSubmit = eas.submit?.['play-internal']?.android;
@@ -198,8 +209,7 @@ if (playInternalSubmit?.track !== 'internal' || playInternalSubmit?.releaseStatu
 }
 
 if (phase === 'play-internal') {
-  if (process.env.CLEAR_ANDROID_V16_PLAY_VERSIONCODE_CONFIRMED !== 'true') blockers.push('Google Play highest versionCode and EAS production remote version have not been reconciled');
-  if (process.env.CLEAR_ANDROID_V16_UPLOAD_SIGNING_CONFIRMED !== 'true') blockers.push('Google Play Upload key fingerprint has not been confirmed against the EAS Android keystore');
+  if (process.env.CLEAR_ANDROID_V16_PLAY_VERSIONCODE_CONFIRMED !== 'true') blockers.push('Live Google Play uploaded versionCodes and the EAS production remote version have not been reconciled');
 }
 
 if (phase === 'production') {

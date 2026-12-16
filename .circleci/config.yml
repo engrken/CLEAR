@@ -4,24 +4,6 @@ parameters:
   trigger_android_readonly_apk:
     type: boolean
     default: false
-  trigger_android_play_internal_aab:
-    type: boolean
-    default: false
-  play_highest_version_code:
-    type: integer
-    default: 0
-  confirm_play_upload_key_match:
-    type: boolean
-    default: false
-  submit_android_play_internal:
-    type: boolean
-    default: false
-  android_aab_build_id:
-    type: string
-    default: ""
-  android_aab_expected_git_sha:
-    type: string
-    default: ""
 
 jobs:
   web:
@@ -82,7 +64,7 @@ jobs:
           command: node scripts/ci/run-clear-acceptance.mjs
       - run:
           name: Test Google Play AAB pre-submission verifier
-          command: node --test tests/ci-android-play-aab.test.mjs
+          command: node --test tests/ci-android-play-aab.test.mjs tests/ci-google-play-version-reader.test.mjs tests/ci-android-upload-certificate.test.mjs
       - run:
           name: Test sanitized database health probe diagnostics
           command: node --experimental-strip-types --test tests/clear-health-probe.test.mjs
@@ -162,6 +144,9 @@ jobs:
       - run:
           name: Lint Expo application
           command: cd mobile && npm run lint
+      - run:
+          name: Run local Android v1.6.0 Google Play release safety gate
+          command: CLEAR_ANDROID_V16_PLAY_VERSIONCODE_CONFIRMED=true node scripts/ci/android-v16-release-gate.mjs --play-internal
 
 
   student-auth-security:
@@ -363,10 +348,6 @@ jobs:
           name: Verify main branch and exact current main revision
           command: |
             set -euo pipefail
-            if [[ "<< pipeline.parameters.trigger_android_play_internal_aab >>" == "true" || "<< pipeline.parameters.submit_android_play_internal >>" == "true" ]]; then
-              echo "Do not combine the legacy APK action with a Google Play AAB build or submission."
-              exit 1
-            fi
             if [[ "${CIRCLE_BRANCH:-}" != "main" ]]; then
               echo "Android release dispatch is restricted to main."
               exit 1
@@ -400,143 +381,196 @@ jobs:
               --non-interactive \
               -F confirmation=BUILD_CLEAR_V16_READONLY_APK
 
-  run_expo_android_play_internal_aab:
+
+
+  auto_release_android_play_internal:
     docker:
       - image: cimg/node:22.23
     working_directory: ~/project
     steps:
       - checkout
       - run:
-          name: Verify main branch, current revision and exclusive Play AAB action
+          name: Verify exact v1.6.0 release tag points to current clean main
           command: |
             set -euo pipefail
-            if [[ "<< pipeline.parameters.trigger_android_readonly_apk >>" == "true" || "<< pipeline.parameters.submit_android_play_internal >>" == "true" ]]; then
-              echo "Run only one Android release action per pipeline: APK, Play AAB build, or Play submission."
+            expected_tag="clear-v1.6.0"
+            if [[ "$CIRCLE_TAG" != "$expected_tag" ]]; then
+              echo "Only the approved $expected_tag tag may start the v1.6.0 Google Play Internal release."
               exit 1
             fi
-            if [[ "${CIRCLE_BRANCH:-}" != "main" ]]; then
-              echo "Google Play AAB builds are restricted to main."
-              exit 1
-            fi
+            git fetch --no-tags --force origin "refs/tags/$CIRCLE_TAG:refs/tags/$CIRCLE_TAG"
+            tag_sha="$(git rev-parse "$CIRCLE_TAG^{commit}")"
             checked_out_sha="$(git rev-parse HEAD)"
             remote_main_sha="$(git ls-remote origin refs/heads/main | awk '{print $1}')"
-            if [[ -z "$remote_main_sha" || "$checked_out_sha" != "$remote_main_sha" ]]; then
-              echo "The tested checkout is not the current main HEAD. Refusing to dispatch."
+            if [[ -z "$remote_main_sha" || "$tag_sha" != "$checked_out_sha" || "$tag_sha" != "$remote_main_sha" ]]; then
+              echo "The release tag must point to the exact current main HEAD."
+              echo "Tag: $tag_sha"
+              echo "Checkout: $checked_out_sha"
+              echo "Main: $remote_main_sha"
+              exit 1
+            fi
+            app_version="$(node -p "require('./mobile/app.json').expo.version")"
+            if [[ "$expected_tag" != "clear-v$app_version" ]]; then
+              echo "Release tag version does not match mobile/app.json ($app_version)."
               exit 1
             fi
             if [[ -n "$(git status --porcelain)" ]]; then
-              echo "The CircleCI checkout is not clean; refusing to dispatch."
+              echo "Release checkout is not clean; refusing to create a release."
               git status --short
               exit 1
             fi
-            echo "Verified exact clean main revision: $checked_out_sha"
+            echo "Approved release source: $tag_sha"
       - run:
-          name: Reconcile Play and EAS version codes, signing confirmation, and v1.6 release gate
+          name: Reconcile live Google Play and EAS version codes
           command: |
             set -euo pipefail
-            if [[ -z "${EXPO_TOKEN:-}" ]]; then
-              echo "Missing EXPO_TOKEN. Configure it in the clear-eas-release CircleCI Context."
+            if [[ -z "$(printenv EXPO_TOKEN 2>/dev/null || true)" ]]; then
+              echo "Missing EXPO_TOKEN in CircleCI context clear-eas-release."
               exit 1
             fi
-            highest_play_code="<< pipeline.parameters.play_highest_version_code >>"
-            if ! [[ "$highest_play_code" =~ ^[1-9][0-9]*$ ]]; then
-              echo "Set play_highest_version_code to the latest versionCode uploaded to ANY Google Play track."
+            if [[ -z "$(printenv GOOGLE_PLAY_SERVICE_ACCOUNT_JSON_B64 2>/dev/null || true)" ]]; then
+              echo "Missing GOOGLE_PLAY_SERVICE_ACCOUNT_JSON_B64 in CircleCI context clear-eas-release."
               exit 1
             fi
-            if [[ "<< pipeline.parameters.confirm_play_upload_key_match >>" != "true" ]]; then
-              echo "Confirm the EAS Android keystore SHA-256 matches the Google Play Upload key before building."
-              exit 1
-            fi
+            play_state="$(node scripts/ci/read-google-play-version-codes.mjs)"
+            highest_play_code="$(node -e 'const d=JSON.parse(process.argv[1]); if(!Number.isSafeInteger(d.highestVersionCode)||d.highestVersionCode<1) process.exit(2); process.stdout.write(String(d.highestVersionCode));' "$play_state")"
+            tag_sha="$(git rev-parse "$CIRCLE_TAG^{commit}")"
+            app_version="$(node -p "require('./mobile/app.json').expo.version")"
+            echo "Google Play uploaded version-code count: $(node -e 'process.stdout.write(String(JSON.parse(process.argv[1]).uploadedVersionCount))' "$play_state")"
+            echo "Highest uploaded Google Play versionCode: $highest_play_code"
             cd mobile
             remote_version_json="$(npx --yes eas-cli@28.4.1 build:version:get --platform android --profile production --json --non-interactive)"
-            remote_version_code="$(node -e 'const d=JSON.parse(process.argv[1]); const n=Number(d.versionCode); if (!Number.isSafeInteger(n) || n < 0) process.exit(2); process.stdout.write(String(n));' "$remote_version_json")"
-            echo "Highest Google Play uploaded versionCode: $highest_play_code"
-            echo "Current EAS production remote versionCode: $remote_version_code"
+            remote_version_code="$(node -e 'const d=JSON.parse(process.argv[1]); const n=Number(d.versionCode); if(!Number.isSafeInteger(n)||n<0) process.exit(2); process.stdout.write(String(n));' "$remote_version_json")"
+            echo "EAS production remote versionCode: $remote_version_code"
             if (( remote_version_code < highest_play_code )); then
-              echo "EAS remote version is behind Google Play. Stop and reconcile it before building; do not lower or reset the counter."
+              echo "EAS remote version is behind the live Google Play maximum. Stop; do not reset or lower the counter automatically."
               exit 1
             fi
+            builds_json="$(npx --yes eas-cli@28.4.1 build:list --platform android --build-profile production --distribution store --app-version "$app_version" --git-commit-hash "$tag_sha" --limit 50 --json --non-interactive)"
+            node -e '
+              const raw = JSON.parse(process.argv[1]);
+              const builds = Array.isArray(raw) ? raw : (raw.builds || raw.data || []);
+              if (!Array.isArray(builds)) throw new Error("EAS build:list response shape was unexpected.");
+              const existing = builds.filter(b => ["NEW", "IN_QUEUE", "IN_PROGRESS", "PENDING_CANCEL", "FINISHED"].includes(String(b.status || "").toUpperCase()));
+              if (existing.length) {
+                throw new Error("An EAS production/store build already exists for this exact source commit. Refusing to create a duplicate AAB. Inspect Expo and Play submission history before retrying.");
+              }
+              console.log("No existing production/store AAB build was found for this release tag.");
+            ' "$builds_json"
+            workflow_runs_json="$(npx --yes eas-cli@28.4.1 workflow:runs --workflow clear-v16-play-internal-aab.yml --limit 100 --json)"
+            workflow_run_ids="$(node -e '
+              const raw = JSON.parse(process.argv[1]);
+              const runs = Array.isArray(raw) ? raw : (raw.data?.runs || raw.runs || raw.data || []);
+              if (!Array.isArray(runs)) throw new Error("EAS workflow:runs response shape was unexpected; refusing release.");
+              const ids = runs.map(run => run.id || run.workflowRunId || run.workflow_run_id).filter(id => typeof id === "string");
+              if (runs.length && ids.length !== runs.length) throw new Error("One or more EAS workflow runs have no readable ID; refusing release.");
+              process.stdout.write(ids.join("\n"));
+            ' "$workflow_runs_json")"
+            if [[ -n "$workflow_run_ids" ]]; then
+              while IFS= read -r workflow_run_id; do
+                [[ -z "$workflow_run_id" ]] && continue
+                npx --yes eas-cli@28.4.1 workflow:view "$workflow_run_id" --json --non-interactive > "/tmp/clear-eas-run-$workflow_run_id.json"
+                duplicate_sha="$(node -e '
+                  const fs = require("node:fs");
+                  const raw = JSON.parse(fs.readFileSync(process.argv[1], "utf8"));
+                  const stack = [raw];
+                  const shas = [];
+                  while (stack.length) {
+                    const value = stack.pop();
+                    if (!value || typeof value !== "object") continue;
+                    if (Array.isArray(value)) { stack.push(...value); continue; }
+                    for (const [key, item] of Object.entries(value)) {
+                      if ((key === "gitCommitHash" || key === "git_commit_hash") && typeof item === "string") shas.push(item.toLowerCase());
+                      if (item && typeof item === "object") stack.push(item);
+                    }
+                  }
+                  if (shas.length === 0) process.exit(3);
+                  process.stdout.write(shas.join("\n"));
+                ' "/tmp/clear-eas-run-$workflow_run_id.json")" || {
+                  echo "Could not verify the source SHA for previous EAS workflow run $workflow_run_id. Refusing to risk a duplicate release."
+                  exit 1
+                }
+                if grep -Fqi "$tag_sha" <<< "$duplicate_sha"; then
+                  echo "EAS workflow $workflow_run_id already exists for this release commit. Refusing to dispatch a second build or submission."
+                  echo "Inspect the existing run in Expo before any retry."
+                  exit 1
+                fi
+              done <<< "$workflow_run_ids"
+            fi
+            echo "No existing EAS workflow run references this release commit."
             cd ..
-            CLEAR_ANDROID_V16_PLAY_VERSIONCODE_CONFIRMED=true CLEAR_ANDROID_V16_UPLOAD_SIGNING_CONFIRMED=true node scripts/ci/android-v16-release-gate.mjs --play-internal
+            CLEAR_ANDROID_V16_PLAY_VERSIONCODE_CONFIRMED=true node scripts/ci/android-v16-release-gate.mjs --play-internal
             cd mobile
+            npx --yes eas-cli@28.4.1 workflow:validate .eas/workflows/clear-v16-play-internal-aab.yml --non-interactive
             npx --yes eas-cli@28.4.1 workflow:run .eas/workflows/clear-v16-play-internal-aab.yml \
               --git-branch main \
-              --git-commit-hash "$(git -C .. rev-parse HEAD)" \
+              --git-commit-hash "$tag_sha" \
               --non-interactive \
-              -F confirmation=BUILD_CLEAR_V16_PLAY_INTERNAL_AAB
-
-  submit_expo_android_play_internal:
-    docker:
-      - image: cimg/node:22.23
-    working_directory: ~/project
-    steps:
-      - checkout
-      - run:
-          name: Verify main branch and exclusive Play submission action
-          command: |
-            set -euo pipefail
-            if [[ "<< pipeline.parameters.trigger_android_readonly_apk >>" == "true" || "<< pipeline.parameters.trigger_android_play_internal_aab >>" == "true" ]]; then
-              echo "Run only one Android release action per pipeline: APK, Play AAB build, or Play submission."
-              exit 1
-            fi
-            if [[ "${CIRCLE_BRANCH:-}" != "main" ]]; then
-              echo "Google Play submissions are restricted to main."
-              exit 1
-            fi
-            checked_out_sha="$(git rev-parse HEAD)"
-            remote_main_sha="$(git ls-remote origin refs/heads/main | awk '{print $1}')"
-            if [[ -z "$remote_main_sha" || "$checked_out_sha" != "$remote_main_sha" ]]; then
-              echo "The tested checkout is not the current main HEAD. Refusing to submit."
-              exit 1
-            fi
-            if [[ -n "$(git status --porcelain)" ]]; then
-              echo "The CircleCI checkout is not clean; refusing to submit."
-              git status --short
-              exit 1
-            fi
-            echo "Verified exact clean main revision: $checked_out_sha"
-      - run:
-          name: Submit only the explicitly selected AAB to Google Play Internal Testing
-          command: |
-            set -euo pipefail
-            if [[ -z "${EXPO_TOKEN:-}" ]]; then
-              echo "Missing EXPO_TOKEN. Configure it in the clear-eas-release CircleCI Context."
-              exit 1
-            fi
-            build_id="<< pipeline.parameters.android_aab_build_id >>"
-            expected_git_sha="<< pipeline.parameters.android_aab_expected_git_sha >>"
-            highest_play_code="<< pipeline.parameters.play_highest_version_code >>"
-            if ! [[ "$build_id" =~ ^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$ ]]; then
-              echo "Provide the exact verified EAS Android AAB build ID in android_aab_build_id."
-              exit 1
-            fi
-            if ! [[ "$expected_git_sha" =~ ^[0-9a-fA-F]{40}$ ]]; then
-              echo "Provide the exact 40-character source commit SHA from the completed EAS AAB build."
-              exit 1
-            fi
-            if ! [[ "$highest_play_code" =~ ^[1-9][0-9]*$ ]]; then
-              echo "Set play_highest_version_code to the latest versionCode uploaded to ANY Play track."
-              exit 1
-            fi
-            cd mobile
-            echo "Inspecting selected EAS build before submission: $build_id"
-            npx --yes eas-cli@28.4.1 build:view "$build_id" --json > /tmp/clear-play-aab-build.json
-            node ../scripts/ci/verify-android-play-aab.mjs /tmp/clear-play-aab-build.json "$build_id" "$expected_git_sha" "$highest_play_code"
-            echo "Submitting the selected, verified build to Google Play Internal Testing only."
-            npx --yes eas-cli@28.4.1 submit --platform android --profile play-internal --id "$build_id" --non-interactive --wait
+              -F confirmation=RELEASE_CLEAR_V16_PLAY_INTERNAL \
+              -F play_highest_version_code="$highest_play_code" \
+              -F expected_git_sha="$tag_sha"
 
 workflows:
-  starter:
-    unless:
-      or:
-        - << pipeline.parameters.trigger_android_readonly_apk >>
-        - << pipeline.parameters.trigger_android_play_internal_aab >>
-        - << pipeline.parameters.submit_android_play_internal >>
+
+  android_play_internal_release_from_tag:
     jobs:
-      - web
-      - mobile
-      - financial-security
-      - student-auth-security
+      - web:
+          filters:
+            branches:
+              ignore: /.*/
+            tags:
+              only: /^clear-v1\.6\.0$/
+      - mobile:
+          filters:
+            branches:
+              ignore: /.*/
+            tags:
+              only: /^clear-v1\.6\.0$/
+      - financial-security:
+          filters:
+            branches:
+              ignore: /.*/
+            tags:
+              only: /^clear-v1\.6\.0$/
+      - student-auth-security:
+          filters:
+            branches:
+              ignore: /.*/
+            tags:
+              only: /^clear-v1\.6\.0$/
+      - auto_release_android_play_internal:
+          context: clear-eas-release
+          serial-group: engrken/CLEAR/android-play-internal-v1.6.0
+          requires:
+            - web
+            - mobile
+            - financial-security
+            - student-auth-security
+          filters:
+            branches:
+              ignore: /.*/
+            tags:
+              only: /^clear-v1\.6\.0$/
+
+  starter:
+    unless: << pipeline.parameters.trigger_android_readonly_apk >>
+    jobs:
+      - web:
+          filters:
+            tags:
+              ignore: /.*/
+      - mobile:
+          filters:
+            tags:
+              ignore: /.*/
+      - financial-security:
+          filters:
+            tags:
+              ignore: /.*/
+      - student-auth-security:
+          filters:
+            tags:
+              ignore: /.*/
 
   release_android_readonly_apk:
     when: << pipeline.parameters.trigger_android_readonly_apk >>
@@ -553,32 +587,3 @@ workflows:
             - financial-security
             - student-auth-security
 
-  release_android_play_internal_aab:
-    when: << pipeline.parameters.trigger_android_play_internal_aab >>
-    jobs:
-      - web
-      - mobile
-      - financial-security
-      - student-auth-security
-      - run_expo_android_play_internal_aab:
-          context: clear-eas-release
-          requires:
-            - web
-            - mobile
-            - financial-security
-            - student-auth-security
-
-  submit_android_play_internal:
-    when: << pipeline.parameters.submit_android_play_internal >>
-    jobs:
-      - web
-      - mobile
-      - financial-security
-      - student-auth-security
-      - submit_expo_android_play_internal:
-          context: clear-eas-release
-          requires:
-            - web
-            - mobile
-            - financial-security
-            - student-auth-security
