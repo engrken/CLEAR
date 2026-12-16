@@ -58,6 +58,8 @@ jobs:
         run: npm run build
       - name: Run source regression acceptance tests
         run: node scripts/ci/run-clear-acceptance.mjs
+      - name: Test automatic Google Play release guards
+        run: node --test tests/ci-android-play-aab.test.mjs tests/ci-google-play-version-reader.test.mjs tests/ci-android-upload-certificate.test.mjs
       - name: Validate CLEAR AI premium access and security guards
         # No Gemini key, production database or external API call is used.
         run: node --experimental-strip-types --test tests/ai-officer-access.test.mjs
@@ -131,3 +133,5 @@ jobs:
         run: npm run typecheck
       - name: Lint Expo application
         run: npm run lint
+      - name: Validate automatic Google Play Internal EAS workflow
+        run: npx --yes eas-cli@28.4.1 workflow:validate .eas/workflows/clear-v16-play-internal-aab.yml --non-interactive
