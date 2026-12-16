@@ -524,31 +524,50 @@ jobs:
             cd mobile
             workflow_id="01a27ea0-6e7a-73b9-8781-aa52f0f13ffd"
 
-            submit_job_id="01a27ee2-34fe-78c2-88fc-e1eb9daeef01"
-            echo "READ-ONLY EAS SUBMIT JOB LOGS FOR $submit_job_id"
-            npx --yes eas-cli@28.4.1 workflow:logs "$submit_job_id" --json --non-interactive > /tmp/clear-eas-submit-logs.json
+            # Recovery preflight: reuse the original successful AAB; never run a build here.
+            release_run_id="01a27ea0-6e7a-73b9-8781-aa52f0f13ffd"
+            existing_build_id="94971882-778c-4ad4-b225-161a470c21c1"
+            expected_aab_sha="2a36fef85e88de630b77df74b8f94f40a493c527"
+            recovery_branch="automation/clear-v16-submit-existing-aab"
+            expected_recovery_sha="7d1e0bd8ed934f014dc4e3fc5e2b3e2749dcd2f8"
+
+            git fetch --no-tags origin "refs/heads/$recovery_branch"
+            recovery_sha="$(git rev-parse FETCH_HEAD)"
+            if [[ "$recovery_sha" != "$expected_recovery_sha" ]]; then
+              echo "Recovery branch moved unexpectedly; refusing to dispatch."
+              echo "Expected: $expected_recovery_sha"
+              echo "Actual:   $recovery_sha"
+              exit 1
+            fi
+
+            mkdir -p .eas/workflows
+            git show "$recovery_sha:mobile/.eas/workflows/clear-v16-submit-existing-aab.yml" > .eas/workflows/clear-v16-submit-existing-aab.yml
+
+            npx --yes eas-cli@28.4.1 workflow:validate .eas/workflows/clear-v16-submit-existing-aab.yml --non-interactive
+
+            npx --yes eas-cli@28.4.1 workflow:view "$release_run_id" --json --non-interactive > /tmp/clear-original-release-run.json
             node -e '
               const fs=require("node:fs");
-              const raw=JSON.parse(fs.readFileSync("/tmp/clear-eas-submit-logs.json","utf8"));
-              const redact = value => String(value)
-                .replace(/(EXPO_TOKEN|GOOGLE_PLAY[^\\s=]*|[A-Z0-9_]*SECRET)\\s*[:=]\\s*[^\\s]+/gi, "$1=[REDACTED]")
-                .replace(/-----BEGIN [A-Z ]*PRIVATE KEY-----[\\s\\S]*?-----END [A-Z ]*PRIVATE KEY-----/g, "[PRIVATE KEY REDACTED]");
-              console.log("EAS SUBMIT LOG RESPONSE TYPE: " + (Array.isArray(raw) ? "array" : typeof raw));
-              if (raw && typeof raw === "object") {
-                for (const [jobId, lines] of Object.entries(raw)) {
-                  console.log("EAS job " + jobId);
-                  if (!Array.isArray(lines)) {
-                    console.log(redact(JSON.stringify(lines)));
-                    continue;
-                  }
-                  for (const line of lines.slice(-200)) {
-                    console.log((line.time ? line.time + " " : "") + redact(line.msg ?? JSON.stringify(line)));
-                  }
-                }
-              } else {
-                console.log(redact(JSON.stringify(raw)));
-              }
-            '
+              const r=JSON.parse(fs.readFileSync("/tmp/clear-original-release-run.json","utf8"));
+              const jobs=Array.isArray(r.jobs)?r.jobs:[];
+              const build=jobs.find(j=>j.key==="build_android");
+              const submit=jobs.find(j=>j.key==="submit_android");
+              const sha=String(r.gitCommitHash||"").toLowerCase();
+              if (sha !== process.env.EXPECTED_AAB_SHA) throw new Error("Original EAS run source SHA mismatch.");
+              if (String(r.status||"").toUpperCase() !== "FAILURE") throw new Error("Original EAS workflow is not terminal FAILURE; refusing recovery submission.");
+              if (String(build?.status||"").toUpperCase() !== "SUCCESS") throw new Error("Original AAB build is not SUCCESS; refusing recovery submission.");
+              if (String(submit?.status||"").toUpperCase() !== "FAILURE") throw new Error("Original submit job is not terminal FAILURE; refusing a second submit attempt.");
+              console.log("Recovery guard passed: exact original source, build SUCCESS, original submit FAILURE.");
+              console.log("Existing AAB build ID: " + process.env.EXISTING_BUILD_ID);
+            ' EXPECTED_AAB_SHA="$expected_aab_sha" EXISTING_BUILD_ID="$existing_build_id"
+
+            echo "Dispatching a direct EAS CLI submit of the existing AAB only. No build job exists in this recovery workflow."
+            npx --yes eas-cli@28.4.1 workflow:run .eas/workflows/clear-v16-submit-existing-aab.yml \
+              --git-branch "$recovery_branch" \
+              --git-commit-hash "$recovery_sha" \
+              --non-interactive \
+              -F confirmation=SUBMIT_EXISTING_CLEAR_V16_AAB_TO_INTERNAL
+
 
 workflows:
 
