@@ -32,5 +32,5 @@ jobs:
           set -euo pipefail
           circleci config validate .circleci/config.yml --next --json
 
-      - name: Run Android and EAS workflow duplicate guard tests
+      - name: Run Android and fail-closed EAS workflow duplicate guard tests
         run: node --test tests/ci-android-play-aab.test.mjs
