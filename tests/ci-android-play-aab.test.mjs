@@ -28,7 +28,7 @@ function validate(overrides = {}, extra = {}) {
   return validateAndroidPlayAab(fixture(overrides), {
     expectedBuildId: buildId,
     expectedGitSha: gitSha,
-    minimumVersionCode: 18,
+    minimumVersionCode: 19,
     ...extra,
   });
 }
