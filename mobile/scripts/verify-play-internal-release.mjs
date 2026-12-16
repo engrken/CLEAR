@@ -48,7 +48,8 @@ assert.match(workflow, /SUBMIT_CLEAR_V16_TO_PLAY_INTERNAL/, 'Require explicit wo
 assert.match(workflow, /profile: play-internal-readonly/, 'Build the dedicated read-only store profile');
 assert.match(workflow, /type: require-approval/, 'Require human approval after inspecting the AAB');
 assert.match(workflow, /type: submit/, 'Use Expo Submit for Google Play');
-assert.match(workflow, /track: internal|releaseStatus: completed/, 'Internal submission settings must be pinned in eas.json');
+assert.match(workflow, /params:\s*\n\s+profile: play-internal-readonly/, 'Submit the approved build with the dedicated Play profile');
+assert.match(workflow, /build_id:.*needs\.build_android\.outputs\.build_id/, 'Submit the same AAB that passed the approval gate');
 
 const circle = readFileSync(resolve(root, '../.circleci/config.yml'), 'utf8');
 assert.match(circle, /trigger_android_play_internal/, 'CircleCI must expose the manual Play release trigger');
