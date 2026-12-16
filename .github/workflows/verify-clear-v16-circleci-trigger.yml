@@ -13,38 +13,41 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - name: Read CircleCI v3 runs for CLEAR release project
+      - name: Read and inspect CircleCI v1.6.0 release run
         shell: bash
         env:
           CIRCLECI_API_TOKEN: ${{ secrets.CIRCLECI_API_TOKEN }}
-          CIRCLECI_PROJECT_ID: f969699e-a075-4797-8d0b-460fa6127dcb
-          RELEASE_TAG: clear-v1.6.0
-          RELEASE_SHA: 154563963a477377ad9689b9a66debf35863dbec
+          RELEASE_RUN_ID: d72397f7-a61a-40a1-b51d-6d95c301054c
         run: |
           set -euo pipefail
-          test -n "${CIRCLECI_API_TOKEN:-}" || {
-            echo "CIRCLECI_API_TOKEN is not configured in GitHub Actions secrets."
-            exit 1
-          }
+          test -n "${CIRCLECI_API_TOKEN:-}"
 
-          response="$(curl --fail-with-body --silent --show-error \
-            --retry 2 --retry-delay 2 \
+          run_json="$(curl --fail-with-body --silent --show-error \
             -H "Authorization: Bearer $CIRCLECI_API_TOKEN" \
             -H "Accept: application/json" \
-            "https://circleci.com/api/v3/runs?filter%5Bproject_id%5D=$CIRCLECI_PROJECT_ID&page%5Blimit%5D=20")"
+            "https://circleci.com/api/v3/runs/$RELEASE_RUN_ID")"
 
-          echo "$response" | jq -r --arg tag "$RELEASE_TAG" --arg sha "$RELEASE_SHA" '
-            [.data[]? | select((tojson | contains($tag)) and (tojson | contains($sha)))] |
-            if length == 0 then
-              "No CircleCI run for the exact release tag and SHA was returned in the latest 20 runs."
-            else
-              .[] | {
-                id: .id,
-                number: .attributes.number,
-                phase: .attributes.phase,
-                current_outcome: .attributes.current_outcome,
-                vcs: .attributes.vcs,
-                created_at: .attributes.created_at
-              }
-            end
-          '
+          workflows_json="$(curl --fail-with-body --silent --show-error \
+            -H "Authorization: Bearer $CIRCLECI_API_TOKEN" \
+            -H "Accept: application/json" \
+            "https://circleci.com/api/v3/workflows?filter%5Brun_id%5D=$RELEASE_RUN_ID&page%5Blimit%5D=20")"
+
+          echo "CircleCI run:"
+          echo "$run_json" | jq '{
+            id: .data.id,
+            number: .data.attributes.number,
+            phase: .data.attributes.phase,
+            current_outcome: .data.attributes.current_outcome,
+            vcs: .data.attributes.vcs,
+            pre_workflow_errors: .data.attributes.pre_workflow_errors
+          }'
+
+          echo "CircleCI workflows:"
+          echo "$workflows_json" | jq '[
+            .data[]? | {
+              id: .id,
+              name: .attributes.name,
+              phase: .attributes.phase,
+              current_outcome: .attributes.current_outcome
+            }
+          ]'
