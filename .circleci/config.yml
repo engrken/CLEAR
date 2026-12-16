@@ -561,12 +561,54 @@ jobs:
               console.log("Existing AAB build ID: " + process.env.EXISTING_BUILD_ID);
             '
 
-            echo "Dispatching a direct EAS CLI submit of the existing AAB only. No build job exists in this recovery workflow."
-            npx --yes eas-cli@28.4.1 workflow:run .eas/workflows/clear-v16-submit-existing-aab.yml \
-              --git-branch "$recovery_branch" \
-              --git-commit-hash "$recovery_sha" \
-              --non-interactive \
-              -F confirmation=SUBMIT_EXISTING_CLEAR_V16_AAB_TO_INTERNAL
+            recovery_run_id="01a27f17-4d47-7d9e-92a8-115501e08d19"
+            echo "READ-ONLY STATUS FOR EXISTING-AAB SUBMISSION RECOVERY: $recovery_run_id"
+            npx --yes eas-cli@28.4.1 workflow:view "$recovery_run_id" --json --non-interactive > /tmp/clear-aab-recovery-view.json
+            node -e '
+              const fs=require("node:fs");
+              const r=JSON.parse(fs.readFileSync("/tmp/clear-aab-recovery-view.json","utf8"));
+              const jobs=Array.isArray(r.jobs)?r.jobs:[];
+              const cleanError=e=>({title:e?.title??null,message:e?.message??null});
+              console.log(JSON.stringify({
+                id:r.id??null,
+                status:r.status??null,
+                gitCommitHash:r.gitCommitHash??null,
+                createdAt:r.createdAt??null,
+                updatedAt:r.updatedAt??null,
+                finishedAt:r.finishedAt??null,
+                errors:Array.isArray(r.errors)?r.errors.map(cleanError):[],
+                jobs:jobs.map(j=>({id:j.id??null,key:j.key??null,name:j.name??j.jobName??null,status:j.status??null,errors:Array.isArray(j.errors)?j.errors.map(cleanError):[]}))
+              },null,2));
+              if (r.id !== process.env.RECOVERY_RUN_ID) throw new Error("Unexpected recovery EAS run ID.");
+            ' RECOVERY_RUN_ID="$recovery_run_id"
+            recovery_job_ids="$(node -e 'const r=JSON.parse(require("node:fs").readFileSync("/tmp/clear-aab-recovery-view.json","utf8")); for(const j of (r.jobs||[])) if(j.id) console.log(j.id);')"
+            while IFS= read -r job_id; do
+              [[ -z "$job_id" ]] && continue
+              echo "READ-ONLY LOGS FOR EAS JOB $job_id"
+              if npx --yes eas-cli@28.4.1 workflow:logs "$job_id" --json --non-interactive > /tmp/clear-aab-recovery-job-logs.json; then
+                node -e '
+                  const fs=require("node:fs");
+                  const raw=JSON.parse(fs.readFileSync("/tmp/clear-aab-recovery-job-logs.json","utf8"));
+                  const redact=v=>String(v)
+                    .replace(/(EXPO_TOKEN|GOOGLE_PLAY[^\\s=]*|[A-Z0-9_]*SECRET)\\s*[:=]\\s*[^\\s]+/gi,"$1=[REDACTED]")
+                    .replace(/-----BEGIN [A-Z ]*PRIVATE KEY-----[\\s\\S]*?-----END [A-Z ]*PRIVATE KEY-----/g,"[PRIVATE KEY REDACTED]");
+                  for(const [id,lines] of Object.entries(raw||{})) {
+                    console.log("EAS job " + id);
+                    for(const line of (Array.isArray(lines)?lines.slice(-120):[])) console.log((line.time?line.time+" ":"")+redact(line.msg??JSON.stringify(line)));
+                  }
+                '
+              else
+                echo "Job logs not available yet for $job_id."
+              fi
+            done <<< "$recovery_job_ids"
+            npx --yes eas-cli@28.4.1 submit:list --platform android --limit 10 --json --non-interactive > /tmp/clear-android-submit-list.json
+            node -e '
+              const fs=require("node:fs");
+              const raw=JSON.parse(fs.readFileSync("/tmp/clear-android-submit-list.json","utf8"));
+              const rows=Array.isArray(raw)?raw:(raw.submissions||raw.data||[]);
+              console.log("RECENT ANDROID EAS SUBMISSIONS");
+              console.log(JSON.stringify(rows.map(s=>({id:s.id??null,status:s.status??null,platform:s.platform??null,createdAt:s.createdAt??s.created_at??null,buildId:s.buildId??s.build_id??s.build?.id??null,track:s.track??s.releaseTrack??null})),null,2));
+            '
 
 
 workflows:
