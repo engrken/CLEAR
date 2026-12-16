@@ -398,6 +398,7 @@ jobs:
               echo "Only the approved $expected_tag tag may start the v1.6.0 Google Play Internal release."
               exit 1
             fi
+            git fetch --no-tags --force origin "refs/tags/$CIRCLE_TAG:refs/tags/$CIRCLE_TAG"
             tag_sha="$(git rev-parse "$CIRCLE_TAG^{commit}")"
             checked_out_sha="$(git rev-parse HEAD)"
             remote_main_sha="$(git ls-remote origin refs/heads/main | awk '{print $1}')"
