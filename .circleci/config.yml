@@ -525,7 +525,7 @@ jobs:
             workflow_id="01a27ea0-6e7a-73b9-8781-aa52f0f13ffd"
 
             echo "READ-ONLY EAS PREFLIGHT LOGS"
-            if npx --yes eas-cli@28.4.1 workflow:logs "$workflow_id" --json --non-interactive > /tmp/clear-eas-workflow-logs.json; then
+            if npx --yes eas-cli@28.4.1 workflow:logs 01a27ea0-6f50-7a3e-8eb8-5229fce350e6 --json --non-interactive > /tmp/clear-eas-workflow-logs.json; then
               node -e '
                 const fs=require("node:fs");
                 const raw=JSON.parse(fs.readFileSync("/tmp/clear-eas-workflow-logs.json","utf8"));
