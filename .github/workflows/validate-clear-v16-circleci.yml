@@ -31,3 +31,60 @@ jobs:
         run: |
           set -euo pipefail
           circleci config validate .circleci/config.yml --next --json
+
+      - name: Read failed CircleCI Android release job output (read-only)
+        env:
+          CIRCLECI_API_TOKEN: ${{ secrets.CIRCLECI_API_TOKEN }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ -z "${CIRCLECI_API_TOKEN:-}" ]]; then
+            echo "CIRCLECI_API_TOKEN is not configured in GitHub Actions."
+            exit 0
+          fi
+          job_id="007d234c-3c2d-4559-b97b-3e06f2df7bbb"
+          curl -fsS -H "Circle-Token: ${CIRCLECI_API_TOKEN}" \
+            "https://circleci.com/api/v2/jobs/${job_id}" -o /tmp/circleci-job.json
+          job_number="$(node -e 'const j=JSON.parse(require("node:fs").readFileSync("/tmp/circleci-job.json","utf8")); console.log(j.job_number);')"
+          node -e 'const j=JSON.parse(require("node:fs").readFileSync("/tmp/circleci-job.json","utf8")); console.log(JSON.stringify({name:j.name,job_number:j.job_number,status:j.status,workflow_id:j.workflow_id,started_at:j.started_at,stopped_at:j.stopped_at},null,2));'
+          api_url="https://circleci.com/api/v1.1/project/circleci/6ik8HFaSaoQH7G6TdNcPVu/XoJuxm8HRjMrmAfk5t3kEE/${job_number}"
+          http_code="$(curl -sS -o /tmp/circleci-step-data.json -w '%{http_code}' \
+            -H "Circle-Token: ${CIRCLECI_API_TOKEN}" "${api_url}")"
+          echo "CircleCI step API HTTP: ${http_code}"
+          if [[ "${http_code}" != "200" ]]; then
+            echo "Legacy step output endpoint is not available for this project slug."
+            exit 0
+          fi
+          python3 - <<'PY'
+          import json, os, re, urllib.request
+          data=json.load(open("/tmp/circleci-step-data.json", encoding="utf-8"))
+          token=os.environ.get("CIRCLECI_API_TOKEN","")
+          for step in data.get("steps", []):
+              for action in step.get("actions", []):
+                  print(json.dumps({
+                      "step":step.get("name"),
+                      "action":action.get("name"),
+                      "status":action.get("status"),
+                      "exit_code":action.get("exit_code")
+                  }))
+                  if action.get("exit_code") in (None, 0) and action.get("status") not in ("failed","failure"):
+                      continue
+                  url=action.get("output_url")
+                  if not url: continue
+                  try:
+                      with urllib.request.urlopen(url, timeout=20) as response:
+                          output=response.read().decode("utf-8","replace")
+                  except Exception as exc:
+                      print("Unable to retrieve failed step output: "+type(exc).__name__)
+                      continue
+                  if token: output=output.replace(token,"[REDACTED]")
+                  lines=output.splitlines()
+                  selected=[]
+                  for i,line in enumerate(lines):
+                      if re.search(r"(?i)error|failed|failure|exception|not found|invalid|denied|missing|refus|unauthorized|forbidden|unexpected",line):
+                          selected.extend(lines[max(0,i-2):min(len(lines),i+3)])
+                  for line in selected[-60:]:
+                      line=re.sub(r"(?i)(EXPO_TOKEN|private_key)\s*[:=]\s*\S+",r"\1=[REDACTED]",line)
+                      line=re.sub(r"\b[A-Za-z0-9_-]{48,}\b","[REDACTED_LONG_TOKEN]",line)
+                      print(line[:1000])
+          PY
