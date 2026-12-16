@@ -1,0 +1,78 @@
+name: Inspect CLEAR EAS recovery workflow status
+
+on:
+  push:
+    branches:
+      - automation/peek-eas-run-stage
+
+permissions:
+  contents: read
+
+jobs:
+  inspect-eas:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Read-only EAS workflow status and job logs from CircleCI
+        shell: bash
+        env:
+          CIRCLECI_API_TOKEN: ${{ secrets.CIRCLECI_API_TOKEN }}
+          INSPECTION_RUN_ID: 6a3d86dd-148c-473c-b1ae-781608c22ef7
+        run: |
+          set -euo pipefail
+          test -n "${CIRCLECI_API_TOKEN:-}" || exit 1
+          auth=(-H "Authorization: Bearer $CIRCLECI_API_TOKEN" -H "Accept: application/json")
+
+          workflow_id=""
+          workflows='{}'
+          for attempt in $(seq 1 18); do
+            workflows="$(curl --fail-with-body --silent --show-error "${auth[@]}" \
+              "https://circleci.com/api/v3/workflows?filter%5Brun_id%5D=$INSPECTION_RUN_ID&page%5Blimit%5D=20")"
+            workflow_id="$(echo "$workflows" | jq -r '.data[]? | select(.attributes.name=="inspect_eas_workflow") | .id' | head -n 1)"
+            if [[ -n "$workflow_id" ]]; then break; fi
+            echo "Read-only inspection workflow not visible yet (poll $attempt/18)."
+            sleep 5
+          done
+          if [[ -z "$workflow_id" ]]; then
+            echo "No inspect_eas_workflow found for CircleCI run $INSPECTION_RUN_ID."
+            echo "$workflows" | jq '[.data[]? | {name:.attributes.name,phase:.attributes.phase,current_outcome:.attributes.current_outcome}]'
+            exit 1
+          fi
+
+          jobs="$(curl --fail-with-body --silent --show-error "${auth[@]}" \
+            "https://circleci.com/api/v3/jobs?filter%5Bworkflow_id%5D=$workflow_id")"
+          echo "READ-ONLY EAS INSPECTION JOB"
+          echo "$jobs" | jq '[.data[]? | {id:.id,number:.attributes.number,name:.attributes.name,phase:.attributes.phase,outcome:.attributes.outcome}]'
+          job_id="$(echo "$jobs" | jq -r '.data[]? | select(.attributes.name=="inspect_eas_workflow_run") | .id' | head -n 1)"
+          test -n "$job_id" || { echo "EAS inspector job was not created."; exit 1; }
+
+          detail='{}'
+          for attempt in $(seq 1 30); do
+            detail="$(curl --fail-with-body --silent --show-error "${auth[@]}" "https://circleci.com/api/v3/jobs/$job_id")"
+            phase="$(echo "$detail" | jq -r '.data.attributes.phase // empty')"
+            outcome="$(echo "$detail" | jq -r '.data.attributes.outcome // empty')"
+            echo "Read-only EAS inspector state (poll $attempt/30): phase=$phase outcome=$outcome"
+            [[ "$phase" == "completed" || -n "$outcome" ]] && break
+            sleep 5
+          done
+
+          echo "READ-ONLY INSPECTOR STEP STATE"
+          echo "$detail" | jq '[.data.attributes.parallel_executions[]?.steps[]? | {num:.num,name:.name,phase:.phase,outcome:.outcome,exit_code:.exit_code}]'
+
+          redact() {
+            sed -E \
+              -e 's/(EXPO_TOKEN|CIRCLECI_API_TOKEN|GOOGLE_PLAY[^[:space:]=]*|[A-Z0-9_]*SECRET)[[:space:]]*[:=][[:space:]]*[^[:space:]]+/\1=[REDACTED]/g' \
+              -e 's/(Bearer )[A-Za-z0-9._-]+/\1[REDACTED]/g' \
+              -e 's/-----BEGIN [A-Z ]*PRIVATE KEY-----/\[PRIVATE KEY REDACTED\]/g' \
+              -e 's/-----END [A-Z ]*PRIVATE KEY-----//g'
+          }
+
+          while IFS=$'\t' read -r step_num step_name; do
+            [[ -z "$step_num" ]] && continue
+            echo "===== STEP $step_num: $step_name (stdout) ====="
+            curl --silent --show-error "${auth[@]}" \
+              "https://circleci.com/api/v3/jobs/$job_id/stdout?filter%5Bexecution%5D=0&filter%5Bstep_num%5D=$step_num" | redact | tail -n 260 || true
+            echo "===== STEP $step_num: $step_name (stderr) ====="
+            curl --silent --show-error "${auth[@]}" \
+              "https://circleci.com/api/v3/jobs/$job_id/stderr?filter%5Bexecution%5D=0&filter%5Bstep_num%5D=$step_num" | redact | tail -n 120 || true
+          done < <(echo "$detail" | jq -r '.data.attributes.parallel_executions[]?.steps[]? | [.num,.name] | @tsv')
