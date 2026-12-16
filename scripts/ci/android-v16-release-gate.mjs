@@ -185,6 +185,11 @@ if (productionSubmit?.releaseStatus !== 'draft' || productionSubmit?.track === '
   blockers.push('The generic production submit profile must remain draft and must not target the public Production track');
 }
 const playWorkflow = read('mobile/.eas/workflows/clear-v16-play-internal-aab.yml');
+const circleConfig = read('.circleci/config.yml');
+if (!circleConfig.includes('known_play_version_floor=17') ||
+    !circleConfig.includes('minimum_version_code=$(( remote_version_code > known_play_version_floor ? remote_version_code + 1 : known_play_version_floor + 1 ))')) {
+  blockers.push('CircleCI must preserve the last confirmed Play versionCode 17 as a floor and require a strictly newer EAS build version');
+}
 const approvedUploadFingerprint = 'C7169C0929348A3771A961315FEC28867C8A2DB4F1258DC1DB2CF8B23F41C1A5';
 const configuredUploadFingerprint = read('mobile/android-upload-certificate.sha256').replace(/[^a-f0-9]/gi, '').toUpperCase();
 if (configuredUploadFingerprint !== approvedUploadFingerprint) {
@@ -206,10 +211,6 @@ if (!playWorkflow.includes('RELEASE_CLEAR_V16_PLAY_INTERNAL') ||
 const playInternalSubmit = eas.submit?.['play-internal']?.android;
 if (playInternalSubmit?.track !== 'internal' || playInternalSubmit?.releaseStatus !== 'completed') {
   blockers.push('Google Play Internal Testing submission must target only the internal track and complete the internal tester release');
-}
-
-if (phase === 'play-internal') {
-  if (process.env.CLEAR_ANDROID_V16_EAS_VERSIONCODE_CONFIRMED !== 'true') blockers.push('EAS production remote version counter has not been checked against the last confirmed Play baseline');
 }
 
 if (phase === 'production') {
