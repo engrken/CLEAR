@@ -13,7 +13,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - name: Read CircleCI release job details and failing step output
+      - name: Read EAS version and build preflight output
         shell: bash
         env:
           CIRCLECI_API_TOKEN: ${{ secrets.CIRCLECI_API_TOKEN }}
@@ -22,6 +22,9 @@ jobs:
           set -euo pipefail
           test -n "${CIRCLECI_API_TOKEN:-}" || exit 1
           auth=(-H "Authorization: Bearer $CIRCLECI_API_TOKEN" -H "Accept: application/json")
-          job_json="$(curl --fail-with-body --silent --show-error "${auth[@]}" "https://circleci.com/api/v3/jobs/$FAILED_JOB_ID")"
-          echo "FAILED JOB DETAIL"
-          echo "$job_json" | jq '{data:{id:.data.id,attributes:.data.attributes}}'
+          stdout="$(curl --fail-with-body --silent --show-error "${auth[@]}" "https://circleci.com/api/v3/jobs/$FAILED_JOB_ID/stdout?filter%5Bexecution%5D=0&filter%5Bstep_num%5D=103")"
+          stderr="$(curl --fail-with-body --silent --show-error "${auth[@]}" "https://circleci.com/api/v3/jobs/$FAILED_JOB_ID/stderr?filter%5Bexecution%5D=0&filter%5Bstep_num%5D=103")"
+          echo "STEP 103 STDOUT"
+          printf '%s\n' "$stdout"
+          echo "STEP 103 STDERR"
+          printf '%s\n' "$stderr"
