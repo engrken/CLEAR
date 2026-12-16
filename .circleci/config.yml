@@ -536,6 +536,7 @@ workflows:
               only: /^clear-v1\.6\.0$/
       - auto_release_android_play_internal:
           context: clear-eas-release
+          serial-group: engrken/CLEAR/android-play-internal-v1.6.0
           requires:
             - web
             - mobile
