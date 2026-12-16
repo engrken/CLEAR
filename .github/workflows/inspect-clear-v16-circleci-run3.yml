@@ -33,7 +33,7 @@ jobs:
             echo "$jobs" | jq '[.data[]? | {id:.id,name:.attributes.name,phase:.attributes.phase,outcome:.attributes.outcome}]'
             release_job_id="$(echo "$jobs" | jq -r '.data[]? | select(.attributes.name=="auto_release_android_play_internal") | .id' | head -n 1)"
             if [[ -n "$release_job_id" ]]; then
-              job_detail="$(curl --fail-with-body --silent --show-error "${auth[@]}" "https://api.circleci.com/api/v2/job/$release_job_id")"
+              job_detail="$(curl --fail-with-body --silent --show-error "${auth[@]}" "https://circleci.com/api/v3/jobs/$release_job_id")"
               echo "ANDROID RELEASE JOB STEPS"
               echo "$job_detail" | jq '[
                 .parallel_executions[]?.steps[]? |
