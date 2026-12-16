@@ -49,4 +49,4 @@ jobs:
             curl --silent --show-error "${auth[@]}" \
               "https://circleci.com/api/v3/jobs/$job_id/stderr?filter%5Bexecution%5D=0&filter%5Bstep_num%5D=$step_num" || true
             echo
-          done < <(echo "$detail" | jq -r '.data.attributes.parallel_executions[]?.steps[]? | select(.phase=="started") | [.num,.name] | @tsv')
+          done < <(echo "$detail" | jq -r '.data.attributes.parallel_executions[]?.steps[]? | select(.num==104) | [.num,.name] | @tsv')
