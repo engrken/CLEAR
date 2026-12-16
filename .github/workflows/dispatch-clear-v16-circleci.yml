@@ -1,0 +1,114 @@
+name: Dispatch CLEAR v1.6.0 to CircleCI GitHub App pipeline
+
+on:
+  push:
+    branches:
+      - automation/dispatch-clear-v1.6.0
+
+permissions:
+  contents: read
+
+concurrency:
+  group: clear-v1-6-0-circleci-dispatch
+  cancel-in-progress: false
+
+jobs:
+  dispatch:
+    name: Verify and dispatch existing CLEAR v1.6.0 tag
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      RELEASE_TAG: clear-v1.6.0
+      EXPECTED_RELEASE_SHA: 6e96cc43d049f6d22120ad68bd30a2f6f9f75214
+      CIRCLECI_PIPELINE_DEFINITION_ID: bb3f7e07-eb3c-4158-81b8-ab7411d6136b
+    steps:
+      - name: Verify this is the one-time dispatcher branch
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "${GITHUB_REF}" = "refs/heads/automation/dispatch-clear-v1.6.0"
+          test "${GITHUB_REPOSITORY}" = "engrken/CLEAR"
+          echo "Dispatcher branch and repository verified."
+
+      - name: Verify release tag and main still point to the approved commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          api="https://api.github.com/repos/${GITHUB_REPOSITORY}"
+          common_headers=(
+            -H "Accept: application/vnd.github+json"
+            -H "Authorization: Bearer ${GH_TOKEN}"
+            -H "X-GitHub-Api-Version: 2022-11-28"
+          )
+
+          tag_ref="$(curl --fail --silent --show-error "${common_headers[@]}" "${api}/git/ref/tags/${RELEASE_TAG}")"
+          tag_type="$(jq -r '.object.type' <<< "${tag_ref}")"
+          tag_sha="$(jq -r '.object.sha' <<< "${tag_ref}")"
+          if [[ "${tag_type}" != "commit" || "${tag_sha}" != "${EXPECTED_RELEASE_SHA}" ]]; then
+            echo "::error::Release tag does not resolve directly to the approved commit."
+            echo "Observed tag object type: ${tag_type}"
+            echo "Observed tag SHA: ${tag_sha}"
+            exit 1
+          fi
+
+          main_ref="$(curl --fail --silent --show-error "${common_headers[@]}" "${api}/git/ref/heads/main")"
+          main_sha="$(jq -r '.object.sha' <<< "${main_ref}")"
+          if [[ "${main_sha}" != "${EXPECTED_RELEASE_SHA}" ]]; then
+            echo "::error::main no longer points to the approved release commit; refusing to dispatch."
+            echo "Expected main SHA: ${EXPECTED_RELEASE_SHA}"
+            echo "Observed main SHA: ${main_sha}"
+            exit 1
+          fi
+
+          echo "Verified ${RELEASE_TAG} and main both point to ${EXPECTED_RELEASE_SHA}."
+
+      - name: Dispatch the existing tag to CircleCI API v3
+        env:
+          CIRCLECI_API_TOKEN: ${{ secrets.CIRCLECI_API_TOKEN }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ -z "${CIRCLECI_API_TOKEN:-}" ]]; then
+            echo "::error::Repository secret CIRCLECI_API_TOKEN is missing or empty."
+            exit 1
+          fi
+
+          payload="$(jq -n \
+            --arg definition_id "${CIRCLECI_PIPELINE_DEFINITION_ID}" \
+            --arg tag "${RELEASE_TAG}" \
+            '{
+              data: {
+                attributes: {
+                  config: { tag: $tag },
+                  checkout: { tag: $tag },
+                  parameters: {
+                    trigger_android_readonly_apk: false
+                  }
+                },
+                references: {
+                  pipeline: { id: $definition_id }
+                }
+              }
+            }')"
+
+          response_file="$(mktemp)"
+          trap 'rm -f "${response_file}"' EXIT
+          http_code="$(curl --silent --show-error \
+            --output "${response_file}" \
+            --write-out '%{http_code}' \
+            --request POST \
+            --url 'https://circleci.com/api/v3/runs' \
+            --header "Authorization: Bearer ${CIRCLECI_API_TOKEN}" \
+            --header 'Content-Type: application/json' \
+            --data "${payload}")"
+
+          if [[ "${http_code}" != "201" ]]; then
+            echo "::error::CircleCI rejected the release dispatch (HTTP ${http_code})."
+            jq -c . "${response_file}" 2>/dev/null || cat "${response_file}"
+            exit 1
+          fi
+
+          echo "CircleCI accepted the tag-based release dispatch."
+          jq -c . "${response_file}" 2>/dev/null || cat "${response_file}"
