@@ -546,7 +546,7 @@ jobs:
             npx --yes eas-cli@28.4.1 workflow:validate .eas/workflows/clear-v16-submit-existing-aab.yml --non-interactive
 
             npx --yes eas-cli@28.4.1 workflow:view "$release_run_id" --json --non-interactive > /tmp/clear-original-release-run.json
-            node -e '
+            EXPECTED_AAB_SHA="$expected_aab_sha" EXISTING_BUILD_ID="$existing_build_id" node -e '
               const fs=require("node:fs");
               const r=JSON.parse(fs.readFileSync("/tmp/clear-original-release-run.json","utf8"));
               const jobs=Array.isArray(r.jobs)?r.jobs:[];
@@ -559,7 +559,7 @@ jobs:
               if (String(submit?.status||"").toUpperCase() !== "FAILURE") throw new Error("Original submit job is not terminal FAILURE; refusing a second submit attempt.");
               console.log("Recovery guard passed: exact original source, build SUCCESS, original submit FAILURE.");
               console.log("Existing AAB build ID: " + process.env.EXISTING_BUILD_ID);
-            ' EXPECTED_AAB_SHA="$expected_aab_sha" EXISTING_BUILD_ID="$existing_build_id"
+            '
 
             echo "Dispatching a direct EAS CLI submit of the existing AAB only. No build job exists in this recovery workflow."
             npx --yes eas-cli@28.4.1 workflow:run .eas/workflows/clear-v16-submit-existing-aab.yml \
