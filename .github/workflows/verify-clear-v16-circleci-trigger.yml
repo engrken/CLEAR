@@ -1,0 +1,50 @@
+name: Verify CLEAR v1.6.0 CircleCI tag trigger
+
+on:
+  push:
+    branches:
+      - automation/verify-clear-v16-circleci-trigger
+
+permissions:
+  contents: read
+
+jobs:
+  inspect-circleci:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Read CircleCI v3 runs for CLEAR release project
+        shell: bash
+        env:
+          CIRCLECI_API_TOKEN: ${{ secrets.CIRCLECI_API_TOKEN }}
+          CIRCLECI_PROJECT_ID: f969699e-a075-4797-8d0b-460fa6127dcb
+          RELEASE_TAG: clear-v1.6.0
+          RELEASE_SHA: 154563963a477377ad9689b9a66debf35863dbec
+        run: |
+          set -euo pipefail
+          test -n "${CIRCLECI_API_TOKEN:-}" || {
+            echo "CIRCLECI_API_TOKEN is not configured in GitHub Actions secrets."
+            exit 1
+          }
+
+          response="$(curl --fail-with-body --silent --show-error \
+            --retry 2 --retry-delay 2 \
+            -H "Authorization: Bearer $CIRCLECI_API_TOKEN" \
+            -H "Accept: application/json" \
+            "https://circleci.com/api/v3/runs?filter%5Bproject_id%5D=$CIRCLECI_PROJECT_ID&page%5Blimit%5D=20")"
+
+          echo "$response" | jq -r --arg tag "$RELEASE_TAG" --arg sha "$RELEASE_SHA" '
+            [.data[]? | select((tojson | contains($tag)) and (tojson | contains($sha)))] |
+            if length == 0 then
+              "No CircleCI run for the exact release tag and SHA was returned in the latest 20 runs."
+            else
+              .[] | {
+                id: .id,
+                number: .attributes.number,
+                phase: .attributes.phase,
+                current_outcome: .attributes.current_outcome,
+                vcs: .attributes.vcs,
+                created_at: .attributes.created_at
+              }
+            end
+          '
