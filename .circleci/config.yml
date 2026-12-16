@@ -564,7 +564,7 @@ jobs:
               console.log("Existing AAB build ID: " + process.env.EXISTING_BUILD_ID);
             '
 
-            recovery_run_id="01a27f69-508f-7659-adc2-873906eb5303"
+            recovery_run_id="01a2812d-5355-77a3-a577-34fe2937e822"
             echo "READ-ONLY STATUS FOR EXISTING-AAB SUBMISSION RECOVERY: $recovery_run_id"
             npx --yes eas-cli@28.4.1 workflow:view "$recovery_run_id" --json --non-interactive > /tmp/clear-aab-recovery-view.json
             RECOVERY_RUN_ID="$recovery_run_id" node -e '
