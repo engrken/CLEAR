@@ -78,13 +78,18 @@ jobs:
                       print("Unable to retrieve failed step output: "+type(exc).__name__)
                       continue
                   if token: output=output.replace(token,"[REDACTED]")
-                  lines=output.splitlines()
-                  selected=[]
-                  for i,line in enumerate(lines):
-                      if re.search(r"(?i)error|failed|failure|exception|not found|invalid|denied|missing|refus|unauthorized|forbidden|unexpected",line):
-                          selected.extend(lines[max(0,i-2):min(len(lines),i+3)])
-                  for line in selected[-60:]:
-                      line=re.sub(r"(?i)(EXPO_TOKEN|private_key)\s*[:=]\s*\S+",r"\1=[REDACTED]",line)
-                      line=re.sub(r"\b[A-Za-z0-9_-]{48,}\b","[REDACTED_LONG_TOKEN]",line)
-                      print(line[:1000])
+                  try:
+                      payload=json.loads(output)
+                  except Exception:
+                      payload=None
+                  chunks=payload if isinstance(payload,list) else [payload] if isinstance(payload,dict) else [{"type":"out","message":output}]
+                  for chunk in chunks:
+                      message=chunk.get("message","") if isinstance(chunk,dict) else str(chunk)
+                      kind=chunk.get("type","out") if isinstance(chunk,dict) else "out"
+                      if token: message=message.replace(token,"[REDACTED]")
+                      for line in message.splitlines()[-100:]:
+                          line=re.sub(r"(?i)(EXPO_TOKEN|private_key)\\s*[:=]\\s*\\S+",r"\\1=[REDACTED]",line)
+                          line=re.sub(r"\\b[A-Za-z0-9_-]{48,}\\b","[REDACTED_LONG_TOKEN]",line)
+                          if re.search(r"(?i)error|failed|failure|exception|not found|invalid|denied|missing|refus|unauthorized|forbidden|unexpected|Exited with code",line):
+                              print("["+str(kind)+"] "+line[:1000])
           PY
