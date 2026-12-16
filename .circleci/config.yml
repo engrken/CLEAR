@@ -144,6 +144,9 @@ jobs:
       - run:
           name: Lint Expo application
           command: cd mobile && npm run lint
+      - run:
+          name: Validate Google Play Internal EAS workflow
+          command: cd mobile && npx --yes eas-cli@28.4.1 workflow:validate .eas/workflows/clear-v16-play-internal-aab.yml --non-interactive
 
 
   student-auth-security:
