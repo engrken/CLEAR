@@ -391,7 +391,7 @@ workflows:
       - mobile
       - financial-security
       - student-auth-security
-      - dispatch_expo_android_readonly_apk:
+      - run_expo_android_readonly_apk:
           context: clear-eas-release
           requires:
             - web
