@@ -1,4 +1,4 @@
-name: Peek existing CLEAR EAS workflow stage # status refresh
+name: Peek existing CLEAR EAS workflow stage # status refresh final check
 
 on:
   push:
