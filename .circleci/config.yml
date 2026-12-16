@@ -524,25 +524,6 @@ jobs:
             cd mobile
             workflow_id="01a27ea0-6e7a-73b9-8781-aa52f0f13ffd"
 
-            echo "READ-ONLY EAS PREFLIGHT LOGS"
-            if npx --yes eas-cli@28.4.1 workflow:logs 01a27ea0-6f50-7a3e-8eb8-5229fce350e6 --json --non-interactive > /tmp/clear-eas-workflow-logs.json; then
-              node -e '
-                const fs=require("node:fs");
-                const raw=JSON.parse(fs.readFileSync("/tmp/clear-eas-workflow-logs.json","utf8"));
-                const entries=Object.entries(raw);
-                for (const [jobId, lines] of entries) {
-                  console.log("EAS job " + jobId);
-                  if (!Array.isArray(lines)) { console.log("Log entry is not an array."); continue; }
-                  for (const line of lines.slice(-100)) {
-                    const msg=String(line.msg ?? "").replace(/(EXPO_TOKEN|GOOGLE_PLAY[^\\s=]*|[A-Z0-9_]*SECRET)\\s*[:=]\\s*[^\\s]+/gi, "$1=[REDACTED]");
-                    console.log((line.time ? line.time + " " : "") + msg);
-                  }
-                }
-              '
-            else
-              echo "EAS workflow logs are not available yet; continue read-only status polling."
-            fi
-
             for attempt in $(seq 1 20); do
               npx --yes eas-cli@28.4.1 workflow:view "$workflow_id" --json --non-interactive > /tmp/clear-eas-workflow-view.json
 
@@ -565,6 +546,7 @@ jobs:
                   finishedAt: raw.finishedAt ?? null,
                   errors: Array.isArray(raw.errors) ? raw.errors.map(cleanError) : [],
                   jobs: jobs.map(job => ({
+                    id: job.id ?? null,
                     key: job.key ?? null,
                     name: job.name ?? job.jobName ?? null,
                     type: job.type ?? null,
@@ -584,6 +566,35 @@ jobs:
               fi
               sleep 30
             done
+
+            preflight_job_id="$(node -e '
+              const fs=require("node:fs");
+              const raw=JSON.parse(fs.readFileSync("/tmp/clear-eas-workflow-view.json","utf8"));
+              const job=(Array.isArray(raw.jobs)?raw.jobs:[]).find(item=>item.key==="release_preflight");
+              if (!job || typeof job.id!=="string") {
+                throw new Error("EAS workflow view did not expose the release_preflight job ID.");
+              }
+              process.stdout.write(job.id);
+            ')"
+            echo "EAS release_preflight job ID: $preflight_job_id"
+
+            echo "READ-ONLY EAS RELEASE PREFLIGHT JOB LOGS"
+            if npx --yes eas-cli@28.4.1 workflow:logs "$preflight_job_id" --json --non-interactive > /tmp/clear-eas-workflow-logs.json; then
+              node -e '
+                const fs=require("node:fs");
+                const raw=JSON.parse(fs.readFileSync("/tmp/clear-eas-workflow-logs.json","utf8"));
+                for (const [jobId, lines] of Object.entries(raw)) {
+                  console.log("EAS job " + jobId);
+                  if (!Array.isArray(lines)) continue;
+                  for (const line of lines.slice(-100)) {
+                    const msg=String(line.msg ?? "").replace(/(EXPO_TOKEN|GOOGLE_PLAY[^\\s=]*|[A-Z0-9_]*SECRET)\\s*[:=]\\s*[^\\s]+/gi, "$1=[REDACTED]");
+                    console.log((line.time ? line.time + " " : "") + msg);
+                  }
+                }
+              '
+            else
+              echo "EAS job logs are not available yet."
+            fi
 
             npx --yes eas-cli@28.4.1 build:list --platform android --build-profile production --distribution store --app-version 1.6.0 --git-commit-hash 2a36fef85e88de630b77df74b8f94f40a493c527 --limit 50 --json --non-interactive > /tmp/clear-eas-production-builds.json
 
