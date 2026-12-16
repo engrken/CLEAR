@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
  * v1.6.0 source gate for the approved web-first, READ-ONLY FINANCE release.
- * Pre-APK success authorizes packaging for internal UAT only, not production.
+ * Play Internal success authorizes a store-distributed AAB for controlled tester QA only, not production.
  */
 import { readFileSync, existsSync } from 'node:fs';
 import { resolve } from 'node:path';
@@ -9,7 +9,7 @@ import { resolve } from 'node:path';
 const root = resolve(import.meta.dirname, '../..');
 const read = p => readFileSync(resolve(root, p), 'utf8');
 const blockers = [];
-const phase = process.argv.includes('--readonly-uat') ? 'readonly-uat' : process.argv.includes('--production') ? 'production' : 'pre-apk';
+const phase = process.argv.includes('--readonly-uat') ? 'readonly-uat' : process.argv.includes('--play-internal') ? 'play-internal' : process.argv.includes('--production') ? 'production' : 'pre-apk';
 const config = read('mobile/src/api/config.ts');
 const portal = read('mobile/src/app/(officer)/more.tsx');
 const student = read('mobile/src/app/(officer)/students.tsx');
@@ -165,14 +165,41 @@ if (profileUat?.distribution !== 'internal' || profileUat.android?.buildType !==
     !uatWriteFlagsAreSafe) {
   blockers.push(readonlyUat
     ? 'Read-only device UAT must use the pinned Production APK profile with native roster and tenant writes disabled'
-    : 'Write-enabled roster UAT must target the pinned Production APK profile with independently server-granted student roster editing');
+    : phase === 'play-internal'
+      ? 'Play Internal AAB must retain the v1.6 server-authorized roster-write UAT contract and pinned Production API'
+      : 'Write-enabled roster UAT must target the pinned Production APK profile with independently server-granted student roster editing');
 }
-if (prodAab?.android?.buildType !== 'app-bundle' ||
+if (eas.cli?.appVersionSource !== 'remote' ||
+    prodAab?.environment !== 'production' ||
+    prodAab?.autoIncrement !== true ||
+    (prodAab?.distribution !== undefined && prodAab.distribution !== 'store') ||
+    prodAab?.android?.buildType !== 'app-bundle' ||
     prodAab.env?.EXPO_PUBLIC_API_URL !== prodUrl ||
     prodAab.env?.EXPO_PUBLIC_CLEAR_RELEASE_KIND !== 'v16-production' ||
     prodAab.env?.EXPO_PUBLIC_CLEAR_TENANT_OPERATIONS !== 'false' ||
     prodAab.env?.EXPO_PUBLIC_CLEAR_STUDENT_ROSTER_WRITES !== 'true') {
-  blockers.push('Play AAB must match the approved APK role, roster and read-only finance policy');
+  blockers.push('Play AAB must use the remote-versioned v1.6 Production/store profile, server-authorized roster editing and read-only finance policy');
+}
+const productionSubmit = eas.submit?.production?.android;
+if (productionSubmit?.releaseStatus !== 'draft' || productionSubmit?.track === 'production') {
+  blockers.push('The generic production submit profile must remain draft and must not target the public Production track');
+}
+const playWorkflow = read('mobile/.eas/workflows/clear-v16-play-internal-aab.yml');
+if (!playWorkflow.includes('profile: production') ||
+    !playWorkflow.includes('type: build') ||
+    !playWorkflow.includes('BUILD_CLEAR_V16_PLAY_INTERNAL_AAB') ||
+    /type:\s*submit|eas submit|auto-submit/.test(playWorkflow)) {
+  blockers.push('Google Play workflow must be manual, production-profile AAB build-only, with no automatic submission');
+}
+
+const playInternalSubmit = eas.submit?.['play-internal']?.android;
+if (playInternalSubmit?.track !== 'internal' || playInternalSubmit?.releaseStatus !== 'completed') {
+  blockers.push('Google Play Internal Testing submission must target only the internal track and complete the internal tester release');
+}
+
+if (phase === 'play-internal') {
+  if (process.env.CLEAR_ANDROID_V16_PLAY_VERSIONCODE_CONFIRMED !== 'true') blockers.push('Google Play highest versionCode and EAS production remote version have not been reconciled');
+  if (process.env.CLEAR_ANDROID_V16_UPLOAD_SIGNING_CONFIRMED !== 'true') blockers.push('Google Play Upload key fingerprint has not been confirmed against the EAS Android keystore');
 }
 
 if (phase === 'production') {
@@ -184,6 +211,8 @@ if (blockers.length) {
   console.error(`Android v1.6.0 ${phase} NOT RELEASE-READY:`);
   blockers.forEach((reason, index) => console.error(`  ${index + 1}. ${reason}`));
   process.exitCode = 1;
+} else if (phase === 'play-internal') {
+  console.log('Android v1.6.0 Play Internal static safety gate PASSED. This authorizes an AAB build for internal-track QA only; it does not submit to Google Play or authorize Production rollout.');
 } else {
   console.log(`Android v1.6.0 ${phase} static safety gate PASSED. A signed APK, device UAT and separately authorized roster writes are still required.`);
 }

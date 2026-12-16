@@ -1,0 +1,48 @@
+name: CLEAR Android v1.6.0 Google Play Internal Testing AAB
+run_name: CLEAR Android v1.6.0 Google Play Internal Testing AAB
+
+# Manual build-only workflow. The resulting AAB is not submitted automatically.
+# Google Play Internal Testing submission is a separate, owner-triggered step.
+on:
+  workflow_dispatch:
+    inputs:
+      confirmation:
+        type: choice
+        description: Confirm a signed v1.6.0 AAB build for the Google Play Internal track.
+        required: true
+        options:
+          - BUILD_CLEAR_V16_PLAY_INTERNAL_AAB
+
+# Share a lock with the legacy APK workflow because both consume the Android
+# remote version counter for this Expo application.
+concurrency:
+  group: clear-android-v16-build
+  cancel_in_progress: false
+  queue: single
+
+jobs:
+  release_preflight:
+    name: Enforce main-only Play AAB build confirmation
+    steps:
+      - name: Verify main ref and explicit confirmation
+        run: |
+          set -euo pipefail
+          if [ "${{ github.ref_name }}" != "main" ]; then
+            echo "Only the exact main branch may produce the v1.6.0 Play AAB."
+            exit 1
+          fi
+          if [ "${{ inputs.confirmation }}" != "BUILD_CLEAR_V16_PLAY_INTERNAL_AAB" ]; then
+            echo "Explicit Play AAB build confirmation is missing or invalid."
+            exit 1
+          fi
+          echo "Manual main-branch Play AAB build confirmation passed."
+          echo "This workflow builds only; it does not submit or publish to Google Play."
+
+  build_android:
+    name: Build signed Google Play Internal Testing AAB
+    needs: [release_preflight]
+    type: build
+    params:
+      platform: android
+      profile: production
+      message: CLEAR Android v1.6.0 Google Play Internal Testing AAB — build only, no submission

@@ -1,6 +1,6 @@
 # CLEAR Android v1.6.0 — release candidate status
 
-**Status:** implementation and CI validation passed; PR ready for review. Not merged, production-deployed, signed for UAT, submitted to Google Play, or published.  
+**Status (December 16, 2026):** v1.6.0 application source is on `main`; the v1.6.0 read-only EAS APK workflow completed successfully (build code 18) but the owner has chosen not to sideload it. It has **not** been uploaded to Google Play. The owner's installation path is Google Play only. The new Play Internal AAB build and separately authorized submission automation is staged on `automation/android-v16-google-play-internal`; it is not yet merged or executed. No new AAB build or Play submission has been started.  
 **Source branch:** feat/android-v1.6.0-mobile-parity-20261215  
 **Base:** 024c8f72900c0be78813639b258480042e8275f7  
 **Target package:** com.rupertbulquerin.clear  
@@ -56,13 +56,21 @@ All 15 GitHub Actions checks on source commit `ed11dd2f533444bed83433fed5baac55c
 
 The Android workflow uploaded `clear-android-debug-unverified` (40,807,176 bytes; SHA-256 `603a85ab142e321f1c8a29003edf28ccd2fcf58ff57b1afdb6df50bc68a01dea`). This is a CI debug artifact only. It is **not** the EAS signed UAT APK and is not suitable for Play submission.
 
-## Remaining release gates
+## Current Play Internal Testing release gates
 
-1. Review and merge this PR after code review. No merge or production deployment has been performed.
-2. Verify the merged commit is the exact successful Vercel Production SHA and confirm Production tenant-database mapping.
-3. Confirm the next unused Google Play versionCode and EAS remote build-number state; the source `versionCode: 16` is not evidence that 16 is unused.
-4. Run the manual `android-v16-uat-signed-apk.yml` workflow only after the exact SHA/database checks pass. It queues an internal APK, not an AAB.
-5. Complete real-device UAT for OTP/auth, roles, tenant isolation, all-period history and cursor pagination, biometric lock, navigation, and the read-only financial boundaries.
-6. Only after UAT, verify Play upload signing provenance and prepare a production AAB for a separately approved store release.
+1. Review and merge the Play-only release automation PR after CircleCI and source-gate checks pass. The automation branch is disabled for Vercel Preview deployments.
+2. Before building, verify the highest Play-uploaded versionCode across all tracks and query the EAS remote value for the `production` profile. The build job blocks if EAS is behind the Play maximum.
+3. Confirm the EAS Android keystore SHA-256 still matches the approved Google Play Upload key certificate.
+4. Trigger the manual build-only `clear-v16-play-internal-aab.yml` workflow from exact `main`. It uses the `production` AAB profile and does not submit the bundle.
+5. Inspect the actual AAB build metadata, package, versionName, versionCode, source commit, production API and signing certificate.
+6. Only after artifact review, separately trigger CircleCI's explicit Play Internal submission pipeline with that exact EAS build ID. The submission profile targets `track: internal` and `releaseStatus: completed`, not the public Production track.
+7. Configure Google Play Internal Testing tester accounts and opt-in link. Install and test through Google Play Store; no APK sideload or Expo development client is required.
+8. Complete role, tenant, authentication/OTP, biometric, read-only finance and server-authorized roster checks on the Play-installed app before any later Production rollout.
 
-**Not completed:** merge, Vercel Production deployment, EAS signed UAT build, Google Play versionCode verification, physical-device UAT, Play AAB signing, and Google Play publication.
+## Completed and not completed
+
+- **Completed:** v1.6.0 source merged to main; production web deployment is READY; previous read-only APK workflow succeeded with versionName 1.6.0 and versionCode 18.
+- **Not completed:** Play AAB build, AAB signing inspection, Google Play Internal Testing submission, Play-installed device UAT and public Production rollout.
+- **Not requested:** another APK build, sideload installation, automatic Play upload, public Play release, Vercel Preview deployment or database migration.
+
+See `mobile/ANDROID_RELEASE_PROCESS.md` for the authoritative staged release procedure. It supersedes the older APK-first instructions in the original candidate notes.
