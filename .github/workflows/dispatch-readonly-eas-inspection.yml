@@ -1,0 +1,69 @@
+name: Dispatch read-only EAS workflow inspection
+
+on:
+  push:
+    branches:
+      - automation/inspect-eas-workflow-run-01a27ea0
+
+permissions:
+  contents: read
+
+jobs:
+  inspect-existing-eas-run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Dispatch isolated CircleCI EAS inspection job
+        shell: bash
+        env:
+          CIRCLECI_API_TOKEN: ${{ secrets.CIRCLECI_API_TOKEN }}
+          CIRCLECI_PIPELINE_DEFINITION_ID: bb3f7e07-eb3c-4158-81b8-ab7411d6136b
+          INSPECTION_BRANCH: automation/inspect-eas-workflow-run-01a27ea0
+        run: |
+          set -euo pipefail
+
+          test -n "${CIRCLECI_API_TOKEN:-}" || {
+            echo "CIRCLECI_API_TOKEN GitHub Actions secret is missing."
+            exit 1
+          }
+
+          request_body="$(jq -n \
+            --arg branch "$INSPECTION_BRANCH" \
+            --arg pipeline_id "$CIRCLECI_PIPELINE_DEFINITION_ID" \
+            '{
+              data: {
+                attributes: {
+                  config: {branch: $branch},
+                  checkout: {branch: $branch},
+                  parameters: {
+                    trigger_android_readonly_apk: false,
+                    trigger_eas_workflow_inspection: true
+                  }
+                },
+                references: {
+                  pipeline: {id: $pipeline_id}
+                }
+              }
+            }')"
+
+          http_code="$(curl --silent --show-error \
+            --output /tmp/circleci-inspection-dispatch.json \
+            --write-out '%{http_code}' \
+            --request POST 'https://circleci.com/api/v3/runs' \
+            --header "Authorization: Bearer $CIRCLECI_API_TOKEN" \
+            --header 'Accept: application/json' \
+            --header 'Content-Type: application/json' \
+            --data "$request_body")"
+
+          if [[ "$http_code" != "201" ]]; then
+            echo "CircleCI rejected the read-only inspection dispatch (HTTP $http_code)."
+            jq '{message:.message,errors:.errors}' /tmp/circleci-inspection-dispatch.json 2>/dev/null || true
+            exit 1
+          fi
+
+          echo "CircleCI accepted one isolated, read-only EAS inspection run:"
+          jq '{
+            run_id: .data.id,
+            pipeline_definition_id: .data.relationships.pipeline.data.id,
+            project_id: .data.relationships.project.data.id
+          }' /tmp/circleci-inspection-dispatch.json
