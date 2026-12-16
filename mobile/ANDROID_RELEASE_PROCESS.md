@@ -105,10 +105,13 @@ Only after the AAB is verified and the owner chooses to submit it:
 2. Set:
    - `submit_android_play_internal = true`
    - `android_aab_build_id = <exact verified EAS AAB build ID>`
+   - `android_aab_expected_git_sha = <full 40-character Git SHA reported by that AAB build>`
+   - `play_highest_version_code = <latest versionCode currently uploaded to any Play track>`
    - Keep `trigger_android_readonly_apk` and `trigger_android_play_internal_aab` false.
-3. CircleCI reruns the four required validation jobs, verifies current clean `main`, then calls `eas submit` with the dedicated `play-internal` submission profile.
-4. The submission profile targets only `track: internal` with `releaseStatus: completed`. This makes the submitted version available on the Internal Testing track; it does not publish to the Production track.
-5. Confirm the submission succeeded in Expo and Google Play Console. If Google Play rejects it, stop and review the exact console/Expo error; do not change signing keys or version codes speculatively.
+3. CircleCI reruns the four required validation jobs, verifies current clean `main`, obtains `eas build:view --json` for the selected ID and runs `scripts/ci/verify-android-play-aab.mjs`. This fails closed unless the exact build ID is FINISHED, Android, profile `production`, store distribution, package `com.rupertbulquerin.clear`, app version `1.6.0`, AAB artifact URL, expected source SHA, and versionCode greater than the latest Play-uploaded code.
+4. Only after this metadata verifier passes does the job call `eas submit` with the dedicated `play-internal` submission profile.
+5. The submission profile targets only `track: internal` with `releaseStatus: completed`. This makes the submitted version available on the Internal Testing track; it does not publish to the Production track.
+6. Confirm the submission succeeded in Expo and Google Play Console. If Google Play rejects it, stop and review the exact console/Expo error; do not change signing keys or version codes speculatively.
 
 The submission job requires the Google service-account key to have already been assigned to the Expo app's Android credentials. A working `EXPO_TOKEN` alone does not provide Google Play upload authorization.
 
