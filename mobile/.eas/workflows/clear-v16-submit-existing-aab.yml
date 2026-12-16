@@ -25,6 +25,15 @@ jobs:
     steps:
       - uses: eas/checkout
 
+      - name: Install mobile dependencies before resolving EAS build metadata
+        run: |
+          set -euo pipefail
+          npm install --package-lock-only --ignore-scripts --no-audit --no-fund
+          npm ci --no-audit --no-fund
+          git restore -- package-lock.json
+          npx expo config --type public --json > /tmp/clear-existing-aab-expo-config.json
+          node -e 'const c=JSON.parse(require("node:fs").readFileSync("/tmp/clear-existing-aab-expo-config.json","utf8")); if(c.slug!=="clear-mobile" || c.extra?.eas?.projectId!=="cfbb6ff9-bf5b-4776-9ec6-0def41a11cb1") throw new Error("Unexpected CLEAR Expo project configuration."); console.log("Expo config and plugins resolved for " + c.slug);'
+
       - uses: eas/download_build
         id: download_aab
         with:
