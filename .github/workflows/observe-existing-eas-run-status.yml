@@ -1,0 +1,81 @@
+name: Observe existing CLEAR EAS workflow status
+
+on:
+  push:
+    branches:
+      - automation/observe-existing-eas-run-status
+
+permissions:
+  contents: read
+
+jobs:
+  observe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Read status and logs for the existing read-only EAS inspection run
+        shell: bash
+        env:
+          CIRCLECI_API_TOKEN: ${{ secrets.CIRCLECI_API_TOKEN }}
+          INSPECTION_RUN_ID: 084dfd1a-bda1-42b1-be90-e22d0f11cf39
+        run: |
+          set -euo pipefail
+          test -n "${CIRCLECI_API_TOKEN:-}" || {
+            echo "CIRCLECI_API_TOKEN GitHub Actions secret is missing."
+            exit 1
+          }
+          auth=(-H "Authorization: Bearer $CIRCLECI_API_TOKEN" -H "Accept: application/json")
+
+          workflows=""
+          workflow_id=""
+          for attempt in $(seq 1 12); do
+            workflows="$(curl --fail-with-body --silent --show-error "${auth[@]}" \
+              "https://circleci.com/api/v3/workflows?filter%5Brun_id%5D=$INSPECTION_RUN_ID&page%5Blimit%5D=20")"
+            workflow_id="$(echo "$workflows" | jq -r '.data[]? | select(.attributes.name=="inspect_eas_workflow") | .id' | head -n 1)"
+            [[ -n "$workflow_id" ]] && break
+            sleep 5
+          done
+
+          test -n "$workflow_id" || {
+            echo "The read-only EAS inspection workflow was not found."
+            echo "$workflows" | jq '[.data[]? | {id:.id,name:.attributes.name,phase:.attributes.phase,current_outcome:.attributes.current_outcome}]'
+            exit 1
+          }
+
+          jobs=""
+          inspect_job_id=""
+          inspect_phase=""
+          for attempt in $(seq 1 60); do
+            jobs="$(curl --fail-with-body --silent --show-error "${auth[@]}" \
+              "https://circleci.com/api/v3/jobs?filter%5Bworkflow_id%5D=$workflow_id")"
+            inspect_job_id="$(echo "$jobs" | jq -r '.data[]? | select(.attributes.name=="inspect_eas_workflow_run") | .id' | head -n 1)"
+            inspect_phase="$(echo "$jobs" | jq -r '.data[]? | select(.attributes.name=="inspect_eas_workflow_run") | .attributes.phase' | head -n 1)"
+            echo "Read-only EAS inspection job phase: ${inspect_phase:-not-created} (poll $attempt)"
+            [[ "$inspect_phase" == "ended" ]] && break
+            sleep 5
+          done
+
+          test -n "$inspect_job_id" || {
+            echo "The read-only inspection job was not created."
+            exit 1
+          }
+
+          echo "INSPECTION JOB SUMMARY"
+          echo "$jobs" | jq '[.data[]? | {id:.id,number:.attributes.number,name:.attributes.name,phase:.attributes.phase,outcome:.attributes.outcome}]'
+
+          job_detail="$(curl --fail-with-body --silent --show-error "${auth[@]}" \
+            "https://circleci.com/api/v3/jobs/$inspect_job_id")"
+          echo "INSPECTION JOB STEP SUMMARY"
+          echo "$job_detail" | jq '[.data.attributes.parallel_executions[]?.steps[]? | {num:.num,name:.name,phase:.phase,outcome:.outcome,exit_code:.exit_code}]'
+
+          while IFS=$'\t' read -r step_num step_name; do
+            [[ -z "$step_num" ]] && continue
+            echo "===== STEP $step_num: $step_name (stdout) ====="
+            curl --silent --show-error "${auth[@]}" \
+              "https://circleci.com/api/v3/jobs/$inspect_job_id/stdout?filter%5Bexecution%5D=0&filter%5Bstep_num%5D=$step_num" || true
+            echo
+            echo "===== STEP $step_num: $step_name (stderr) ====="
+            curl --silent --show-error "${auth[@]}" \
+              "https://circleci.com/api/v3/jobs/$inspect_job_id/stderr?filter%5Bexecution%5D=0&filter%5Bstep_num%5D=$step_num" || true
+            echo
+          done < <(echo "$job_detail" | jq -r '.data.attributes.parallel_executions[]?.steps[]? | [.num,.name] | @tsv')
