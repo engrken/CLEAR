@@ -607,6 +607,68 @@ jobs:
               if (rows.length===0) console.log("RAW RESPONSE KEYS: "+JSON.stringify(Object.keys(raw||{})));
             '
             echo "EAS workflow-run queue diagnostics completed."
+            echo "VALIDATING THE EXACT WAITING DUPLICATE BEFORE CANCELLATION"
+            cancel_waiting_run_id="01a27f17-4d47-7d9e-92a8-115501e08d19"
+            preserve_active_run_id="01a27f16-9d40-70c5-8358-068c9df5379d"
+            expected_recovery_sha="7d1e0bd8ed934f014dc4e3fc5e2b3e2749dcd2f8"
+            recovery_workflow_file="clear-v16-submit-existing-aab.yml"
+
+            node -e '
+              const fs=require("node:fs");
+              const raw=JSON.parse(fs.readFileSync("/tmp/clear-eas-workflow-runs-latest.json","utf8"));
+              const rows=Array.isArray(raw)?raw:(raw.runs||raw.data||[]);
+              const queued=rows.find(r=>r.id===process.env.CANCEL_WAITING_RUN_ID);
+              const active=rows.find(r=>r.id===process.env.PRESERVE_ACTIVE_RUN_ID);
+              const valid=(r,status)=>r &&
+                String(r.status||"").toUpperCase()===status &&
+                String(r.workflowFileName||"")===process.env.RECOVERY_WORKFLOW_FILE &&
+                String(r.gitCommitHash||"").toLowerCase()===process.env.EXPECTED_RECOVERY_SHA;
+              if (!valid(queued,"WAITING")) {
+                throw new Error("Refusing cancellation: target duplicate is not WAITING on the exact recovery workflow and source SHA.");
+              }
+              if (!valid(active,"IN_PROGRESS")) {
+                throw new Error("Refusing cancellation: protected active recovery run is not IN_PROGRESS on the exact same workflow and source SHA.");
+              }
+              console.log("Guard passed. Only the WAITING duplicate will be canceled.");
+              console.log("Protected active recovery run remains untouched: " + active.id);
+              console.log("Waiting duplicate selected for cancellation: " + queued.id);
+            ' CANCEL_WAITING_RUN_ID="$cancel_waiting_run_id" PRESERVE_ACTIVE_RUN_ID="$preserve_active_run_id" EXPECTED_RECOVERY_SHA="$expected_recovery_sha" RECOVERY_WORKFLOW_FILE="$recovery_workflow_file"
+
+            echo "Canceling only the exact WAITING duplicate; preserving the IN_PROGRESS recovery."
+            npx --yes eas-cli@28.4.1 workflow:cancel "$cancel_waiting_run_id" --non-interactive
+
+            canceled="false"
+            for attempt in $(seq 1 8); do
+              npx --yes eas-cli@28.4.1 workflow:view "$cancel_waiting_run_id" --json --non-interactive > /tmp/clear-canceled-waiting-run.json
+              status="$(node -e 'const r=JSON.parse(require("node:fs").readFileSync("/tmp/clear-canceled-waiting-run.json","utf8")); process.stdout.write(String(r.status||"").toUpperCase())')"
+              echo "Waiting duplicate status after cancel request (poll $attempt/8): $status"
+              if [[ "$status" == "CANCELED" || "$status" == "CANCELLED" ]]; then
+                canceled="true"
+                break
+              fi
+              if [[ "$status" != "WAITING" ]]; then
+                echo "Unexpected state after cancel request; stopping without issuing another cancellation."
+                exit 1
+              fi
+              sleep 5
+            done
+            if [[ "$canceled" != "true" ]]; then
+              echo "EAS has not yet confirmed cancellation of the waiting duplicate."
+              exit 1
+            fi
+
+            npx --yes eas-cli@28.4.1 workflow:view "$preserve_active_run_id" --json --non-interactive > /tmp/clear-preserved-active-run.json
+            node -e '
+              const fs=require("node:fs");
+              const r=JSON.parse(fs.readFileSync("/tmp/clear-preserved-active-run.json","utf8"));
+              const sha=String(r.gitCommitHash||"").toLowerCase();
+              if (r.id!==process.env.PRESERVE_ACTIVE_RUN_ID ||
+                  String(r.status||"").toUpperCase()!=="IN_PROGRESS" ||
+                  sha!==process.env.EXPECTED_RECOVERY_SHA) {
+                throw new Error("Protected active recovery run changed unexpectedly.");
+              }
+              console.log("Confirmed: queued duplicate canceled; original active AAB submission recovery remains IN_PROGRESS.");
+            ' PRESERVE_ACTIVE_RUN_ID="$preserve_active_run_id" EXPECTED_RECOVERY_SHA="$expected_recovery_sha"
             recovery_job_ids="$(node -e 'const r=JSON.parse(require("node:fs").readFileSync("/tmp/clear-aab-recovery-view.json","utf8")); for(const j of (r.jobs||[])) if(j.id) console.log(j.id);')"
             while IFS= read -r job_id; do
               [[ -z "$job_id" ]] && continue
