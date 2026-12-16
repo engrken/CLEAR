@@ -7,6 +7,9 @@ parameters:
   trigger_eas_workflow_inspection:
     type: boolean
     default: false
+  trigger_existing_aab_submit_recovery:
+    type: boolean
+    default: false
 
 jobs:
   web:
@@ -649,6 +652,90 @@ jobs:
             '
 
 
+  run_existing_aab_submit_recovery:
+    docker:
+      - image: cimg/node:22.23
+    working_directory: ~/project
+    steps:
+      - checkout
+      - run:
+          name: Verify release state, install Expo dependencies and submit the existing AAB
+          command: |
+            set -euo pipefail
+            test -n "${EXPO_TOKEN:-}" || { echo "EXPO_TOKEN is missing from clear-eas-release context."; exit 1; }
+
+            recovery_branch="automation/clear-v16-submit-existing-aab"
+            expected_recovery_sha="753a39ea7dd3bc57fd43b774d6a67131b0d9ba87"
+            original_release_run_id="01a27ea0-6e7a-73b9-8781-aa52f0f13ffd"
+            previous_recovery_run_id="01a27f16-9d40-70c5-8358-068c9df5379d"
+            existing_build_id="94971882-778c-4ad4-b225-161a470c21c1"
+            existing_build_sha="2a36fef85e88de630b77df74b8f94f40a493c527"
+
+            git fetch --no-tags origin "refs/heads/$recovery_branch"
+            recovery_sha="$(git rev-parse FETCH_HEAD)"
+            if [[ "$recovery_sha" != "$expected_recovery_sha" ]]; then
+              echo "Recovery source moved unexpectedly; refusing to dispatch."
+              echo "Expected: $expected_recovery_sha"
+              echo "Actual:   $recovery_sha"
+              exit 1
+            fi
+            git checkout --detach "$recovery_sha"
+            cd mobile
+
+            npm install --package-lock-only --ignore-scripts --no-audit --no-fund
+            npm ci --no-audit --no-fund
+            git restore -- package-lock.json
+            npx expo config --type public --json > /tmp/clear-recovery-expo-config.json
+            node -e 'const c=JSON.parse(require("node:fs").readFileSync("/tmp/clear-recovery-expo-config.json","utf8")); if(c.slug!=="clear-mobile" || c.extra?.eas?.projectId!=="cfbb6ff9-bf5b-4776-9ec6-0def41a11cb1") throw new Error("Unexpected CLEAR Expo project configuration."); console.log("Expo config and plugins resolved for "+c.slug);'
+
+            npx --yes eas-cli@28.4.1 workflow:view "$original_release_run_id" --json --non-interactive > /tmp/clear-original-release.json
+            ORIGINAL_RELEASE_RUN_ID="$original_release_run_id" EXPECTED_BUILD_ID="$existing_build_id" EXPECTED_BUILD_SHA="$existing_build_sha" node -e '
+              const fs=require("node:fs");
+              const r=JSON.parse(fs.readFileSync("/tmp/clear-original-release.json","utf8"));
+              const jobs=r.jobs||[];
+              const b=jobs.find(j=>j.key==="build_android");
+              const s=jobs.find(j=>j.key==="submit_android");
+              if(r.id!==process.env.ORIGINAL_RELEASE_RUN_ID || String(r.gitCommitHash||"").toLowerCase()!==process.env.EXPECTED_BUILD_SHA) throw new Error("Original production release source/run mismatch.");
+              if(String(r.status||"").toUpperCase()!=="FAILURE" || String(b?.status||"").toUpperCase()!=="SUCCESS" || String(s?.status||"").toUpperCase()!=="FAILURE") throw new Error("Original release is not the expected build-success / submit-failure state.");
+              console.log("Original run confirmed: signed AAB built, built-in submit failed before Google Play acceptance.");
+            '
+
+            npx --yes eas-cli@28.4.1 workflow:view "$previous_recovery_run_id" --json --non-interactive > /tmp/clear-previous-recovery.json
+            PREVIOUS_RECOVERY_RUN_ID="$previous_recovery_run_id" node -e '
+              const fs=require("node:fs");
+              const r=JSON.parse(fs.readFileSync("/tmp/clear-previous-recovery.json","utf8"));
+              const j=(r.jobs||[]).find(x=>x.key==="verify_and_submit_existing_aab");
+              if(r.id!==process.env.PREVIOUS_RECOVERY_RUN_ID || String(r.status||"").toUpperCase()!=="FAILURE" || String(j?.status||"").toUpperCase()!=="FAILURE") throw new Error("Previous existing-AAB recovery is not terminal FAILURE; refusing a concurrent recovery.");
+              console.log("Previous recovery confirmed terminal FAILURE.");
+            '
+
+            npx --yes eas-cli@28.4.1 workflow:runs --limit 100 --json > /tmp/clear-workflow-runs.json
+            node -e '
+              const fs=require("node:fs");
+              const raw=JSON.parse(fs.readFileSync("/tmp/clear-workflow-runs.json","utf8"));
+              const rows=Array.isArray(raw)?raw:(raw.runs||raw.data||[]);
+              const active=rows.filter(r=>r.workflowFileName==="clear-v16-submit-existing-aab.yml" && ["NEW","WAITING","IN_PROGRESS","ACTION_REQUIRED"].includes(String(r.status||"").toUpperCase()));
+              if(active.length) throw new Error("An existing-AAB recovery workflow is already active; refusing a duplicate submit.");
+              console.log("No active existing-AAB recovery workflow.");
+            '
+
+            npx --yes eas-cli@28.4.1 submit:list --platform android --limit 50 --json --non-interactive > /tmp/clear-android-submissions.json
+            EXISTING_BUILD_ID="$existing_build_id" node -e '
+              const fs=require("node:fs");
+              const raw=JSON.parse(fs.readFileSync("/tmp/clear-android-submissions.json","utf8"));
+              const rows=Array.isArray(raw)?raw:(raw.submissions||raw.data||[]);
+              const match=rows.filter(s=>String(s.buildId??s.build_id??s.build?.id??"")===process.env.EXISTING_BUILD_ID);
+              if(match.length) throw new Error("A submission record already exists for the original build ID; refusing a duplicate upload.");
+              console.log("No existing EAS submission record for the original AAB.");
+            '
+
+            npx --yes eas-cli@28.4.1 workflow:validate .eas/workflows/clear-v16-submit-existing-aab.yml --non-interactive
+            npx --yes eas-cli@28.4.1 workflow:run .eas/workflows/clear-v16-submit-existing-aab.yml \
+              --git-branch "$recovery_branch" \
+              --git-commit-hash "$recovery_sha" \
+              --non-interactive \
+              -F confirmation=SUBMIT_EXISTING_CLEAR_V16_AAB_TO_INTERNAL
+
 workflows:
 
   android_play_internal_release_from_tag:
@@ -696,6 +783,7 @@ workflows:
       or:
         - << pipeline.parameters.trigger_android_readonly_apk >>
         - << pipeline.parameters.trigger_eas_workflow_inspection >>
+        - << pipeline.parameters.trigger_existing_aab_submit_recovery >>
     jobs:
       - web:
           filters:
@@ -713,6 +801,12 @@ workflows:
           filters:
             tags:
               ignore: /.*/
+
+  submit_existing_aab_recovery:
+    when: << pipeline.parameters.trigger_existing_aab_submit_recovery >>
+    jobs:
+      - run_existing_aab_submit_recovery:
+          context: clear-eas-release
 
   inspect_eas_workflow:
     when: << pipeline.parameters.trigger_eas_workflow_inspection >>
