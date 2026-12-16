@@ -596,6 +596,36 @@ jobs:
               echo "EAS job logs are not available yet."
             fi
 
+            submit_job_id="$(node -e '
+              const fs=require("node:fs");
+              const raw=JSON.parse(fs.readFileSync("/tmp/clear-eas-workflow-view.json","utf8"));
+              const job=(Array.isArray(raw.jobs)?raw.jobs:[]).find(item=>item.key==="submit_android");
+              if (!job || typeof job.id!=="string") {
+                throw new Error("EAS workflow view did not expose the submit_android job ID.");
+              }
+              process.stdout.write(job.id);
+            ')"
+            echo "EAS submit_android job ID: $submit_job_id"
+            echo "READ-ONLY EAS GOOGLE PLAY SUBMISSION JOB LOGS"
+            if npx --yes eas-cli@28.4.1 workflow:logs "$submit_job_id" --json --non-interactive > /tmp/clear-eas-submit-logs.json; then
+              node -e '
+                const fs=require("node:fs");
+                const raw=JSON.parse(fs.readFileSync("/tmp/clear-eas-submit-logs.json","utf8"));
+                for (const [jobId, lines] of Object.entries(raw)) {
+                  console.log("EAS job " + jobId);
+                  if (!Array.isArray(lines)) continue;
+                  for (const line of lines.slice(-160)) {
+                    let msg=String(line.msg ?? "");
+                    msg=msg.replace(/(EXPO_TOKEN|GOOGLE_PLAY[^\\s=]*|[A-Z0-9_]*SECRET)\\s*[:=]\\s*[^\\s]+/gi, "$1=[REDACTED]");
+                    msg=msg.replace(/-----BEGIN [A-Z ]*PRIVATE KEY-----[\\s\\S]*?-----END [A-Z ]*PRIVATE KEY-----/g, "[PRIVATE KEY REDACTED]");
+                    console.log((line.time ? line.time + " " : "") + msg);
+                  }
+                }
+              '
+            else
+              echo "EAS submit job logs are not available yet."
+            fi
+
             npx --yes eas-cli@28.4.1 build:list --platform android --build-profile production --distribution store --app-version 1.6.0 --git-commit-hash 2a36fef85e88de630b77df74b8f94f40a493c527 --limit 50 --json --non-interactive > /tmp/clear-eas-production-builds.json
 
             node -e '
