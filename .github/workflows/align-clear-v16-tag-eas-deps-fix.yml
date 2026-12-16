@@ -1,0 +1,64 @@
+name: Align CLEAR v1.6.0 tag after EAS dependency fix
+
+on:
+  push:
+    branches:
+      - automation/align-clear-v16-tag-eas-deps-fix
+
+permissions:
+  contents: write
+
+jobs:
+  align-release-tag:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Checkout repository with tag-write permission
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: true
+
+      - name: Move release tag to the verified main commit
+        shell: bash
+        env:
+          EXPECTED_MAIN_SHA: f3c2dc83639c8d0e9a4acac001cd1673a876f8a8
+          EXPECTED_OLD_TAG_SHA: 154563963a477377ad9689b9a66debf35863dbec
+        run: |
+          set -euo pipefail
+
+          git fetch --no-tags --force origin refs/heads/main:refs/remotes/origin/main
+          git fetch --force origin refs/tags/clear-v1.6.0:refs/tags/clear-v1.6.0
+
+          main_sha="$(git rev-parse refs/remotes/origin/main^{commit})"
+          old_tag_sha="$(git rev-parse refs/tags/clear-v1.6.0^{commit})"
+          main_parent="$(git rev-list --parents -n 1 "$main_sha" | awk '{print $2}')"
+
+          echo "Remote main: $main_sha"
+          echo "Existing tag: $old_tag_sha"
+          echo "Main first parent: $main_parent"
+
+          test "$main_sha" = "$EXPECTED_MAIN_SHA" || {
+            echo "Refusing to move tag: main is not the expected merged commit."
+            exit 1
+          }
+          test "$old_tag_sha" = "$EXPECTED_OLD_TAG_SHA" || {
+            echo "Refusing to move tag: current tag no longer matches the expected prior target."
+            exit 1
+          }
+          test "$main_parent" = "$EXPECTED_OLD_TAG_SHA" || {
+            echo "Refusing to move tag: merged main commit is not a direct child of the prior release source."
+            exit 1
+          }
+
+          git tag --force clear-v1.6.0 "$main_sha"
+          git push --force origin refs/tags/clear-v1.6.0
+
+          remote_tag_sha="$(git ls-remote origin refs/tags/clear-v1.6.0 | awk '{print $1}')"
+          test "$remote_tag_sha" = "$EXPECTED_MAIN_SHA" || {
+            echo "Tag verification failed after push."
+            echo "Remote tag: $remote_tag_sha"
+            exit 1
+          }
+
+          echo "Verified clear-v1.6.0 now points to $remote_tag_sha"
