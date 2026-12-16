@@ -133,5 +133,7 @@ jobs:
         run: npm run typecheck
       - name: Lint Expo application
         run: npm run lint
+      - name: Parse automatic Google Play Internal EAS workflow YAML
+        run: npx --yes prettier@3.6.2 --parser yaml .eas/workflows/clear-v16-play-internal-aab.yml > /dev/null
       - name: Run local Android v1.6.0 Google Play release safety gate
         run: cd .. && CLEAR_ANDROID_V16_PLAY_VERSIONCODE_CONFIRMED=true node scripts/ci/android-v16-release-gate.mjs --play-internal
