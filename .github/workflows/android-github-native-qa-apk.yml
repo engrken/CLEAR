@@ -25,10 +25,8 @@ permissions:
 
 jobs:
   native-qa-apk:
-    if: >-
-      github.ref == 'refs/heads/main' &&
-      inputs.production_database_mapping_verified &&
-      inputs.qa_build_confirmation == 'BUILD_QA_APK_ONLY'
+    # Keep the job visible when inputs are wrong; fail with a diagnostic step
+    # instead of silently skipping the entire workflow.
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     defaults:
@@ -41,6 +39,25 @@ jobs:
       EXPO_PUBLIC_CLEAR_RELEASE_KIND: live-readonly-internal
     steps:
       - uses: actions/checkout@v4
+      - name: Validate manual QA approvals before native work
+        env:
+          DATABASE_MAPPING_VERIFIED: ${{ inputs.production_database_mapping_verified }}
+          CONFIRMATION: ${{ inputs.qa_build_confirmation }}
+        run: |
+          set -euo pipefail
+          if [ "$GITHUB_REF" != "refs/heads/main" ]; then
+            echo "::error::Dispatch this QA workflow from main only."
+            exit 1
+          fi
+          if [ "$DATABASE_MAPPING_VERIFIED" != "true" ]; then
+            echo "::error::Production DB diagnostic approval must be true."
+            exit 1
+          fi
+          if [ "$CONFIRMATION" != "BUILD_QA_APK_ONLY" ]; then
+            echo "::error::Confirmation must exactly equal BUILD_QA_APK_ONLY."
+            exit 1
+          fi
+          echo "Manual QA approvals passed. This workflow remains read-only against Production."
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
