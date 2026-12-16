@@ -45,8 +45,8 @@ jobs:
             exit 1
           fi
           minimum_code="${{ inputs.minimum_version_code }}"
-          if ! [[ "$minimum_code" =~ ^[1-9][0-9]*$ ]]; then
-            echo "The minimum Android versionCode computed by CircleCI is missing or invalid."
+          if ! [[ "$minimum_code" =~ ^[1-9][0-9]*$ ]] || (( minimum_code < 18 )); then
+            echo "The minimum Android versionCode must be at least 18, above the last confirmed Play versionCode 17."
             exit 1
           fi
           expected_sha="${{ inputs.expected_git_sha }}"
