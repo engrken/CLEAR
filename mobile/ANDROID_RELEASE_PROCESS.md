@@ -70,6 +70,8 @@ For every tagged release, CircleCI:
 4. Queries the EAS production profile remote versionCode.
 5. Refuses to build when the EAS remote counter is behind the highest Play code. It never resets or lowers the EAS counter automatically.
 6. Queries EAS for Android production/store builds with the exact release commit SHA. If a build is already queued, running or finished for the tag's source commit, the pipeline stops instead of creating a duplicate AAB.
+7. Queries the recent history of the exact EAS release workflow, opens each run's full details, and blocks if any earlier run references the same source SHA. CircleCI serializes release-dispatch jobs so a repeated tag event cannot race the first EAS dispatch.
+8. Validates the EAS workflow configuration before dispatching it from the mobile project directory.
 
 The production EAS profile has autoIncrement: true, so a successful new build increments its remote version counter. The android.versionCode in mobile/app.json is only a source fallback while remote version sourcing is active; it is not the release authority.
 
