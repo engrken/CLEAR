@@ -1,0 +1,63 @@
+name: Inspect CLEAR CircleCI read-only inspection job 70
+
+on:
+  push:
+    branches:
+      - automation/peek-eas-run-stage
+
+permissions:
+  contents: read
+
+jobs:
+  inspect-job:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Fetch CircleCI read-only inspection job 70 details and logs
+        shell: bash
+        env:
+          CIRCLECI_API_TOKEN: ${{ secrets.CIRCLECI_API_TOKEN }}
+          CIRCLECI_JOB_ID: 318e3e33-3656-4a59-b4a8-879b9f3a4326
+        run: |
+          set -euo pipefail
+          test -n "${CIRCLECI_API_TOKEN:-}" || exit 1
+          auth=(-H "Authorization: Bearer $CIRCLECI_API_TOKEN" -H "Accept: application/json")
+
+          detail='{}'
+          for attempt in $(seq 1 30); do
+            detail="$(curl --fail-with-body --silent --show-error "${auth[@]}" \
+              "https://circleci.com/api/v3/jobs/$CIRCLECI_JOB_ID")"
+            phase="$(echo "$detail" | jq -r '.data.attributes.phase // empty')"
+            outcome="$(echo "$detail" | jq -r '.data.attributes.outcome // empty')"
+            echo "CircleCI read-only inspection job 70: phase=$phase outcome=$outcome (poll $attempt/30)"
+            [[ "$phase" == "completed" || -n "$outcome" ]] && break
+            sleep 5
+          done
+
+          echo "RECOVERY JOB DETAILS"
+          echo "$detail" | jq '{
+            id:.data.id,
+            number:.data.attributes.number,
+            name:.data.attributes.name,
+            phase:.data.attributes.phase,
+            outcome:.data.attributes.outcome,
+            steps:[.data.attributes.parallel_executions[]?.steps[]? | {num,name,phase,outcome,exit_code}]
+          }'
+
+          redact() {
+            sed -E \
+              -e 's/(EXPO_TOKEN|CIRCLECI_API_TOKEN|GOOGLE_PLAY[^[:space:]=]*|[A-Z0-9_]*SECRET)[[:space:]]*[:=][[:space:]]*[^[:space:]]+/\1=[REDACTED]/g' \
+              -e 's/(Bearer )[A-Za-z0-9._-]+/\1[REDACTED]/g' \
+              -e 's/-----BEGIN [A-Z ]*PRIVATE KEY-----/\[PRIVATE KEY REDACTED\]/g' \
+              -e 's/-----END [A-Z ]*PRIVATE KEY-----//g'
+          }
+
+          while IFS=$'\t' read -r step_num step_name; do
+            [[ -z "$step_num" ]] && continue
+            echo "===== STEP $step_num: $step_name (stdout) ====="
+            curl --silent --show-error "${auth[@]}" \
+              "https://circleci.com/api/v3/jobs/$CIRCLECI_JOB_ID/stdout?filter%5Bexecution%5D=0&filter%5Bstep_num%5D=$step_num" | redact | tail -n 260 || true
+            echo "===== STEP $step_num: $step_name (stderr) ====="
+            curl --silent --show-error "${auth[@]}" \
+              "https://circleci.com/api/v3/jobs/$CIRCLECI_JOB_ID/stderr?filter%5Bexecution%5D=0&filter%5Bstep_num%5D=$step_num" | redact | tail -n 120 || true
+          done < <(echo "$detail" | jq -r '.data.attributes.parallel_executions[]?.steps[]? | [.num,.name] | @tsv')
