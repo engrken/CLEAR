@@ -20,16 +20,27 @@ export function assertNoDuplicatePlayInternalWorkflowRun(payload, expectedGitSha
     throw new Error('Expected release source SHA must be a full 40-character Git commit hash.');
   }
 
-  const runs = Array.isArray(payload)
-    ? payload
-    : (payload?.data?.runs || payload?.runs || payload?.data || []);
-
-  if (!Array.isArray(runs)) {
+  let runs;
+  if (Array.isArray(payload)) {
+    runs = payload;
+  } else if (Array.isArray(payload?.data?.runs)) {
+    runs = payload.data.runs;
+  } else if (Array.isArray(payload?.runs)) {
+    runs = payload.runs;
+  } else if (Array.isArray(payload?.data)) {
+    runs = payload.data;
+  } else {
     throw new Error('EAS workflow:runs response shape was unexpected; refusing release.');
   }
 
+  for (const run of runs) {
+    if (!run || typeof run !== 'object' || typeof run.workflowFileName !== 'string') {
+      throw new Error('An EAS workflow run record is missing workflowFileName; refusing release.');
+    }
+  }
+
   const matching = runs.filter(
-    run => run && run.workflowFileName === PLAY_INTERNAL_WORKFLOW_FILE
+    run => run.workflowFileName === PLAY_INTERNAL_WORKFLOW_FILE
   );
 
   for (const run of matching) {
