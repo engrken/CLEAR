@@ -1,0 +1,58 @@
+name: CLEAR Android v1.6.0 Google Play Internal Testing
+run_name: CLEAR Android v1.6.0 Google Play Internal Testing
+
+# Manual only. Builds one signed store AAB, pauses for inspection/approval,
+# then submits only to the Google Play Internal testing track.
+on:
+  workflow_dispatch:
+    inputs:
+      confirmation:
+        type: choice
+        description: Confirm a read-only v1.6.0 AAB build and Google Play Internal testing submission.
+        required: true
+        options:
+          - SUBMIT_CLEAR_V16_TO_PLAY_INTERNAL
+
+concurrency:
+  group: clear-android-v16-play-internal
+  cancel_in_progress: false
+  queue: single
+
+jobs:
+  release_preflight:
+    name: Enforce main-only Play release confirmation
+    steps:
+      - name: Verify main ref and explicit confirmation
+        run: |
+          set -euo pipefail
+          if [ "${{ github.ref_name }}" != "main" ]; then
+            echo "Only the exact main branch may produce the CLEAR Play Internal AAB."
+            exit 1
+          fi
+          if [ "${{ inputs.confirmation }}" != "SUBMIT_CLEAR_V16_TO_PLAY_INTERNAL" ]; then
+            echo "Explicit Play Internal submission confirmation is missing or invalid."
+            exit 1
+          fi
+          echo "Manual main-branch Play Internal release confirmation passed."
+
+  build_android:
+    name: Build signed read-only Google Play AAB
+    needs: [release_preflight]
+    type: build
+    params:
+      platform: android
+      profile: play-internal-readonly
+      message: CLEAR Android v1.6.0 read-only Google Play Internal Testing AAB
+
+  approve_play_internal:
+    name: Approve Google Play Internal Testing submission
+    needs: [build_android]
+    type: require-approval
+
+  submit_android:
+    name: Submit AAB to Google Play Internal testing
+    needs: [build_android, approve_play_internal]
+    type: submit
+    params:
+      profile: play-internal-readonly
+      build_id: ${{ needs.build_android.outputs.build_id }}
