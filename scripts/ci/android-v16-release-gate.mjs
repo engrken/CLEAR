@@ -9,7 +9,7 @@ import { resolve } from 'node:path';
 const root = resolve(import.meta.dirname, '../..');
 const read = p => readFileSync(resolve(root, p), 'utf8');
 const blockers = [];
-const phase = process.argv.includes('--readonly-uat') ? 'readonly-uat' : process.argv.includes('--production') ? 'production' : 'pre-apk';
+const phase = process.argv.includes('--readonly-uat') ? 'readonly-uat' : process.argv.includes('--play-internal') ? 'play-internal' : process.argv.includes('--production') ? 'production' : 'pre-apk';
 const config = read('mobile/src/api/config.ts');
 const portal = read('mobile/src/app/(officer)/more.tsx');
 const student = read('mobile/src/app/(officer)/students.tsx');
@@ -175,6 +175,16 @@ if (prodAab?.android?.buildType !== 'app-bundle' ||
   blockers.push('Play AAB must match the approved APK role, roster and read-only finance policy');
 }
 
+const playInternalSubmit = eas.submit?.['play-internal']?.android;
+if (playInternalSubmit?.track !== 'internal' || playInternalSubmit?.releaseStatus !== 'completed') {
+  blockers.push('Google Play Internal Testing submission must target only the internal track and complete the internal tester release');
+}
+
+if (phase === 'play-internal') {
+  if (process.env.CLEAR_ANDROID_V16_PLAY_VERSIONCODE_CONFIRMED !== 'true') blockers.push('Google Play highest versionCode and EAS production remote version have not been reconciled');
+  if (process.env.CLEAR_ANDROID_V16_UPLOAD_SIGNING_CONFIRMED !== 'true') blockers.push('Google Play Upload key fingerprint has not been confirmed against the EAS Android keystore');
+}
+
 if (phase === 'production') {
   if (process.env.CLEAR_ANDROID_V16_UAT_APPROVED !== 'true') blockers.push('Signed Android v1.6.0 device UAT has not been approved');
   if (process.env.CLEAR_ANDROID_V16_PLAY_VERSIONCODE_CONFIRMED !== 'true') blockers.push('Google Play versionCode and upload signing are not verified');
@@ -184,6 +194,8 @@ if (blockers.length) {
   console.error(`Android v1.6.0 ${phase} NOT RELEASE-READY:`);
   blockers.forEach((reason, index) => console.error(`  ${index + 1}. ${reason}`));
   process.exitCode = 1;
+} else if (phase === 'play-internal') {
+  console.log('Android v1.6.0 Play Internal static safety gate PASSED. This authorizes an AAB build for internal-track QA only; it does not submit to Google Play or authorize Production rollout.');
 } else {
   console.log(`Android v1.6.0 ${phase} static safety gate PASSED. A signed APK, device UAT and separately authorized roster writes are still required.`);
 }
