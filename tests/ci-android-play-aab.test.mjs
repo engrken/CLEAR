@@ -28,12 +28,12 @@ function validate(overrides = {}, extra = {}) {
   return validateAndroidPlayAab(fixture(overrides), {
     expectedBuildId: buildId,
     expectedGitSha: gitSha,
-    highestPlayCode: 18,
+    minimumVersionCode: 18,
     ...extra,
   });
 }
 
-test('accepts the exact finished production/store AAB with a new Play versionCode', () => {
+test('accepts the exact finished production/store AAB at the computed minimum versionCode', () => {
   const result = validate();
   assert.equal(result.buildId, buildId);
   assert.equal(result.versionCode, 19);
@@ -62,8 +62,8 @@ test('rejects APK artifacts', () => {
   }), /not an Android App Bundle/);
 });
 
-test('rejects a versionCode already present in Google Play', () => {
-  assert.throws(() => validate({ appBuildVersion: '18' }), /not greater than/);
+test('rejects an AAB below the computed EAS and last-confirmed-Play version floor', () => {
+  assert.throws(() => validate({ appBuildVersion: '18' }), /below the minimum/);
 });
 
 test('rejects a different source commit', () => {
@@ -78,4 +78,9 @@ test('rejects the wrong EAS build profile', () => {
 
 test('rejects the wrong Android package', () => {
   assert.throws(() => validate({ appIdentifier: 'com.example.other' }), /application ID/);
+});
+
+
+test('rejects an invalid minimum versionCode', () => {
+  assert.throws(() => validate({}, { minimumVersionCode: 0 }), /Minimum Android versionCode is missing or invalid/);
 });
