@@ -106,13 +106,13 @@ jobs:
             {
               "id": "${{ needs.build_android.outputs.build_id }}",
               "status": "FINISHED",
-              "platform": "ANDROID",
-              "buildProfile": "production",
-              "distribution": "STORE",
+              "platform": "${{ needs.build_android.outputs.platform }}",
+              "buildProfile": "${{ needs.build_android.outputs.profile }}",
+              "distribution": "${{ needs.build_android.outputs.distribution }}",
               "appIdentifier": "${{ needs.build_android.outputs.app_identifier }}",
-              "appVersion": "1.6.0",
+              "appVersion": "${{ needs.build_android.outputs.app_version }}",
               "appBuildVersion": "${{ needs.build_android.outputs.app_build_version }}",
-              "gitCommitHash": "${{ github.sha }}",
+              "gitCommitHash": "${{ needs.build_android.outputs.git_commit_hash }}",
               "artifacts": {}
             }
             JSON
