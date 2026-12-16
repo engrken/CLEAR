@@ -45,8 +45,17 @@ jobs:
           echo "$jobs" | jq '[.data[]? | {id:.id,number:.attributes.number,name:.attributes.name,phase:.attributes.phase,outcome:.attributes.outcome}]'
           job_id="$(echo "$jobs" | jq -r '.data[]? | select(.attributes.name=="inspect_eas_workflow_run") | .id' | head -n 1)"
           test -n "$job_id" || exit 1
-          sleep 20
-          detail="$(curl --fail-with-body --silent --show-error "${auth[@]}" "https://circleci.com/api/v3/jobs/$job_id")"
+          detail='{}'
+          step_phase=""
+          for attempt in $(seq 1 18); do
+            detail="$(curl --fail-with-body --silent --show-error "${auth[@]}" "https://circleci.com/api/v3/jobs/$job_id")"
+            step_phase="$(echo "$detail" | jq -r '.data.attributes.parallel_executions[]?.steps[]? | select(.num==104) | .phase' | head -n 1)"
+            if [[ "$step_phase" == "ended" ]]; then
+              break
+            fi
+            echo "Read-only EAS inspection step is still running (poll $attempt/18)."
+            sleep 5
+          done
           echo "CURRENT INSPECTION STEP STATE"
           echo "$detail" | jq '[.data.attributes.parallel_executions[]?.steps[]? | {num:.num,name:.name,phase:.phase,outcome:.outcome,exit_code:.exit_code}]'
           while IFS=$'\t' read -r step_num step_name; do
