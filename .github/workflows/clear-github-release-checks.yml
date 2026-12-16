@@ -60,6 +60,8 @@ jobs:
         run: node scripts/ci/run-clear-acceptance.mjs
       - name: Test automatic Google Play release guards
         run: node --test tests/ci-android-play-aab.test.mjs tests/ci-google-play-version-reader.test.mjs tests/ci-android-upload-certificate.test.mjs
+      - name: Test EAS workflow duplicate-run guard
+        run: node --test tests/ci-eas-workflow-run-guard.test.mjs
       - name: Parse CircleCI tag-release configuration YAML
         run: npx --yes prettier@3.6.2 --parser yaml .circleci/config.yml > /dev/null
       - name: Validate CLEAR AI premium access and security guards
