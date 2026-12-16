@@ -569,17 +569,38 @@ jobs:
               const r=JSON.parse(fs.readFileSync("/tmp/clear-aab-recovery-view.json","utf8"));
               const jobs=Array.isArray(r.jobs)?r.jobs:[];
               const cleanError=e=>({title:e?.title??null,message:e?.message??null});
+              const waitFields=Object.fromEntries(Object.entries(r).filter(([key])=>/wait|queue|concurr/i.test(key)));
               console.log(JSON.stringify({
                 id:r.id??null,
                 status:r.status??null,
                 gitCommitHash:r.gitCommitHash??null,
+                workflowFileName:r.workflowFileName??null,
                 createdAt:r.createdAt??null,
                 updatedAt:r.updatedAt??null,
                 finishedAt:r.finishedAt??null,
+                queueOrConcurrencyFields:waitFields,
                 errors:Array.isArray(r.errors)?r.errors.map(cleanError):[],
                 jobs:jobs.map(j=>({id:j.id??null,key:j.key??null,name:j.name??j.jobName??null,status:j.status??null,errors:Array.isArray(j.errors)?j.errors.map(cleanError):[]}))
               },null,2));
               if (r.id !== process.env.RECOVERY_RUN_ID) throw new Error("Unexpected recovery EAS run ID.");
+            '
+            npx --yes eas-cli@28.4.1 workflow:runs --limit 100 --json > /tmp/clear-eas-workflow-runs-latest.json
+            node -e '
+              const fs=require("node:fs");
+              const raw=JSON.parse(fs.readFileSync("/tmp/clear-eas-workflow-runs-latest.json","utf8"));
+              const rows=Array.isArray(raw)?raw:(raw.runs||raw.data||[]);
+              const active=rows.filter(r=>["WAITING","IN_PROGRESS","NEW","ACTION_REQUIRED"].includes(String(r.status||"").toUpperCase()));
+              console.log("ACTIVE / QUEUED EAS WORKFLOW RUNS");
+              console.log(JSON.stringify(active.map(r=>({
+                id:r.id??null,
+                status:r.status??null,
+                workflowFileName:r.workflowFileName??null,
+                name:r.name??r.workflowName??null,
+                createdAt:r.createdAt??null,
+                updatedAt:r.updatedAt??null,
+                gitCommitHash:r.gitCommitHash??null,
+                queueOrConcurrencyFields:Object.fromEntries(Object.entries(r).filter(([key])=>/wait|queue|concurr/i.test(key)))
+              })),null,2));
             '
             recovery_job_ids="$(node -e 'const r=JSON.parse(require("node:fs").readFileSync("/tmp/clear-aab-recovery-view.json","utf8")); for(const j of (r.jobs||[])) if(j.id) console.log(j.id);')"
             while IFS= read -r job_id; do
