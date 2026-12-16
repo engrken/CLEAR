@@ -15,7 +15,7 @@ on:
 
 # Prevent duplicate builds from racing the remote EAS version auto-increment.
 concurrency:
-  group: clear-android-v16-readonly-uat
+  group: clear-android-v16-build
   cancel_in_progress: false
   queue: single
 
