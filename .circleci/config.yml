@@ -434,18 +434,18 @@ jobs:
             remote_version_json="$(npx --yes eas-cli@28.4.1 build:version:get --platform android --profile production --json --non-interactive)"
             remote_version_code="$(node -e 'const d=JSON.parse(process.argv[1]); const n=Number(d.versionCode); if(!Number.isSafeInteger(n)||n<0) process.exit(2); process.stdout.write(String(n));' "$remote_version_json")"
             echo "EAS production remote versionCode: $remote_version_code"
-            # Last confirmed Play upload was versionCode 17. We cannot read newer
-            # Play uploads from this developer account, so keep that historical
-            # floor explicit and let Expo's existing Play credential submit the AAB.
+            # Current live Google Play versionCode 17 was confirmed by the developer.
+            # CircleCI has no Play Console reader credential, so preserve 17 as the
+            # explicit release floor and let Expo's configured credential submit the AAB.
             known_play_version_floor=17
             if (( remote_version_code < known_play_version_floor )); then
-              echo "EAS production version counter is below the last confirmed Google Play versionCode 17."
+              echo "EAS production version counter is below the current live Google Play versionCode 17."
               echo "Stop; do not reset or lower the counter. An authorized EAS version reconciliation is required."
               exit 1
             fi
             minimum_version_code=$(( remote_version_code > known_play_version_floor ? remote_version_code + 1 : known_play_version_floor + 1 ))
             echo "Minimum accepted AAB versionCode for this run: $minimum_version_code"
-            echo "Note: this is based on EAS remote versioning and the last confirmed Play baseline, not a live Play Console query."
+            echo "Play baseline: current live versionCode 17, confirmed by the developer; EAS remote counter is checked immediately before dispatch."
             builds_json="$(npx --yes eas-cli@28.4.1 build:list --platform android --build-profile production --distribution store --app-version "$app_version" --git-commit-hash "$tag_sha" --limit 50 --json --non-interactive)"
             node -e '
               const raw = JSON.parse(process.argv[1]);

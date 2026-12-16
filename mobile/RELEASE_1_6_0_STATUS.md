@@ -22,7 +22,7 @@ A legacy v1.6.0 read-only APK build completed successfully earlier, with EAS bui
 1. Only Git tag clear-v1.6.0 is accepted for this static v1.6.0 release configuration.
 2. Tag must point to the exact current main HEAD.
 3. CircleCI runs web, mobile, financial-security and student-auth-security checks.
-4. CircleCI reads the EAS production remote version counter and compares it against the last confirmed Play baseline (versionCode 17). It does not require Google Play Console or Android Publisher API access.
+4. CircleCI reads the EAS production remote version counter and compares it against the current live Google Play versionCode 17 confirmed by the developer. It does not require Google Play Console or Android Publisher API access.
 5. CircleCI checks for existing EAS production/store builds from the exact source SHA and refuses duplicate AAB builds.
 6. The v1.6.0 source gate checks financial write restrictions, server-authorized roster policy, EAS profiles, internal-only submission and the approved Upload key fingerprint.
 7. Expo builds an Android App Bundle from the exact tag commit.
@@ -40,8 +40,8 @@ A legacy v1.6.0 read-only APK build completed successfully earlier, with EAS bui
 
 - cli.appVersionSource remains remote.
 - build.production.autoIncrement remains enabled.
-- The production EAS remote version counter must be at least the last confirmed Play versionCode baseline (17). The next AAB must be at least `max(EAS remote versionCode, 17) + 1`. The automation will not reset or lower the EAS counter.
-- The prior read-only APK build code 18 was not uploaded to Play. The live Play maximum cannot be independently confirmed without authorized Play Console access; Google Play may reject the AAB if a newer versionCode has since been uploaded.
+- The current live Google Play versionCode is 17, confirmed by the developer. The production EAS remote version counter must be at least 17; the next AAB must be at least `max(EAS remote versionCode, 17) + 1`. The automation will not reset or lower the EAS counter.
+- The prior read-only APK build code 18 was not uploaded to Play, so it does not alter the live Play versionCode. If another publisher creates a newer Play release after this confirmation, reconcile the EAS remote counter before retrying.
 - Re-running or retrying a release tag cannot silently create another AAB if an active or finished production/store build already exists for the exact source SHA.
 
 ## Security / deployment boundaries
