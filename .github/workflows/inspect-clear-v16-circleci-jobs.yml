@@ -1,0 +1,28 @@
+name: Inspect CLEAR v1.6.0 CircleCI workflow jobs
+
+on:
+  push:
+    branches:
+      - automation/inspect-clear-v16-circleci-jobs
+
+permissions:
+  contents: read
+
+jobs:
+  inspect:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Read CircleCI release jobs
+        shell: bash
+        env:
+          CIRCLECI_API_TOKEN: ${{ secrets.CIRCLECI_API_TOKEN }}
+          RELEASE_WORKFLOW_ID: 61c2a4d9-7bb6-4f42-8b0a-9bbf44499de6
+        run: |
+          set -euo pipefail
+          test -n "${CIRCLECI_API_TOKEN:-}" || exit 1
+          curl --fail-with-body --silent --show-error \
+            -H "Authorization: Bearer $CIRCLECI_API_TOKEN" \
+            -H "Accept: application/json" \
+            "https://circleci.com/api/v3/jobs?filter%5Bworkflow_id%5D=$RELEASE_WORKFLOW_ID" \
+            | jq '[.data[]? | {id:.id,name:.attributes.name,phase:.attributes.phase,outcome:.attributes.outcome,created_at:.attributes.created_at}]'
