@@ -6,7 +6,7 @@ The v1.6.0 Play Internal release is designed as a single tag-triggered pipeline:
 
 1. A release tag is pushed to the exact current main commit.
 2. CircleCI runs the web, mobile, financial-security and student-auth-security validation jobs.
-3. The release job reads the EAS production remote version counter, compares it with the last confirmed Google Play baseline (versionCode 17), computes a minimum next code, checks that no production AAB already exists for this source commit, and runs the static v1.6 release gate. It does not call Google Play APIs or require Play Console access.
+3. The release job reads the EAS production remote version counter, compares it with the current live Google Play versionCode 17 confirmed by the developer, computes a minimum next code, checks that no production AAB already exists for this source commit, and runs the static v1.6 release gate. It does not call Google Play APIs or require Play Console access.
 4. CircleCI dispatches the EAS workflow for the exact tested commit.
 5. Expo builds a signed Android App Bundle (AAB).
 6. The EAS submit job downloads and verifies the exact AAB's metadata and its upload certificate.
@@ -49,21 +49,21 @@ Do not rotate or regenerate the EAS keystore as part of an ordinary release. If 
 
 ## Version-code and duplicate-build checks
 
-The release developer does not have Google Play Console access, so this workflow cannot inspect live Play version history. The last confirmed Play upload baseline available in the project records is versionCode **17** (versionName 1.5.0, reported uploaded on November 3, 2026). This is a historical floor, not a claim about the current Play maximum.
+The current live Google Play version for CLEAR is **versionCode 17**. The developer has confirmed this current Play Console value. CircleCI does not have direct Play Console read access, so versionCode 17 is carried into the workflow as the explicit live baseline supplied at release handoff.
 
 For every tagged release, CircleCI:
 
 1. Queries the EAS production profile's remote Android versionCode using the existing `EXPO_TOKEN`.
-2. Stops if the EAS remote counter is below the last confirmed Play baseline (17); it never lowers or resets the counter automatically.
+2. Stops if the EAS remote counter is below the current live Play versionCode 17; it never lowers or resets the counter automatically.
 3. Computes the minimum acceptable AAB versionCode as `max(EAS remote versionCode, 17) + 1`.
 4. Queries EAS for Android production/store builds with the exact release commit SHA. If a build is already queued, running or finished for the tag's source commit, the pipeline stops instead of creating a duplicate AAB.
 5. Queries the recent history of the exact EAS release workflow, opens each run's full details, and blocks if any earlier run references the same source SHA. CircleCI serializes release-dispatch jobs so a repeated tag event cannot race the first EAS dispatch.
 6. Validates the EAS workflow configuration before dispatching it from the mobile project directory.
 7. EAS builds with the production profile's `autoIncrement: true`; the pre-submit verifier confirms the actual AAB versionCode meets the computed minimum and the upload-certificate fingerprint matches the previously approved certificate.
 
-The earlier read-only APK build used versionCode 18 but was not uploaded to Google Play. It does not itself consume a Play versionCode. The production remote counter is queried separately; if it is 18, the next AAB is expected to be at least 19.
+The earlier read-only APK build used versionCode 18 but was not uploaded to Google Play. It does not change the live Play baseline. The production EAS remote counter is queried separately; if it is 18, the next AAB must be at least 19.
 
-**Important limitation:** because there is no live Play Console version-history read, this pipeline cannot prove that versionCode 17 is still the latest uploaded version. If another publisher has uploaded a higher code since that baseline, Google Play may reject the AAB as a duplicate or lower version. That rejection does not replace an existing release or publish to the public Production track. Resolving a newer Play version conflict would require an authorized person to reconcile the EAS counter or grant appropriate read access.
+The Play baseline of 17 is the current value confirmed by the developer for this release handoff. Because the workflow cannot query Play Console directly, a separate Play upload made after that confirmation but before the AAB submission would require the EAS remote version counter to be reconciled before retrying. Google Play remains authoritative and will reject a duplicate or lower versionCode; this workflow cannot overwrite an existing release or publish to the public Production track.
 
 ## Running the release — browser only
 
@@ -80,8 +80,8 @@ Do not create the tag until this automation PR is merged and the tag does not al
 
 - If any CircleCI test fails, no EAS build is dispatched.
 - If EXPO_TOKEN is missing or cannot read the EAS production version counter, the release fails before an AAB build.
-- If the EAS production counter is below the last confirmed Play baseline (17), the release is blocked. Do not lower it.
-- If Google Play reports that the submitted versionCode is already used or too low, do not retry blindly. The current developer account cannot inspect Play Console; authorized access will be needed to identify the current maximum and reconcile the EAS counter.
+- If the EAS production counter is below the current live Play versionCode 17, the release is blocked. Do not lower it.
+- If another Play upload occurs after versionCode 17 was confirmed and Google Play rejects the submitted AAB as already used or too low, do not retry blindly. The EAS counter must be reconciled against the newly current Play version.
 - If a production/store EAS build already exists for the same tagged commit, the pipeline stops to prevent an accidental duplicate build or upload. Inspect the existing EAS build and submission before any retry.
 - If the AAB metadata is wrong, the version code is not new, the source SHA differs, the downloaded file is not an AAB, or the upload certificate does not match, the EAS submit hook fails and does not upload the bundle.
 - If Google Play rejects an upload or processing, inspect the exact Expo/Play error before any retry. Do not change the signing key or increment counters speculatively.
@@ -110,4 +110,4 @@ Internal Testing is not public Production. This workflow only uses the play-inte
 - Approved public Upload key fingerprint: android-upload-certificate.sha256
 - EAS build and Play submit profiles: eas.json
 
-**Release rule:** one approved release tag runs CI → EAS remote-version check against the last confirmed Play baseline → signed AAB build → AAB metadata and Upload-key verification → Google Play Internal Testing submission using the existing Expo credential. No Google Play Console login is required for the developer. Public Production publishing is never automatic.
+**Release rule:** one approved release tag runs CI → EAS remote-version check against the developer-confirmed live Play versionCode 17 → signed AAB build → AAB metadata and Upload-key verification → Google Play Internal Testing submission using the existing Expo credential. No Google Play Console login is required for the developer. Public Production publishing is never automatic.
