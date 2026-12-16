@@ -16,7 +16,7 @@ jobs:
       - name: Checkout approved v1.6.0 source
         uses: actions/checkout@v4
         with:
-          ref: clear-v1.6.0
+          ref: automation/validate-clear-v16-circleci
           fetch-depth: 0
 
       - name: Install CircleCI CLI
