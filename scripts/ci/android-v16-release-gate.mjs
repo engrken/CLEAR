@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
  * v1.6.0 source gate for the approved web-first, READ-ONLY FINANCE release.
- * Pre-APK success authorizes packaging for internal UAT only, not production.
+ * Play Internal success authorizes a store-distributed AAB for controlled tester QA only, not production.
  */
 import { readFileSync, existsSync } from 'node:fs';
 import { resolve } from 'node:path';
@@ -165,14 +165,16 @@ if (profileUat?.distribution !== 'internal' || profileUat.android?.buildType !==
     !uatWriteFlagsAreSafe) {
   blockers.push(readonlyUat
     ? 'Read-only device UAT must use the pinned Production APK profile with native roster and tenant writes disabled'
-    : 'Write-enabled roster UAT must target the pinned Production APK profile with independently server-granted student roster editing');
+    : phase === 'play-internal'
+      ? 'Play Internal AAB must retain the v1.6 server-authorized roster-write UAT contract and pinned Production API'
+      : 'Write-enabled roster UAT must target the pinned Production APK profile with independently server-granted student roster editing');
 }
 if (prodAab?.android?.buildType !== 'app-bundle' ||
     prodAab.env?.EXPO_PUBLIC_API_URL !== prodUrl ||
     prodAab.env?.EXPO_PUBLIC_CLEAR_RELEASE_KIND !== 'v16-production' ||
     prodAab.env?.EXPO_PUBLIC_CLEAR_TENANT_OPERATIONS !== 'false' ||
     prodAab.env?.EXPO_PUBLIC_CLEAR_STUDENT_ROSTER_WRITES !== 'true') {
-  blockers.push('Play AAB must match the approved APK role, roster and read-only finance policy');
+  blockers.push('Play AAB must use the approved v1.6 Production profile, server-authorized roster editing and read-only finance policy');
 }
 
 const playInternalSubmit = eas.submit?.['play-internal']?.android;
