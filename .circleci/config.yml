@@ -472,13 +472,18 @@ jobs:
               }
               console.log("No existing production/store AAB build was found for this release tag.");
             ' "$builds_json"
-            workflow_runs_json="$(npx --yes eas-cli@28.4.1 workflow:runs --workflow clear-v16-play-internal-aab.yml --limit 100 --json)"
+            # Do not pass --workflow here: EAS does not register a workflow file
+            # in its project workflow list until its first run. Filtering by file
+            # name at this stage would fail the very first release attempt.
+            workflow_runs_json="$(npx --yes eas-cli@28.4.1 workflow:runs --limit 100 --json)"
             workflow_run_ids="$(node -e '
               const raw = JSON.parse(process.argv[1]);
               const runs = Array.isArray(raw) ? raw : (raw.data?.runs || raw.runs || raw.data || []);
               if (!Array.isArray(runs)) throw new Error("EAS workflow:runs response shape was unexpected; refusing release.");
-              const ids = runs.map(run => run.id || run.workflowRunId || run.workflow_run_id).filter(id => typeof id === "string");
-              if (runs.length && ids.length !== runs.length) throw new Error("One or more EAS workflow runs have no readable ID; refusing release.");
+              const matching = runs.filter(run => run && run.workflowFileName === "clear-v16-play-internal-aab.yml");
+              const ids = matching.map(run => run.id || run.workflowRunId || run.workflow_run_id).filter(id => typeof id === "string");
+              if (matching.length && ids.length !== matching.length) throw new Error("One or more matching Play Internal workflow runs have no readable ID; refusing release.");
+              console.log("Matching Play Internal workflow runs: " + matching.length);
               process.stdout.write(ids.join("\n"));
             ' "$workflow_runs_json")"
             if [[ -n "$workflow_run_ids" ]]; then
