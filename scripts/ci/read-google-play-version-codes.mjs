@@ -142,11 +142,14 @@ export async function readGooglePlayVersionCodes(serviceAccountJsonBase64) {
   let primaryError;
   try {
     const editPath = appPath + '/edits/' + encodeURIComponent(edit.id);
-    const [trackResult, bundleResult, apkResult] = await Promise.all([
+    const results = await Promise.allSettled([
       playApi(token, editPath + '/tracks'),
       playApi(token, editPath + '/bundles'),
       playApi(token, editPath + '/apks'),
     ]);
+    const rejected = results.find(result => result.status === 'rejected');
+    if (rejected) throw rejected.reason;
+    const [trackResult, bundleResult, apkResult] = results.map(result => result.value);
     readResult = collectVersionCodes({
       tracks: trackResult.tracks ?? [],
       bundles: bundleResult.bundles ?? [],
