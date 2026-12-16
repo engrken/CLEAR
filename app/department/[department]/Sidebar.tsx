@@ -85,7 +85,7 @@ export default function DepartmentSidebar({
 
   const navItemClass = (path: string) => `
     list-group-item list-group-item-action rounded py-2 px-3 d-flex align-items-center text-decoration-none
-    ${isActive(path) ? 'bg-info bg-opacity-10 text-info fw-bold border-start border-info border-4' : 'text-secondary'}
+    ${isActive(path) ? 'clear-sidebar-nav-active bg-info bg-opacity-10 text-info fw-bold border-start border-info border-4' : 'clear-sidebar-nav-inactive text-secondary'}
   `;
 
   const canAccess = (tabId: string) => {

@@ -446,17 +446,17 @@ export default function CollectionsForm({
       <div className="row g-2 mb-2">
         <div className="col-md-6">
           <label className="form-label text-muted small fw-semibold">Date</label>
-          <input type="date" className="form-control bg-body text-body border-secondary" value={date} onChange={(e) => setDate(e.target.value)} required />
+          <input type="date" className="form-control bg-body text-body border-secondary clear-editable-input" value={date} onChange={(e) => setDate(e.target.value)} required />
         </div>
         <div className="col-md-6">
           <label className="form-label text-muted small fw-semibold">OR Number</label>
-          <div className="form-control bg-body-secondary text-body">Automatically issued after successful payment</div>
+          <div className="form-control bg-body-secondary text-body clear-readonly-input">Automatically issued after successful payment</div>
         </div>
       </div>
 
       <div className="mb-2">
         <label className="form-label text-muted small fw-semibold">Search Student (ID or Name)</label>
-        <input list="collectionStudentList" className="form-control bg-body text-body border-info" placeholder="Start typing student name or ID..." value={searchQuery} onChange={handleStudentSearch} required />
+        <input list="collectionStudentList" className="form-control bg-body text-body border-info clear-editable-input" placeholder="Start typing student name or ID..." value={searchQuery} onChange={handleStudentSearch} required />
         <datalist id="collectionStudentList">
           {students.map((s) => (
             <option key={s.studentId} value={`${s.fullName} (${s.studentId})`} />
@@ -467,24 +467,24 @@ export default function CollectionsForm({
       <div className="row g-2 mb-2">
         <div className="col-md-4">
           <label className="form-label text-muted small fw-semibold">Student ID</label>
-          <input type="text" className="form-control bg-body-secondary text-body font-monospace border-secondary" value={studentId} readOnly />
+          <input type="text" className="form-control bg-body-secondary text-body font-monospace border-secondary clear-readonly-input" value={studentId} readOnly />
         </div>
         <div className="col-md-4">
           <label className="form-label text-muted small fw-semibold">Full Name</label>
-          <input type="text" className="form-control bg-body text-body border-secondary" value={studentName} onChange={(e) => setStudentName(e.target.value)} required />
+          <input type="text" className="form-control bg-body text-body border-secondary clear-editable-input" value={studentName} onChange={(e) => setStudentName(e.target.value)} required />
         </div>
         <div className="col-md-4">
           <label className="form-label text-muted small fw-semibold">Notification Email</label>
-          <input type="email" className="form-control bg-body text-body border-secondary" value={studentEmail} onChange={(e) => setStudentEmail(e.target.value)} placeholder="student@example.com" />
+          <input type="email" className="form-control bg-body text-body border-secondary clear-editable-input" value={studentEmail} onChange={(e) => setStudentEmail(e.target.value)} placeholder="student@example.com" />
         </div>
       </div>
 
       <div className="mb-2">
         <label className="form-label text-muted small fw-semibold">Collection Category</label>
         {prefillDesc ? (
-          <input type="text" className="form-control bg-body-secondary text-body border-secondary fw-semibold" value={category} readOnly />
+          <input type="text" className="form-control bg-body-secondary text-body border-secondary fw-semibold clear-readonly-input" value={category} readOnly />
         ) : (
-          <select className="form-select bg-body text-body border-secondary" value={category} onChange={(e) => setCategory(e.target.value)} required>
+          <select className="form-select bg-body text-body border-secondary clear-editable-input" value={category} onChange={(e) => setCategory(e.target.value)} required>
             {categories.map((cat) => {
               const hasPackageItems = collectionItems.some(i => i.category === cat && i.isPackage === true);
               return (
@@ -500,9 +500,9 @@ export default function CollectionsForm({
       <div className="mb-2">
         <label className="form-label text-muted small fw-semibold">Item Description</label>
         {prefillDesc ? (
-          <input type="text" className="form-control bg-body-secondary text-body border-secondary fw-semibold" value={itemDescription} readOnly />
+          <input type="text" className="form-control bg-body-secondary text-body border-secondary fw-semibold clear-readonly-input" value={itemDescription} readOnly />
         ) : (
-          <select className="form-select bg-body text-body border-secondary" value={itemDescription} onChange={(e) => handleItemChange(e.target.value)} required>
+          <select className="form-select bg-body text-body border-secondary clear-editable-input" value={itemDescription} onChange={(e) => handleItemChange(e.target.value)} required>
             {packageItems.length > 1 && (
               <option value={DEPARTMENTAL_PACKAGE_NAME}>
                 ⭐ {DEPARTMENTAL_PACKAGE_NAME} — {fmt(packageTotal)}
@@ -518,19 +518,19 @@ export default function CollectionsForm({
       </div>
 
       {itemDescription === DEPARTMENTAL_PACKAGE_NAME && !prefillDesc && (
-        <div className="alert alert-info py-2 small mb-2 border-info">
+        <div className="alert alert-info py-2 small mb-2 border-info clear-package-breakdown">
           <div className="fw-bold mb-1">Mandatory Clearance Package Breakdown</div>
           <div className="mb-1 text-secondary">This package auto-splits the payment into the following target funds:</div>
           <div className="mt-2">
             {packageItems.map((item) => (
-              <div key={item.id} className="d-flex justify-content-between text-info">
+              <div key={item.id} className="d-flex justify-content-between text-info clear-package-line">
                 <span>{item.name}</span>
-                <span className="fw-semibold">{fmt(item.amount)}</span>
+                <span className="fw-semibold clear-package-amount">{fmt(item.amount)}</span>
               </div>
             ))}
           </div>
-          <hr className="my-2 border-info border-opacity-50" />
-          <div className="d-flex justify-content-between fw-bold text-info">
+          <hr className="my-2 border-info border-opacity-50 clear-package-divider" />
+          <div className="d-flex justify-content-between fw-bold text-info clear-package-total">
             <span>MANDATORY TOTAL</span>
             <span>{fmt(packageTotal)}</span>
           </div>
@@ -575,7 +575,7 @@ export default function CollectionsForm({
       <div className="row g-2 mb-2">
         <div className="col-md-4">
           <label className="form-label text-muted small fw-semibold">Payment Mode</label>
-          <select className="form-select bg-body text-body border-secondary" value={isPenalty ? actualPaymentType : paymentType} onChange={(e) => setPaymentType(e.target.value)} disabled={isPenalty} required>
+          <select className="form-select bg-body text-body border-secondary clear-editable-input" value={isPenalty ? actualPaymentType : paymentType} onChange={(e) => setPaymentType(e.target.value)} disabled={isPenalty} required>
             <option value="Full Payment">Full Payment</option>
             <option value="Partial Payment">Partial Payment / Installment</option>
             <option value="Balance">Balance</option>
@@ -583,11 +583,11 @@ export default function CollectionsForm({
         </div>
         <div className="col-md-4">
           <label className="form-label text-muted small fw-semibold">Standard Rate (₱)</label>
-          <input type="number" step="0.01" className="form-control bg-body-secondary text-body border-secondary" readOnly value={standardRate.toFixed(2)} />
+          <input type="number" step="0.01" className="form-control bg-body-secondary text-body border-secondary clear-readonly-input" readOnly value={standardRate.toFixed(2)} />
         </div>
         <div className="col-md-4">
-          <label className="form-label text-info fw-bold small">Amount Paid Now (₱)</label>
-          <input type="number" step="0.01" min="0" className="form-control bg-body text-body border-info fw-bold text-info" value={amountPaid} onChange={(e) => setAmountPaid(e.target.value)}
+          <label className="form-label text-info fw-bold small clear-payment-label">Amount Paid Now (₱)</label>
+          <input type="number" step="0.01" min="0" className="form-control bg-body text-body border-info fw-bold text-info clear-editable-input clear-payment-amount-input" value={amountPaid} onChange={(e) => setAmountPaid(e.target.value)}
             max={balancePreview ? balancePreview.payableCents / 100 : undefined}
             disabled={!balanceReady || !balancePreview || balancePreview.payableCents <= 0 || isSubmitting}
             required />
@@ -612,9 +612,9 @@ export default function CollectionsForm({
       <div className="mb-3">
         <label className="form-label text-muted small fw-semibold">Target Fund Allocation</label>
         {prefillDesc ? (
-          <input type="text" className="form-control bg-body-secondary text-body border-secondary" value={fundAllocation} readOnly />
+          <input type="text" className="form-control bg-body-secondary text-body border-secondary clear-readonly-input" value={fundAllocation} readOnly />
         ) : (
-          <select className="form-select bg-body text-body border-secondary" value={fundAllocation} onChange={(e) => setFundAllocation(e.target.value)} required>
+          <select className="form-select bg-body text-body border-secondary clear-editable-input" value={fundAllocation} onChange={(e) => setFundAllocation(e.target.value)} required>
             {fundAllocation === "Multiple Funds (Package Split)" && (
               <option value="Multiple Funds (Package Split)">Multiple Funds (Package Split)</option>
             )}

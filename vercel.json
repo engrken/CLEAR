@@ -19,7 +19,8 @@
       "automation/expo-v16-readonly-apk": false,
       "automation/circleci-expo-android-release": false,
       "automation/android-v16-google-play-internal": false,
-      "automation/android-auto-play-internal": false
+      "automation/android-auto-play-internal": false,
+      "fix/light-theme-wcag-aa": false
     }
   }
 }
