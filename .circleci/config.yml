@@ -420,6 +420,21 @@ jobs:
               exit 1
             fi
             echo "Approved release source: $tag_sha"
+      - restore_cache:
+          keys:
+            - v1-mobile-npm-{{ checksum "mobile/package-lock.json" }}
+      - run:
+          name: Install Expo dependencies for EAS config resolution
+          command: |
+            set -euo pipefail
+            cd mobile
+            # Mirror the mobile validation job so Expo config plugins are available
+            # in this separate CircleCI container before EAS evaluates app.config.
+            npm install --package-lock-only --ignore-scripts --no-audit --no-fund
+            npm ci --no-audit --no-fund
+            git restore -- package-lock.json
+            npx expo config --type public --json > /tmp/clear-mobile-expo-config.json
+            node -e 'const c=JSON.parse(require("node:fs").readFileSync("/tmp/clear-mobile-expo-config.json","utf8")); if (!c.slug) throw new Error("Expo config did not resolve a project slug"); console.log("Expo config and plugins resolved for " + c.slug);'
       - run:
           name: Verify EAS production version counter without Google Play Console access
           command: |
