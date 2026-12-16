@@ -564,7 +564,7 @@ jobs:
             recovery_run_id="01a27f17-4d47-7d9e-92a8-115501e08d19"
             echo "READ-ONLY STATUS FOR EXISTING-AAB SUBMISSION RECOVERY: $recovery_run_id"
             npx --yes eas-cli@28.4.1 workflow:view "$recovery_run_id" --json --non-interactive > /tmp/clear-aab-recovery-view.json
-            node -e '
+            RECOVERY_RUN_ID="$recovery_run_id" node -e '
               const fs=require("node:fs");
               const r=JSON.parse(fs.readFileSync("/tmp/clear-aab-recovery-view.json","utf8"));
               const jobs=Array.isArray(r.jobs)?r.jobs:[];
@@ -580,7 +580,7 @@ jobs:
                 jobs:jobs.map(j=>({id:j.id??null,key:j.key??null,name:j.name??j.jobName??null,status:j.status??null,errors:Array.isArray(j.errors)?j.errors.map(cleanError):[]}))
               },null,2));
               if (r.id !== process.env.RECOVERY_RUN_ID) throw new Error("Unexpected recovery EAS run ID.");
-            ' RECOVERY_RUN_ID="$recovery_run_id"
+            '
             recovery_job_ids="$(node -e 'const r=JSON.parse(require("node:fs").readFileSync("/tmp/clear-aab-recovery-view.json","utf8")); for(const j of (r.jobs||[])) if(j.id) console.log(j.id);')"
             while IFS= read -r job_id; do
               [[ -z "$job_id" ]] && continue
