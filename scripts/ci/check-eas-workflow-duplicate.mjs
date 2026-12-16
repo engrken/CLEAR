@@ -1,5 +1,7 @@
 #!/usr/bin/env node
 import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 const PLAY_INTERNAL_WORKFLOW_FILE = 'clear-v16-play-internal-aab.yml';
 const SHA_PATTERN = /^[0-9a-f]{40}$/i;
@@ -62,7 +64,7 @@ function main() {
   console.log('No existing Play Internal EAS workflow run references this release commit.');
 }
 
-if (import.meta.url === `file://${process.argv[1]}`) {
+if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   try {
     main();
   } catch (error) {
