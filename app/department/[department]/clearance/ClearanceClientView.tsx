@@ -40,14 +40,19 @@ export default function ClearanceClientView({
   const [selectedFeeIndex, setSelectedFeeIndex] = useState(0);
   const selectedFee = feeOptions[selectedFeeIndex];
   const [paymentModeUI, setPaymentModeUI] = useState("Full Payment");
-  const [amount, setAmount] = useState<number>(feeOptions[0]?.amount ?? packageRate);
+  const [amount, setAmount] = useState<string>((feeOptions[0]?.amount ?? packageRate).toFixed(2));
 
   const handleCollectionChange = (e: React.ChangeEvent<HTMLSelectElement>) => {
     const index = Number(e.target.value);
     const choice = feeOptions[index];
     if (!choice) return;
     setSelectedFeeIndex(index);
-    setAmount(choice.amount);
+    setAmount(choice.amount.toFixed(2));
+  };
+
+  const handlePaymentModeChange = (mode: string) => {
+    setPaymentModeUI(mode);
+    setAmount(mode === "Full Payment" ? (selectedFee?.amount ?? packageRate).toFixed(2) : "");
   };
 
   const [proofFile, setProofFile] = useState<File | null>(null);
@@ -68,7 +73,8 @@ export default function ClearanceClientView({
   const handleProofSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (closed) return void clearAlert("Online payment submissions are closed for this term.");
-    if (!studentId || !referenceNo || !proofFile || !Number.isFinite(amount) || amount <= 0) {
+    const amountValue = Number(amount);
+    if (!studentId || !referenceNo || !proofFile || amount.trim() === "" || !Number.isFinite(amountValue) || amountValue <= 0) {
       return void clearAlert("Please complete all required fields and attach a receipt file.");
     }
 
@@ -78,7 +84,7 @@ export default function ClearanceClientView({
 
     if (!await confirmCommittedChange({
       action: 'Confirm payment-proof submission',
-      target: `${studentId} · ${selectedFee.name} · ₱${amount.toFixed(2)} · ${ay} ${term}`,
+      target: `${studentId} · ${selectedFee.name} · ₱${amountValue.toFixed(2)} · ${ay} ${term}`,
       consequence: 'Your remittance proof will be submitted for officer review. This does not issue an official receipt until verification.',
       confirmText: 'Submit Proof',
     })) return;
@@ -92,7 +98,7 @@ export default function ClearanceClientView({
       formData.append("referenceNo", referenceNo);
       formData.append("particulars", selectedFee.name);
       formData.append("category", selectedFee.category);
-      formData.append("amount", amount.toString());
+      formData.append("amount", amountValue.toFixed(2));
       formData.append("ay", ay);
       formData.append("term", term);
       formData.append("paymentMode", paymentModeUI);
@@ -182,11 +188,11 @@ export default function ClearanceClientView({
                     <div className="col-md-6">
                       <label className="form-label text-muted small fw-semibold">Payment Mode & Amount</label>
                       <div className="input-group">
-                        <select className="form-select bg-body-secondary text-body border-secondary" style={{ maxWidth: '130px' }} value={paymentModeUI} onChange={e => setPaymentModeUI(e.target.value)}>
+                        <select className="form-select bg-body-secondary text-body border-secondary" style={{ maxWidth: '130px' }} value={paymentModeUI} onChange={e => handlePaymentModeChange(e.target.value)}>
                           <option value="Full Payment">Full</option>
-                          <option value="Installment">Installment</option>
+                          <option value="Installment">Initial Payment / Installment</option>
                         </select>
-                        <input type="number" step="0.01" className="form-control bg-body text-body border-secondary fw-bold" value={amount} onChange={e => setAmount(parseFloat(e.target.value) || 0)} required />
+                        <input type="number" min="0.01" step="0.01" inputMode="decimal" placeholder={paymentModeUI === "Full Payment" ? "Full package amount" : "Enter initial amount"} className="form-control bg-body text-body border-secondary fw-bold" value={amount} onChange={e => setAmount(e.target.value)} required />
                       </div>
                     </div>
                   </div>

@@ -56,7 +56,7 @@ export default function ClearanceManager({
   const [customCollectionType, setCustomCollectionType] = useState("");
   
   const [paymentMode, setPaymentMode] = useState("Full Payment");
-  const [amount, setAmount] = useState<number>(feeOptions[0]?.amount || packageRate);
+  const [amount, setAmount] = useState<string>((feeOptions[0]?.amount || packageRate).toFixed(2));
   const [proofFile, setProofFile] = useState<File | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
 
@@ -65,10 +65,20 @@ export default function ClearanceManager({
     const val = e.target.value;
     setCollectionType(val);
     if (val === "Other" || val === "Penalty Arrears") {
-      setAmount(0);
+      setAmount("");
     } else {
       const matched = feeOptions.find(f => f.name === val);
-      if (matched) setAmount(matched.amount);
+      if (matched) setAmount(matched.amount.toFixed(2));
+    }
+  };
+
+  const handlePaymentModeChange = (mode: string) => {
+    setPaymentMode(mode);
+    if (mode === "Full Payment") {
+      const matched = feeOptions.find(f => f.name === collectionType);
+      setAmount((matched?.amount ?? packageRate).toFixed(2));
+    } else {
+      setAmount("");
     }
   };
 
@@ -123,7 +133,8 @@ export default function ClearanceManager({
   const handleProofSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (closed) return void clearAlert("Online payment submissions are closed for this term.");
-    if (!studentId || !referenceNo || !proofFile || !Number.isFinite(amount) || amount <= 0) {
+    const amountValue = Number(amount);
+    if (!studentId || !referenceNo || !proofFile || amount.trim() === "" || !Number.isFinite(amountValue) || amountValue <= 0) {
       return void clearAlert("Please complete all required fields and upload a valid receipt file.");
     }
 
@@ -141,7 +152,7 @@ export default function ClearanceManager({
       formData.append("paymentChannel", channel);
       formData.append("referenceNo", referenceNo);
       formData.append("particulars", finalParticulars);
-      formData.append("amount", amount.toString());
+      formData.append("amount", amountValue.toFixed(2));
       formData.append("ay", ay);
       formData.append("term", term);
       formData.append("paymentMode", paymentMode);
@@ -386,11 +397,11 @@ export default function ClearanceManager({
                     <div className="col-md-6">
                       <label className="form-label text-muted small fw-semibold">Payment Mode & Amount</label>
                       <div className="input-group">
-                        <select className="form-select bg-body-secondary text-body border-secondary" style={{ maxWidth: '130px' }} value={paymentMode} onChange={e => setPaymentMode(e.target.value)}>
+                        <select className="form-select bg-body-secondary text-body border-secondary" style={{ maxWidth: '130px' }} value={paymentMode} onChange={e => handlePaymentModeChange(e.target.value)}>
                           <option value="Full Payment">Full</option>
-                          <option value="Installment">Installment</option>
+                          <option value="Installment">Initial Payment / Installment</option>
                         </select>
-                        <input type="number" step="0.01" className="form-control bg-body text-body border-secondary fw-bold" value={amount} onChange={e => setAmount(parseFloat(e.target.value) || 0)} required />
+                        <input type="number" min="0.01" step="0.01" inputMode="decimal" placeholder={paymentMode === "Full Payment" ? "Full package amount" : "Enter initial amount"} className="form-control bg-body text-body border-secondary fw-bold" value={amount} onChange={e => setAmount(e.target.value)} required />
                       </div>
                     </div>
                   </div>
