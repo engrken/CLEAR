@@ -65,23 +65,16 @@ The earlier read-only APK build used versionCode 18 but was not uploaded to Goog
 
 **Important limitation:** because there is no live Play Console version-history read, this pipeline cannot prove that versionCode 17 is still the latest uploaded version. If another publisher has uploaded a higher code since that baseline, Google Play may reject the AAB as a duplicate or lower version. That rejection does not replace an existing release or publish to the public Production track. Resolving a newer Play version conflict would require an authorized person to reconcile the EAS counter or grant appropriate read access.
 
-## Running the release
+## Running the release — browser only
 
-After the automation PR is merged, no Google Play or Google Cloud credential setup is required. Verify that the release tag has not already been created and that EXPO_TOKEN remains in the restricted clear-eas-release context.
+No local workstation, terminal, PowerShell, or Git clone is required.
 
-The tag must point to the exact current main HEAD. From a clean local clone:
+1. Open the GitHub repository's [New release page](https://github.com/engrken/CLEAR/releases/new).
+2. Set the target to `main`.
+3. Create the tag `clear-v1.6.0` and publish the release.
+4. CircleCI should start from the tag push. Confirm that the tag-triggered pipeline appears and that all four validation jobs pass before the EAS release-dispatch job proceeds.
 
-~~~powershell
-git checkout main
-git pull --ff-only origin main
-git status --short
-git tag -a clear-v1.6.0 -m "CLEAR Android v1.6.0 Google Play Internal release"
-git push origin clear-v1.6.0
-~~~
-
-Do not push the tag unless the working tree is clean and the CircleCI context variable has been saved. Do not retag a commit or push a second release tag to retry a failed release without first reviewing the existing EAS workflow/build and Google Play submission status.
-
-After the tag is pushed, the intended flow is automatic. CircleCI tests first; then EAS builds, verifies and submits. There is no manual AAB upload or second CircleCI submission trigger.
+Do not create the tag until this automation PR is merged and the tag does not already exist. Do not delete or recreate a tag to retry a failed pipeline. Inspect the CircleCI and EAS run/build/submission history first; the duplicate-build guards intentionally stop a second build for the same source SHA.
 
 ## Failure handling
 
