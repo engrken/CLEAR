@@ -1,0 +1,33 @@
+name: Validate read-only EAS inspection job config
+
+on:
+  push:
+    branches:
+      - automation/validate-eas-readonly-inspector
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Checkout inspection-only CircleCI configuration
+        uses: actions/checkout@v4
+        with:
+          ref: automation/inspect-eas-workflow-run-01a27ea0
+          fetch-depth: 0
+
+      - name: Install CircleCI CLI
+        shell: bash
+        run: |
+          set -euo pipefail
+          curl -fLSs https://raw.githubusercontent.com/CircleCI-Public/cli/master/install.sh | bash
+          circleci version
+
+      - name: Validate CircleCI config with upcoming enforcement rules
+        shell: bash
+        run: |
+          set -euo pipefail
+          circleci config validate .circleci/config.yml --next --json
