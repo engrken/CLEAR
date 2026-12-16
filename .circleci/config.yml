@@ -145,8 +145,8 @@ jobs:
           name: Lint Expo application
           command: cd mobile && npm run lint
       - run:
-          name: Run local Android v1.6.0 Google Play release safety gate
-          command: CLEAR_ANDROID_V16_EAS_VERSIONCODE_CONFIRMED=true node scripts/ci/android-v16-release-gate.mjs --play-internal
+          name: Run static Android v1.6.0 release safety gate
+          command: node scripts/ci/android-v16-release-gate.mjs --play-internal
 
 
   student-auth-security:
@@ -499,7 +499,7 @@ jobs:
             fi
             echo "No existing EAS workflow run references this release commit."
             cd ..
-            CLEAR_ANDROID_V16_EAS_VERSIONCODE_CONFIRMED=true node scripts/ci/android-v16-release-gate.mjs --play-internal
+            node scripts/ci/android-v16-release-gate.mjs --play-internal
             cd mobile
             npx --yes eas-cli@28.4.1 workflow:validate .eas/workflows/clear-v16-play-internal-aab.yml --non-interactive
             npx --yes eas-cli@28.4.1 workflow:run .eas/workflows/clear-v16-play-internal-aab.yml \
