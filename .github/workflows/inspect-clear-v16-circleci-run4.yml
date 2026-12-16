@@ -13,7 +13,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - name: Inspect CircleCI tag-triggered release workflow
+      - name: Monitor CircleCI prerequisites and EAS release gate
         shell: bash
         env:
           CIRCLECI_API_TOKEN: ${{ secrets.CIRCLECI_API_TOKEN }}
@@ -22,35 +22,40 @@ jobs:
           set -euo pipefail
           test -n "${CIRCLECI_API_TOKEN:-}" || exit 1
           auth=(-H "Authorization: Bearer $CIRCLECI_API_TOKEN" -H "Accept: application/json")
-          run_detail="$(curl --fail-with-body --silent --show-error "${auth[@]}" \
-            "https://circleci.com/api/v3/runs/$RELEASE_RUN_ID")"
           workflows="$(curl --fail-with-body --silent --show-error "${auth[@]}" \
             "https://circleci.com/api/v3/workflows?filter%5Brun_id%5D=$RELEASE_RUN_ID&page%5Blimit%5D=20")"
-
-          echo "CIRCLECI RUN"
-          echo "$run_detail" | jq '{id:.data.id,number:.data.attributes.number,phase:.data.attributes.phase,current_outcome:.data.attributes.current_outcome,pre_workflow_errors:.data.attributes.pre_workflow_errors}'
-
           workflow_id="$(echo "$workflows" | jq -r '.data[]? | select(.attributes.name=="android_play_internal_release_from_tag") | .id' | head -n 1)"
           test -n "$workflow_id" || {
-            echo "Android tag-release workflow is missing."
-            echo "$workflows" | jq '[.data[]? | {id:.id,name:.attributes.name,phase:.attributes.phase,current_outcome:.attributes.current_outcome}]'
+            echo "Android release workflow not found."
             exit 1
           }
-          jobs="$(curl --fail-with-body --silent --show-error "${auth[@]}" \
-            "https://circleci.com/api/v3/jobs?filter%5Bworkflow_id%5D=$workflow_id")"
+
+          jobs=""
+          for attempt in $(seq 1 15); do
+            jobs="$(curl --fail-with-body --silent --show-error "${auth[@]}" \
+              "https://circleci.com/api/v3/jobs?filter%5Bworkflow_id%5D=$workflow_id")"
+            pending="$(echo "$jobs" | jq '[.data[]? | select(.attributes.name=="web" or .attributes.name=="mobile" or .attributes.name=="financial-security" or .attributes.name=="student-auth-security") | select(.attributes.phase!="ended")] | length')"
+            release_phase="$(echo "$jobs" | jq -r '.data[]? | select(.attributes.name=="auto_release_android_play_internal") | .attributes.phase' | head -n 1)"
+            if [[ "$pending" == "0" && ( "$release_phase" == "started" || "$release_phase" == "ended" ) ]]; then
+              break
+            fi
+            sleep 8
+          done
+
+          echo "CIRCLECI RUN"
+          run_detail="$(curl --fail-with-body --silent --show-error "${auth[@]}" \
+            "https://circleci.com/api/v3/runs/$RELEASE_RUN_ID")"
+          echo "$run_detail" | jq '{id:.data.id,number:.data.attributes.number,phase:.data.attributes.phase,current_outcome:.data.attributes.current_outcome,pre_workflow_errors:.data.attributes.pre_workflow_errors}'
           echo "RELEASE WORKFLOW JOBS"
           echo "$jobs" | jq '[.data[]? | {id:.id,number:.attributes.number,name:.attributes.name,phase:.attributes.phase,outcome:.attributes.outcome}]'
 
-          release_phase="$(echo "$jobs" | jq -r '.data[]? | select(.attributes.name=="auto_release_android_play_internal") | .attributes.phase' | head -n 1)"
           release_job_id="$(echo "$jobs" | jq -r '.data[]? | select(.attributes.name=="auto_release_android_play_internal") | .id' | head -n 1)"
-          case "$release_phase" in
-            started|ended)
-              release_detail="$(curl --fail-with-body --silent --show-error "${auth[@]}" \
-                "https://circleci.com/api/v3/jobs/$release_job_id")"
-              echo "ANDROID RELEASE JOB STEPS"
-              echo "$release_detail" | jq '[.data.attributes.parallel_executions[]?.steps[]? | {num:.num,name:.name,phase:.phase,outcome:.outcome,exit_code:.exit_code}]'
-              ;;
-            *)
-              echo "Android release job phase: ${release_phase:-not-created}; details are not available until it starts."
-              ;;
-          esac
+          release_phase="$(echo "$jobs" | jq -r '.data[]? | select(.attributes.name=="auto_release_android_play_internal") | .attributes.phase' | head -n 1)"
+          if [[ "$release_phase" == "started" || "$release_phase" == "ended" ]]; then
+            release_detail="$(curl --fail-with-body --silent --show-error "${auth[@]}" \
+              "https://circleci.com/api/v3/jobs/$release_job_id")"
+            echo "ANDROID RELEASE JOB STEPS"
+            echo "$release_detail" | jq '[.data.attributes.parallel_executions[]?.steps[]? | {num:.num,name:.name,phase:.phase,outcome:.outcome,exit_code:.exit_code}]'
+          else
+            echo "Android release job remains $release_phase."
+          fi
