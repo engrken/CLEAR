@@ -42,7 +42,7 @@ jobs:
             echo "CIRCLECI_API_TOKEN is not configured in GitHub Actions."
             exit 0
           fi
-          job_id="007d234c-3c2d-4559-b97b-3e06f2df7bbb"
+          job_id="f78da437-dcf8-4dda-96ed-514e8fd54520"
           curl -fsS -H "Circle-Token: ${CIRCLECI_API_TOKEN}" \
             "https://circleci.com/api/v2/jobs/${job_id}" -o /tmp/circleci-job.json
           job_number="$(node -e 'const j=JSON.parse(require("node:fs").readFileSync("/tmp/circleci-job.json","utf8")); console.log(j.job_number);')"
