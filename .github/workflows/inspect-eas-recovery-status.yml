@@ -1,4 +1,4 @@
-name: Inspect CLEAR EAS recovery workflow status
+name: Inspect CLEAR existing-AAB recovery dispatch
 
 on:
   push:
@@ -9,15 +9,15 @@ permissions:
   contents: read
 
 jobs:
-  inspect-eas:
+  inspect-recovery:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - name: Read-only EAS workflow status and job logs from CircleCI
+      - name: Read guarded recovery dispatch job from CircleCI
         shell: bash
         env:
           CIRCLECI_API_TOKEN: ${{ secrets.CIRCLECI_API_TOKEN }}
-          INSPECTION_RUN_ID: f71cd852-2724-4507-8b2d-539dba7a8706
+          INSPECTION_RUN_ID: a5ab9dbb-a51f-4ea0-a8fc-1cc8209b0ac4
         run: |
           set -euo pipefail
           test -n "${CIRCLECI_API_TOKEN:-}" || exit 1
@@ -28,35 +28,35 @@ jobs:
           for attempt in $(seq 1 18); do
             workflows="$(curl --fail-with-body --silent --show-error "${auth[@]}" \
               "https://circleci.com/api/v3/workflows?filter%5Brun_id%5D=$INSPECTION_RUN_ID&page%5Blimit%5D=20")"
-            workflow_id="$(echo "$workflows" | jq -r '.data[]? | select(.attributes.name=="inspect_eas_workflow") | .id' | head -n 1)"
+            workflow_id="$(echo "$workflows" | jq -r '.data[]? | select(.attributes.name=="submit_existing_aab_recovery") | .id' | head -n 1)"
             if [[ -n "$workflow_id" ]]; then break; fi
-            echo "Read-only inspection workflow not visible yet (poll $attempt/18)."
+            echo "Guarded recovery workflow not visible yet (poll $attempt/18)."
             sleep 5
           done
           if [[ -z "$workflow_id" ]]; then
-            echo "No inspect_eas_workflow found for CircleCI run $INSPECTION_RUN_ID."
+            echo "No submit_existing_aab_recovery workflow found for CircleCI run $INSPECTION_RUN_ID."
             echo "$workflows" | jq '[.data[]? | {name:.attributes.name,phase:.attributes.phase,current_outcome:.attributes.current_outcome}]'
             exit 1
           fi
 
           jobs="$(curl --fail-with-body --silent --show-error "${auth[@]}" \
-            "https://circleci.com/api/v3/jobs?filter%5Bworkflow_id%5D=$workflow_id")"
-          echo "READ-ONLY EAS INSPECTION JOB"
+            "https://api.circleci.com/api/v3/jobs?filter%5Bworkflow_id%5D=$workflow_id")"
+          echo "GUARDED EXISTING-AAB RECOVERY JOB"
           echo "$jobs" | jq '[.data[]? | {id:.id,number:.attributes.number,name:.attributes.name,phase:.attributes.phase,outcome:.attributes.outcome}]'
-          job_id="$(echo "$jobs" | jq -r '.data[]? | select(.attributes.name=="inspect_eas_workflow_run") | .id' | head -n 1)"
-          test -n "$job_id" || { echo "EAS inspector job was not created."; exit 1; }
+          job_id="$(echo "$jobs" | jq -r '.data[]? | select(.attributes.name=="run_existing_aab_submit_recovery") | .id' | head -n 1)"
+          test -n "$job_id" || { echo "Recovery job was not created."; exit 1; }
 
           detail='{}'
-          for attempt in $(seq 1 30); do
-            detail="$(curl --fail-with-body --silent --show-error "${auth[@]}" "https://circleci.com/api/v3/jobs/$job_id")"
+          for attempt in $(seq 1 24); do
+            detail="$(curl --fail-with-body --silent --show-error "${auth[@]}" "https://api.circleci.com/api/v3/jobs/$job_id")"
             phase="$(echo "$detail" | jq -r '.data.attributes.phase // empty')"
             outcome="$(echo "$detail" | jq -r '.data.attributes.outcome // empty')"
-            echo "Read-only EAS inspector state (poll $attempt/30): phase=$phase outcome=$outcome"
+            echo "CircleCI recovery job state (poll $attempt/24): phase=$phase outcome=$outcome"
             [[ "$phase" == "completed" || -n "$outcome" ]] && break
             sleep 5
           done
 
-          echo "READ-ONLY INSPECTOR STEP STATE"
+          echo "RECOVERY JOB STEP STATE"
           echo "$detail" | jq '[.data.attributes.parallel_executions[]?.steps[]? | {num:.num,name:.name,phase:.phase,outcome:.outcome,exit_code:.exit_code}]'
 
           redact() {
@@ -71,8 +71,8 @@ jobs:
             [[ -z "$step_num" ]] && continue
             echo "===== STEP $step_num: $step_name (stdout) ====="
             curl --silent --show-error "${auth[@]}" \
-              "https://circleci.com/api/v3/jobs/$job_id/stdout?filter%5Bexecution%5D=0&filter%5Bstep_num%5D=$step_num" | redact | tail -n 260 || true
+              "https://api.circleci.com/api/v3/jobs/$job_id/stdout?filter%5Bexecution%5D=0&filter%5Bstep_num%5D=$step_num" | redact | tail -n 260 || true
             echo "===== STEP $step_num: $step_name (stderr) ====="
             curl --silent --show-error "${auth[@]}" \
-              "https://circleci.com/api/v3/jobs/$job_id/stderr?filter%5Bexecution%5D=0&filter%5Bstep_num%5D=$step_num" | redact | tail -n 120 || true
+              "https://api.circleci.com/api/v3/jobs/$job_id/stderr?filter%5Bexecution%5D=0&filter%5Bstep_num%5D=$step_num" | redact | tail -n 120 || true
           done < <(echo "$detail" | jq -r '.data.attributes.parallel_executions[]?.steps[]? | [.num,.name] | @tsv')
