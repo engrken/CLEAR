@@ -665,7 +665,7 @@ jobs:
             test -n "${EXPO_TOKEN:-}" || { echo "EXPO_TOKEN is missing from clear-eas-release context."; exit 1; }
 
             recovery_branch="automation/clear-v16-submit-existing-aab"
-            expected_recovery_sha="753a39ea7dd3bc57fd43b774d6a67131b0d9ba87"
+            expected_recovery_sha="692e230a47354432d74252d7adbe389f5a2f5dd0"
             original_release_run_id="01a27ea0-6e7a-73b9-8781-aa52f0f13ffd"
             previous_recovery_run_id="01a27f69-508f-7659-adc2-873906eb5303"
             existing_build_id="94971882-778c-4ad4-b225-161a470c21c1"
