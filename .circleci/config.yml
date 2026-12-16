@@ -1,5 +1,10 @@
 version: 2.1
 
+parameters:
+  trigger_android_readonly_apk:
+    type: boolean
+    default: false
+
 jobs:
   web:
     docker:
@@ -327,10 +332,69 @@ jobs:
           path: /tmp/clear-ci-maintenance-benchmark.json
           destination: performance/maintenance-proxy-benchmark.json
 
+  run_expo_android_readonly_apk:
+    docker:
+      - image: cimg/node:22.23
+    working_directory: ~/project
+    steps:
+      - checkout
+      - run:
+          name: Verify main branch and exact current main revision
+          command: |
+            set -euo pipefail
+            if [[ "${CIRCLE_BRANCH:-}" != "main" ]]; then
+              echo "Android release dispatch is restricted to main."
+              exit 1
+            fi
+            checked_out_sha="$(git rev-parse HEAD)"
+            remote_main_sha="$(git ls-remote origin refs/heads/main | awk '{print $1}')"
+            if [[ -z "$remote_main_sha" || "$checked_out_sha" != "$remote_main_sha" ]]; then
+              echo "The tested checkout is not the current main HEAD. Refusing to dispatch."
+              echo "Checked out: $checked_out_sha"
+              echo "Remote main:  $remote_main_sha"
+              exit 1
+            fi
+            if [[ -n "$(git status --porcelain)" ]]; then
+              echo "The CircleCI checkout is not clean; refusing to upload a modified source archive."
+              git status --short
+              exit 1
+            fi
+            echo "Verified exact clean main revision: $checked_out_sha"
+      - run:
+          name: Run Expo workflow from CircleCI cloud runner
+          command: |
+            set -euo pipefail
+            if [[ -z "${EXPO_TOKEN:-}" ]]; then
+              echo "Missing EXPO_TOKEN. Configure it in the clear-eas-release CircleCI Context."
+              exit 1
+            fi
+            cd mobile
+            npx --yes eas-cli@28.4.1 workflow:run .eas/workflows/clear-v16-readonly-apk.yml \
+              --git-branch main \
+              --git-commit-hash "$(git -C .. rev-parse HEAD)" \
+              --non-interactive \
+              -F confirmation=BUILD_CLEAR_V16_READONLY_APK
+
 workflows:
   starter:
+    unless: << pipeline.parameters.trigger_android_readonly_apk >>
     jobs:
       - web
       - mobile
       - financial-security
       - student-auth-security
+
+  release_android_readonly_apk:
+    when: << pipeline.parameters.trigger_android_readonly_apk >>
+    jobs:
+      - web
+      - mobile
+      - financial-security
+      - student-auth-security
+      - run_expo_android_readonly_apk:
+          context: clear-eas-release
+          requires:
+            - web
+            - mobile
+            - financial-security
+            - student-auth-security
