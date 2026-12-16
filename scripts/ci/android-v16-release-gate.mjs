@@ -204,6 +204,7 @@ if (!playWorkflow.includes('RELEASE_CLEAR_V16_PLAY_INTERNAL') ||
     !playWorkflow.includes('verify-android-play-aab.mjs') ||
     !playWorkflow.includes('verify-android-upload-certificate.mjs') ||
     !playWorkflow.includes('inputs.minimum_version_code') ||
+    !playWorkflow.includes('minimum_code < 18') ||
     !playWorkflow.includes('inputs.expected_git_sha')) {
   blockers.push('Google Play workflow must build, verify exact AAB metadata and upload-key signature, then submit only to the Internal track');
 }
