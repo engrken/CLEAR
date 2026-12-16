@@ -36,6 +36,7 @@ jobs:
           echo "$jobs" | jq '[.data[]? | {id:.id,number:.attributes.number,name:.attributes.name,phase:.attributes.phase,outcome:.attributes.outcome}]'
           job_id="$(echo "$jobs" | jq -r '.data[]? | select(.attributes.name=="inspect_eas_workflow_run") | .id' | head -n 1)"
           test -n "$job_id" || exit 1
+          sleep 20
           detail="$(curl --fail-with-body --silent --show-error "${auth[@]}" "https://circleci.com/api/v3/jobs/$job_id")"
           echo "CURRENT INSPECTION STEP STATE"
           echo "$detail" | jq '[.data.attributes.parallel_executions[]?.steps[]? | {num:.num,name:.name,phase:.phase,outcome:.outcome,exit_code:.exit_code}]'
