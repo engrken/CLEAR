@@ -13,16 +13,15 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - name: Read CircleCI release jobs
+      - name: Read CircleCI release job details and failing step output
         shell: bash
         env:
           CIRCLECI_API_TOKEN: ${{ secrets.CIRCLECI_API_TOKEN }}
-          RELEASE_WORKFLOW_ID: 61c2a4d9-7bb6-4f42-8b0a-9bbf44499de6
+          FAILED_JOB_ID: 35d16a89-176f-45b3-85bc-331125c2e8ae
         run: |
           set -euo pipefail
           test -n "${CIRCLECI_API_TOKEN:-}" || exit 1
-          curl --fail-with-body --silent --show-error \
-            -H "Authorization: Bearer $CIRCLECI_API_TOKEN" \
-            -H "Accept: application/json" \
-            "https://circleci.com/api/v3/jobs?filter%5Bworkflow_id%5D=$RELEASE_WORKFLOW_ID" \
-            | jq '[.data[]? | {id:.id,name:.attributes.name,phase:.attributes.phase,outcome:.attributes.outcome,created_at:.attributes.created_at}]'
+          auth=(-H "Authorization: Bearer $CIRCLECI_API_TOKEN" -H "Accept: application/json")
+          job_json="$(curl --fail-with-body --silent --show-error "${auth[@]}" "https://circleci.com/api/v3/jobs/$FAILED_JOB_ID")"
+          echo "FAILED JOB DETAIL"
+          echo "$job_json" | jq '{data:{id:.data.id,attributes:.data.attributes}}'
