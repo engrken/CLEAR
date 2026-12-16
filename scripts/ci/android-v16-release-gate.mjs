@@ -188,7 +188,7 @@ const playWorkflow = read('mobile/.eas/workflows/clear-v16-play-internal-aab.yml
 if (!playWorkflow.includes('profile: production') ||
     !playWorkflow.includes('type: build') ||
     !playWorkflow.includes('BUILD_CLEAR_V16_PLAY_INTERNAL_AAB') ||
-    /type:\\s*submit|eas submit|auto-submit/.test(playWorkflow)) {
+    /type:\s*submit|eas submit|auto-submit/.test(playWorkflow)) {
   blockers.push('Google Play workflow must be manual, production-profile AAB build-only, with no automatic submission');
 }
 
