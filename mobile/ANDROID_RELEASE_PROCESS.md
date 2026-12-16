@@ -1,93 +1,103 @@
-# CLEAR Android — Future APK Release Process
+# CLEAR Android — Google Play Internal Testing Release Process
 
-**Preferred release path:** CircleCI → EAS Workflows → Expo cloud build → expo.dev artifact.
+**Official distribution path:** CircleCI → Expo Workflow → signed Android App Bundle (.aab) → Google Play **Internal testing** → install/update through Google Play.
 
-This is the normal process for future signed Android internal QA/UAT APKs. The maintainer does not need Android Studio, Gradle, or a workstation terminal to compile the APK. CircleCI provides the cloud runner and release gates; Expo EAS performs the Android cloud build and signing.
+The supported release path for CLEAR Android is Google Play only. Do not use Expo APK artifacts for normal installation or distribution. The prior v1.6.0 APK workflow is historical and is no longer the CircleCI release target.
 
-## Current build contract
+## Current release identity
 
 - Expo project: `@rupert2133s-team/clear-mobile`
 - EAS project ID: `cfbb6ff9-bf5b-4776-9ec6-0def41a11cb1`
 - Android package: `com.rupertbulquerin.clear`
-- App version name for the v1.6 candidate: `1.6.0`
-- EAS profile: `live-readonly-internal`
-- Output: internal-distribution APK (not an AAB)
+- User-facing app version: `1.6.0`
+- Google Play track: `internal`
+- Build profile: `play-internal-readonly`
+- Output: signed Android App Bundle (`.aab`), not an installable APK
+- Submit profile: `play-internal-readonly`
+- Submit status: `completed` on the **Internal testing** track only
 - Production API: `https://clearsys.vercel.app/api/mobile`
 - Release kind: `live-readonly-internal`
-- Financial and tenant business writes stay disabled by this profile and the existing API/source guards.
-- There is no Google Play submission or publication step in this workflow.
 
-## One-time CircleCI / Expo setup
+The dedicated profile explicitly sets tenant operations and student-roster writes to false. Payment, remittance and generic mobile business writes remain hard-disabled in source; the server continues to enforce its own authorization. Do not use the general `production` profile for this release because it has a different student-roster permission contract.
 
-Before the CircleCI release workflow can dispatch EAS:
+## Version-code baseline — December 16, 2026
 
-1. In the Expo account `rupert2133s-team`, create a dedicated robot user with the minimum permissions needed to run EAS Workflows for CLEAR, and create an access token for it.
-2. In the CircleCI organization, create a Context named `clear-eas-release`.
-3. Add the Expo token as a secret environment variable named exactly `EXPO_TOKEN` in that Context.
-4. Restrict access to the Context to the CLEAR project and the maintainers allowed to run releases.
-5. Confirm the CircleCI project is connected to GitHub repository `engrken/CLEAR` and that the Expo project can resolve the workflow from GitHub `main`.
+- The previous internal APK build completed successfully as app version `1.6.0`, Android versionCode `18`, from commit `8bab11d15aa1aae3c2af0662f376329f070af311`.
+- That APK is **not uploaded to Google Play** and should not be sideloaded for this release process. It did consume EAS remote versionCode 18.
+- The previously owner-confirmed Play upload baseline was versionName `1.5.0`, versionCode `17` (November 3, 2026). Recheck **all** Play tracks before each new upload; the prior value is not a permanent source of truth.
+- The next AAB is expected to use code `19` if the EAS remote value is still `18` and Play's highest uploaded code is still `17`. This is an expectation, not a hard-coded version. The CircleCI preflight reads the current EAS remote value and requires it to be at least the highest Play code, the local app.json code, and the previously consumed EAS code 18. It refuses to dispatch when the counter is behind.
+- EAS uses `cli.appVersionSource=remote` and the Play profile has `autoIncrement=true`. Do not manually reset or lower the counter.
 
-Never commit the Expo token, print it in logs, put it in a command-line argument, or share it in chat. Rotate/revoke it through Expo if it is exposed.
+## One-time credentials and account setup
 
-## Normal release procedure (no local workstation required)
+### Expo robot and CircleCI
 
-1. Merge the reviewed Android source/release changes into GitHub `main`. Do not build from a feature branch or an unreviewed commit.
-2. Open the CLEAR project in CircleCI and use **Trigger Pipeline** for branch `main`.
-3. Set the boolean pipeline parameter `trigger_android_readonly_apk` to `true`. Leave it false/omitted for ordinary CI.
-4. The dedicated CircleCI release workflow reruns the existing `web`, `mobile`, `student-auth-security`, and `financial-security` jobs.
-5. Only after all four jobs pass, the release job:
-   - requires branch `main`;
-   - verifies the checked-out Git tree is clean;
-   - verifies the checkout SHA equals the current remote `main` HEAD;
-   - requires `EXPO_TOKEN` from the `clear-eas-release` Context;
-   - runs EAS CLI `28.4.1` on the CircleCI cloud runner against `mobile/.eas/workflows/clear-v16-readonly-apk.yml`, passing `--git-branch main`, the exact commit SHA and the required confirmation input.
-6. CircleCI uploads its checked-out source to Expo. Expo runs the workflow and performs the Android build/signing on Expo-hosted workers. No local Gradle or Android Studio build is involved.
-7. Monitor the EAS workflow run in the Expo dashboard. Download the resulting APK from the completed workflow/build artifact details at [expo.dev](https://expo.dev/accounts/rupert2133s-team/projects/clear-mobile).
-8. Record the workflow run URL/ID, source commit SHA, app version, Android versionCode, APK SHA-256, signing certificate fingerprint, build result and UAT disposition in the release record.
+1. Use the dedicated Expo robot user with the Developer role on `rupert2133s-team` and access to the `clear-mobile` project.
+2. In CircleCI Organization Settings → Contexts, use the context named `clear-eas-release`.
+3. Store the robot token as `EXPO_TOKEN` in that context. Never add the token to Git, a command argument, a build log, or chat.
+4. Restrict context access to the CLEAR project and authorized maintainers.
 
-Normal Git pushes do **not** build APKs: the pipeline parameter defaults to `false`. Do not change it to an automatic push trigger without a separate review.
+### Google Play submission service account
 
-## Version-code control
+Expo Submit needs a Google service-account JSON key assigned to this Android application. This is separate from `EXPO_TOKEN`.
 
-- EAS is configured with remote app-version sourcing and auto-increment for the `live-readonly-internal` profile. The local `android.versionCode` in `mobile/app.json` is not the authoritative counter when remote versioning is active.
-- Before each new release, check Google Play Console for the highest versionCode uploaded to **any** track (internal, closed, open and production), not only the Production track.
-- Check the EAS remote value for the same profile:
-  `eas build:version:get --platform android --profile live-readonly-internal --json --non-interactive`.
-- Ensure the EAS remote value is reconciled to at least the highest Play-uploaded versionCode before a new build. Do not reset or lower the EAS counter.
-- With the owner-confirmed Play baseline of versionName `1.5.0`, versionCode `17` (uploaded November 3, 2026), and the EAS counter synchronized to `17` on December 16, 2026, the next auto-incremented build was expected to be code `18`. This is a historical baseline, **not a permanent promise**: another EAS build may already have consumed that number. Recheck both systems before every release.
-- Do not manually edit the source `versionCode` as a substitute for checking the remote counter. Use `eas build:version:set` only for an intentional, verified reconciliation.
+1. Confirm the app `com.rupertbulquerin.clear` exists in Google Play Console.
+2. Create or select a Google service account with only the Play Console permissions needed to manage releases on this app's **Internal testing** track.
+3. Upload the JSON key in the Expo project dashboard: **Credentials → Android → com.rupertbulquerin.clear → Service credentials → Google service account key for Expo Submit**.
+4. Save and assign the key to this app. Do not put this JSON file or its private key in CircleCI, GitHub, or the repository.
+5. Before the first release run, verify this credential is present. The CircleCI pipeline requires the explicit `play_internal_service_account_ready=true` confirmation and stops before EAS dispatch when it is false.
+
+Expo Submit uses the service-account key stored by Expo; the non-interactive submit job cannot prompt for a missing key.
+
+## Normal release procedure
+
+1. Merge the reviewed release changes into GitHub `main`. Do not release from a feature branch.
+2. In Google Play Console, inspect **Internal testing, Closed testing, Open testing and Production**. Record the highest Android versionCode already uploaded for this package.
+3. In CircleCI, select **Trigger Pipeline** on branch `main` and enter:
+   - `trigger_android_play_internal=true`
+   - `play_highest_version_code=<highest code currently uploaded to any Play track>`
+   - `play_internal_service_account_ready=true` only after verifying the Google service-account key is assigned to the Expo app.
+4. CircleCI reruns the `web`, `mobile`, `financial-security`, and `student-auth-security` validation jobs. The mobile job also runs `node scripts/verify-play-internal-release.mjs`.
+5. The release job verifies:
+   - exact clean `main` checkout matching remote `main`;
+   - the `EXPO_TOKEN` secret is available;
+   - the service-account readiness confirmation is true;
+   - the Play highest versionCode input is numeric;
+   - current EAS remote versionCode is not behind the Play/local/previous-EAS baseline.
+6. Only after those checks does CircleCI dispatch `.eas/workflows/clear-v16-play-internal.yml` on the exact main commit.
+7. Expo builds a signed AAB with `play-internal-readonly`. The workflow then pauses at **Approve Google Play Internal Testing submission**.
+8. Inspect the EAS build details before approving: app ID, version name/code, AAB artifact, Production API environment, release kind and signing certificate. Approve the workflow to submit that specific build to the Internal testing track. Reject it if any detail is wrong.
+9. Wait for Google Play processing. In Play Console, configure the internal tester email list or Google Group and copy the opt-in link.
+10. Testers open the opt-in link, join the internal test, then install/update CLEAR from the Google Play Store. No APK download or sideloading is required.
+
+The workflow never submits to the public Production track. Its submit profile uses track `internal` and releaseStatus `completed`, making the approved release available on the internal test track after Play processing. It does not promote the build to production.
 
 ## Signing and credential safety
 
-- The existing EAS `live-readonly-internal` keystore SHA-256 was inspected and matched the repository's recorded Google Play **Upload key** certificate fingerprint on December 16, 2026.
-- Preserve the existing keystore. Do not generate, replace, delete or rotate it as part of ordinary releases.
-- The Play Upload key and Play App Signing key are different concepts. For upload-signing verification, compare the EAS build certificate with the Google Play **Upload key certificate**, not the Play App Signing certificate.
-- No keystore, private key, password, service-account JSON or Expo token belongs in the repository or CI logs.
-- If credentials are rotated, stop the release and complete independent Play/EAS certificate verification before building.
+- Preserve the existing EAS Android upload keystore; do not generate, replace, delete or rotate it during this release.
+- The previously verified EAS certificate SHA-256 matched the Google Play **Upload key** certificate:
+  `C7:16:9C:09:29:34:8A:37:71:A9:61:31:5F:EC:28:86:7C:8A:2D:B4:F1:25:8D:C1:DB:2C:F8:B2:3F:41:C1:A5`.
+- Verify the actual AAB build uses the same upload certificate before approving submission. Compare against the Google Play Upload key certificate, not the separate Play App Signing certificate.
+- Never commit, display or share Expo tokens, Google service-account JSON, keystores, passwords or private keys.
 
-## Post-build UAT and store-release separation
+## Failure and duplicate-build prevention
 
-1. Confirm package ID, version name, versionCode, APK type, Production API and release kind from the actual artifact/build metadata.
-2. Verify the APK signature and SHA-256. Confirm the signing fingerprint matches the approved Play Upload key.
-3. Install only on authorized test devices/accounts. Exercise authentication, role and tenant isolation, read-only views, offline/error behavior and app navigation.
-4. Verify that financial posting, payment, remittance, tenant provisioning and other prohibited business writes remain unavailable. Do not perform live financial writes as part of this UAT.
-5. Record UAT results and any defects before accepting the build.
-6. Google Play AAB preparation, upload and rollout are separate release steps requiring explicit approval. This internal APK workflow must never be treated as Play publication approval.
-
-## Troubleshooting / emergency fallback
-
-- If a CircleCI dispatch job fails, inspect the CircleCI job logs first. Common setup causes are a missing/unauthorized `clear-eas-release` Context, missing `EXPO_TOKEN`, stale main checkout, unavailable Expo account permission, or an Expo workflow validation/preflight error.
-- Use the CircleCI cloud runner as the normal trigger. The local EAS CLI command is a maintenance/troubleshooting fallback, not the routine release process.
-- If a local fallback is necessary, use the repository's current EAS CLI version, a clean checkout of exact `main`, and the committed workflow file. Do not use an older globally installed EAS CLI that lacks the required Git metadata flags.
-- Before retrying any failed/ambiguous request, inspect expo.dev for an existing workflow run. Do not dispatch a duplicate build while the earlier run's state is unknown; remote version auto-increment may consume another code.
-- A successful archive upload or workflow dispatch is not proof that the APK build completed. Confirm the final build job succeeded and the APK artifact is present before reporting a release as built.
+- A CircleCI validation/preflight failure must stop before EAS workflow dispatch.
+- A successful workflow dispatch is not proof of a completed build or Play submission. Inspect each EAS job status.
+- If the build succeeds but submission fails, do not start another build. Diagnose the submission/service-account issue and resubmit the **existing build ID** when possible.
+- If the workflow is paused for approval, do not dispatch another run. Approve or reject the existing build.
+- If status is ambiguous, inspect the Expo workflow run and Google Play Console before any retry. Auto-increment may consume a versionCode even when the final upload fails.
+- Ordinary pushes and PRs do not build or submit. The CircleCI pipeline parameter defaults to false.
+- The retired APK run and its artifact remain in Expo history for audit purposes; it is not the supported distribution route.
 
 ## Related implementation
 
-- CircleCI release configuration: `.circleci/config.yml`
-- Expo workflow: `mobile/.eas/workflows/clear-v16-readonly-apk.yml`
-- EAS profiles and remote versioning: `mobile/eas.json`
-- Expo project configuration: `mobile/app.json`
-- CircleCI automation PR: [#194 — CircleCI to Expo Android release automation](https://github.com/engrken/CLEAR/pull/194)
+- CircleCI pipeline: `.circleci/config.yml`
+- Expo workflow: `mobile/.eas/workflows/clear-v16-play-internal.yml`
+- EAS profiles: `mobile/eas.json`
+- Offline profile verifier: `mobile/scripts/verify-play-internal-release.mjs`
+- Expo app identity: `mobile/app.json`
+- Expo dashboard: [clear-mobile](https://expo.dev/accounts/rupert2133s-team/projects/clear-mobile)
+- CircleCI: [CLEAR project](https://app.circleci.com/)
 
-**Operational rule:** CircleCI orchestrates and gates the release; Expo builds and signs it; expo.dev hosts the workflow history and APK artifact; Google Play publication remains separately and explicitly approved.
+**Operational rule:** Build a store-signed AAB, inspect it, explicitly approve its submission, and distribute only from Google Play Internal testing. Never sideload the internal APK for routine release testing.

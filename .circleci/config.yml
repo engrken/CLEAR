@@ -1,7 +1,13 @@
 version: 2.1
 
 parameters:
-  trigger_android_readonly_apk:
+  trigger_android_play_internal:
+    type: boolean
+    default: false
+  play_highest_version_code:
+    type: string
+    default: ""
+  play_internal_service_account_ready:
     type: boolean
     default: false
 
@@ -141,6 +147,9 @@ jobs:
       - run:
           name: Lint Expo application
           command: cd mobile && npm run lint
+      - run:
+          name: Verify Google Play internal AAB release contract
+          command: cd mobile && node scripts/verify-play-internal-release.mjs
 
 
   student-auth-security:
@@ -332,10 +341,13 @@ jobs:
           path: /tmp/clear-ci-maintenance-benchmark.json
           destination: performance/maintenance-proxy-benchmark.json
 
-  run_expo_android_readonly_apk:
+  run_expo_android_play_internal:
     docker:
       - image: cimg/node:22.23
     working_directory: ~/project
+    environment:
+      PLAY_HIGHEST_VERSION_CODE: "<< pipeline.parameters.play_highest_version_code >>"
+      PLAY_INTERNAL_SERVICE_ACCOUNT_READY: "<< pipeline.parameters.play_internal_service_account_ready >>"
     steps:
       - checkout
       - run:
@@ -343,7 +355,7 @@ jobs:
           command: |
             set -euo pipefail
             if [[ "${CIRCLE_BRANCH:-}" != "main" ]]; then
-              echo "Android release dispatch is restricted to main."
+              echo "Android Play Internal release dispatch is restricted to main."
               exit 1
             fi
             checked_out_sha="$(git rev-parse HEAD)"
@@ -361,37 +373,65 @@ jobs:
             fi
             echo "Verified exact clean main revision: $checked_out_sha"
       - run:
-          name: Run Expo workflow from CircleCI cloud runner
+          name: Verify Play submission prerequisites and EAS remote version
           command: |
             set -euo pipefail
+            if [[ "${PLAY_INTERNAL_SERVICE_ACCOUNT_READY:-}" != "true" ]]; then
+              echo "Confirm the Google Play service-account key is assigned to CLEAR in Expo Credentials before releasing."
+              exit 1
+            fi
+            if ! [[ "${PLAY_HIGHEST_VERSION_CODE:-}" =~ ^[0-9]+$ ]] || [[ "$PLAY_HIGHEST_VERSION_CODE" -lt 1 ]]; then
+              echo "Enter the highest versionCode currently uploaded to ANY Google Play track."
+              exit 1
+            fi
             if [[ -z "${EXPO_TOKEN:-}" ]]; then
               echo "Missing EXPO_TOKEN. Configure it in the clear-eas-release CircleCI Context."
               exit 1
             fi
+            npx --yes eas-cli@28.4.1 whoami
+            VERSION_JSON="$(npx --yes eas-cli@28.4.1 build:version:get --platform android --profile play-internal-readonly --json --non-interactive)"
+            EAS_REMOTE_VERSION_JSON="$VERSION_JSON" PLAY_HIGHEST_VERSION_CODE="$PLAY_HIGHEST_VERSION_CODE" node --input-type=module <<'CHECK'
+            import { readFileSync } from 'node:fs';
+            const remoteData = JSON.parse(process.env.EAS_REMOTE_VERSION_JSON ?? '{}');
+            const remote = Number(remoteData.versionCode);
+            const play = Number(process.env.PLAY_HIGHEST_VERSION_CODE);
+            const local = Number(JSON.parse(readFileSync('mobile/app.json', 'utf8')).expo.android.versionCode);
+            // The already completed APK consumed EAS code 18 on 2026-12-16.
+            // Refuse a profile whose remote counter has not been reconciled to that build.
+            const required = Math.max(play, local, 18);
+            if (!Number.isSafeInteger(remote) || remote < required) {
+              throw Error(`EAS remote versionCode ${remote} is below the required floor ${required} (highest Play=${play}, local app.json=${local}, previous EAS APK code=18). No build was dispatched.`);
+            }
+            console.log(`Version preflight passed: EAS remote=${remote}, highest Play=${play}; next AAB is expected to use code ${remote + 1}.`);
+            CHECK
+      - run:
+          name: Dispatch Expo AAB build and Play Internal submission workflow
+          command: |
+            set -euo pipefail
             cd mobile
-            npx --yes eas-cli@28.4.1 workflow:run .eas/workflows/clear-v16-readonly-apk.yml \
+            npx --yes eas-cli@28.4.1 workflow:run .eas/workflows/clear-v16-play-internal.yml \
               --git-branch main \
               --git-commit-hash "$(git -C .. rev-parse HEAD)" \
               --non-interactive \
-              -F confirmation=BUILD_CLEAR_V16_READONLY_APK
+              -F confirmation=SUBMIT_CLEAR_V16_TO_PLAY_INTERNAL
 
 workflows:
   starter:
-    unless: << pipeline.parameters.trigger_android_readonly_apk >>
+    unless: << pipeline.parameters.trigger_android_play_internal >>
     jobs:
       - web
       - mobile
       - financial-security
       - student-auth-security
 
-  release_android_readonly_apk:
-    when: << pipeline.parameters.trigger_android_readonly_apk >>
+  release_android_play_internal:
+    when: << pipeline.parameters.trigger_android_play_internal >>
     jobs:
       - web
       - mobile
       - financial-security
       - student-auth-security
-      - run_expo_android_readonly_apk:
+      - run_expo_android_play_internal:
           context: clear-eas-release
           requires:
             - web
