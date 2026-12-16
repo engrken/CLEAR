@@ -145,8 +145,8 @@ jobs:
           name: Lint Expo application
           command: cd mobile && npm run lint
       - run:
-          name: Validate Google Play Internal EAS workflow
-          command: cd mobile && npx --yes eas-cli@28.4.1 workflow:validate .eas/workflows/clear-v16-play-internal-aab.yml --non-interactive
+          name: Run local Android v1.6.0 Google Play release safety gate
+          command: CLEAR_ANDROID_V16_PLAY_VERSIONCODE_CONFIRMED=true node scripts/ci/android-v16-release-gate.mjs --play-internal
 
 
   student-auth-security:
