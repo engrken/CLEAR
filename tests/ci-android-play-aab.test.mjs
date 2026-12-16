@@ -144,3 +144,23 @@ test('rejects an invalid expected release commit SHA', () => {
     /full 40-character Git commit hash/
   );
 });
+
+test('fails closed when an EAS run record omits its workflow filename', () => {
+  assert.throws(
+    () => assertNoDuplicatePlayInternalWorkflowRun([{ gitCommitHash: otherRunSha }], gitSha),
+    /missing workflowFileName; refusing release/
+  );
+});
+
+test('accepts the documented wrapped EAS workflow-runs response array', () => {
+  const payload = {
+    data: {
+      runs: [{
+        id: 'wrapped-run',
+        workflowFileName: playInternalWorkflowFile,
+        gitCommitHash: otherRunSha,
+      }],
+    },
+  };
+  assert.equal(assertNoDuplicatePlayInternalWorkflowRun(payload, gitSha), 1);
+});
