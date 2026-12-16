@@ -490,12 +490,12 @@ jobs:
                   echo "Could not verify the source SHA for previous EAS workflow run $workflow_run_id. Refusing to risk a duplicate release."
                   exit 1
                 }
-                if grep -Fqi "$tag_sha" <<< "$duplicate_sha"; then
+                if grep -Fqi "$tag_sha" \<<< "$duplicate_sha"; then
                   echo "EAS workflow $workflow_run_id already exists for this release commit. Refusing to dispatch a second build or submission."
                   echo "Inspect the existing run in Expo before any retry."
                   exit 1
                 fi
-              done <<< "$workflow_run_ids"
+              done \<<< "$workflow_run_ids"
             fi
             echo "No existing EAS workflow run references this release commit."
             cd ..
