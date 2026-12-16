@@ -790,3 +790,210 @@ body {
  .clear-support-index{position:static}
  .clear-support-articles article{padding:.85rem .1rem}
 }
+
+
+/* ======================================================================
+   WCAG AA LIGHT THEME CONTRAST
+   These overrides are intentionally scoped to data-bs-theme="light".
+   Dark theme values and selectors above remain unchanged.
+   ====================================================================== */
+[data-bs-theme="light"] {
+  /* Cyan-700 gives white-surface body text at least 4.5:1 contrast. */
+  --bs-info: #0e7490;
+  --bs-info-rgb: 14, 116, 144;
+  --bs-info-text-emphasis: #164e63;
+  --bs-info-bg-subtle: #ecfeff;
+  --bs-info-border-subtle: #a5f3fc;
+  --accent: #0e7490;
+  --accent-rgb: 14, 116, 144;
+  --footer-bg: #f1f5f9;
+}
+
+/* Accent text: do not use bright cyan on white or pale slate surfaces. */
+[data-bs-theme="light"] .text-info,
+[data-bs-theme="light"] .text-accent {
+  color: #0e7490 !important;
+}
+
+/* Soft info callouts and status badges retain a pale tint with dark text. */
+[data-bs-theme="light"] .alert-info {
+  --bs-alert-color: #164e63;
+  --bs-alert-bg: #ecfeff;
+  --bs-alert-border-color: #a5f3fc;
+  color: #164e63;
+  background-color: #ecfeff;
+  border-color: #a5f3fc;
+}
+[data-bs-theme="light"] .badge.bg-info:not(.bg-opacity-10) {
+  color: #ffffff !important;
+  background-color: #0e7490 !important;
+}
+[data-bs-theme="light"] .badge.bg-info.bg-opacity-10 {
+  color: #155e75 !important;
+  background-color: #cffafe !important;
+  border-color: #a5f3fc !important;
+}
+
+/* Primary info actions: darker cyan is required for white text to pass AA. */
+[data-bs-theme="light"] .btn-info {
+  --bs-btn-color: #ffffff;
+  --bs-btn-bg: #0e7490;
+  --bs-btn-border-color: #0e7490;
+  --bs-btn-hover-color: #ffffff;
+  --bs-btn-hover-bg: #155e75;
+  --bs-btn-hover-border-color: #155e75;
+  --bs-btn-focus-shadow-rgb: 14, 116, 144;
+  --bs-btn-active-color: #ffffff;
+  --bs-btn-active-bg: #164e63;
+  --bs-btn-active-border-color: #164e63;
+  --bs-btn-disabled-color: #ffffff;
+  --bs-btn-disabled-bg: #64748b;
+  --bs-btn-disabled-border-color: #64748b;
+}
+[data-bs-theme="light"] .btn-info.text-dark {
+  color: #ffffff !important;
+}
+[data-bs-theme="light"] .btn-outline-info {
+  --bs-btn-color: #0e7490;
+  --bs-btn-border-color: #0e7490;
+  --bs-btn-hover-color: #155e75;
+  --bs-btn-hover-bg: #ecfeff;
+  --bs-btn-hover-border-color: #0e7490;
+  --bs-btn-focus-shadow-rgb: 14, 116, 144;
+  --bs-btn-active-color: #164e63;
+  --bs-btn-active-bg: #cffafe;
+  --bs-btn-active-border-color: #0e7490;
+  --bs-btn-disabled-color: #64748b;
+  --bs-btn-disabled-border-color: #cbd5e1;
+}
+
+/* Editable controls stay white; locked/read-only controls are visibly muted. */
+[data-bs-theme="light"] .form-control:not(:disabled):not([readonly]),
+[data-bs-theme="light"] .form-select:not(:disabled) {
+  color: #0f172a !important;
+  background-color: #ffffff !important;
+  /* Stronger than slate-300: the visible control edge exceeds 3:1 on white. */
+  border-color: #64748b !important;
+}
+[data-bs-theme="light"] .form-control::placeholder,
+[data-bs-theme="light"] input::placeholder,
+[data-bs-theme="light"] textarea::placeholder {
+  color: #64748b !important;
+  opacity: 1;
+}
+[data-bs-theme="light"] .form-control:read-only,
+[data-bs-theme="light"] .form-control:disabled,
+[data-bs-theme="light"] .form-select:disabled,
+[data-bs-theme="light"] textarea:read-only {
+  color: #475569 !important;
+  background-color: #f1f5f9 !important;
+  border-color: #64748b !important;
+  cursor: not-allowed;
+  opacity: 1;
+}
+[data-bs-theme="light"] .form-control:focus,
+[data-bs-theme="light"] .form-select:focus {
+  color: #0f172a !important;
+  background-color: #ffffff !important;
+  border-color: #0e7490 !important;
+  box-shadow: 0 0 0 0.2rem rgba(14, 116, 144, 0.2) !important;
+}
+[data-bs-theme="light"] input[type="number"]::-webkit-inner-spin-button,
+[data-bs-theme="light"] input[type="number"]::-webkit-outer-spin-button {
+  opacity: 1;
+}
+[data-bs-theme="light"] .form-control:focus-visible,
+[data-bs-theme="light"] .form-select:focus-visible,
+[data-bs-theme="light"] .btn:focus-visible,
+[data-bs-theme="light"] a:focus-visible {
+  outline: 2px solid #0e7490;
+  outline-offset: 2px;
+}
+
+/* Collections package summary: pale cyan surface, slate labels, dark cyan totals. */
+[data-bs-theme="light"] .clear-package-breakdown {
+  color: #334155;
+  background-color: #ecfeff;
+  border-color: #a5f3fc !important;
+}
+[data-bs-theme="light"] .clear-package-breakdown .clear-package-line {
+  color: #334155 !important;
+}
+[data-bs-theme="light"] .clear-package-breakdown .clear-package-amount {
+  color: #155e75 !important;
+  font-weight: 600;
+}
+[data-bs-theme="light"] .clear-package-breakdown .clear-package-total {
+  color: #083344 !important;
+  border-top-color: #a5f3fc !important;
+}
+[data-bs-theme="light"] .clear-package-breakdown .clear-package-divider {
+  border-color: #a5f3fc !important;
+}
+
+/* Collections navigation and footer links use readable cyan on light surfaces. */
+[data-bs-theme="light"] .clear-sidebar-nav-active {
+  color: #155e75 !important;
+  background-color: #ecfeff !important;
+  border-color: #0e7490 !important;
+  font-weight: 700;
+}
+[data-bs-theme="light"] .clear-sidebar-nav-active i {
+  color: #0e7490 !important;
+}
+[data-bs-theme="light"] .clear-sidebar-nav-inactive {
+  color: #475569 !important;
+}
+[data-bs-theme="light"] .clear-sidebar-nav-inactive:hover {
+  color: #0f172a !important;
+  background-color: #f1f5f9 !important;
+}
+[data-bs-theme="light"] .clear-footer-link {
+  color: #0e7490 !important;
+  text-decoration: none;
+  text-underline-offset: 2px;
+}
+[data-bs-theme="light"] .clear-footer-link:hover {
+  color: #164e63 !important;
+  text-decoration: underline;
+}
+
+/* Keep intentionally dark panels legible when the surrounding page is light. */
+[data-bs-theme="light"] .bg-dark .text-info,
+[data-bs-theme="light"] .bg-dark .text-accent {
+  color: #67e8f9 !important;
+}
+
+/* The editable payment amount is emphasized without sacrificing contrast. */
+[data-bs-theme="light"] .form-control.clear-payment-amount-input:not(:disabled):not([readonly]) {
+  color: #155e75 !important;
+  border-color: #0891b2 !important;
+}
+[data-bs-theme="light"] .form-control.clear-payment-amount-input:focus {
+  color: #155e75 !important;
+  border-color: #0891b2 !important;
+}
+
+/* Read-only field helper also covers the non-input receipt-number display. */
+[data-bs-theme="light"] .clear-readonly-input {
+  color: #475569 !important;
+  background-color: #f1f5f9 !important;
+  border-color: #64748b !important;
+  cursor: not-allowed;
+  opacity: 1;
+}
+[data-bs-theme="light"] .clear-editable-input:not(:disabled):not([readonly]) {
+  color: #0f172a !important;
+  background-color: #ffffff !important;
+  border-color: #64748b !important;
+}
+
+/* Solid info fills paired with dark text must switch to white foreground in light mode. */
+[data-bs-theme="light"] .bg-info.text-dark:not(.badge):not(.btn):not(.page-link):not(.bg-opacity-10) {
+  color: #ffffff !important;
+}
+[data-bs-theme="light"] .page-link.bg-info {
+  color: #ffffff !important;
+  background-color: #0e7490 !important;
+  border-color: #0e7490 !important;
+}
