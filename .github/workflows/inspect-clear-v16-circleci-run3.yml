@@ -13,11 +13,12 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - name: Read actual CircleCI Android release workflow and job states
+      - name: Inspect Android release job details via CircleCI APIs
         shell: bash
         env:
           CIRCLECI_API_TOKEN: ${{ secrets.CIRCLECI_API_TOKEN }}
           RELEASE_RUN_ID: c3cf017e-f1fe-4962-af51-bad47be227d4
+          PROJECT_SLUG_ESCAPED: circleci%2F6ik8HFaSaoQH7G6TdNcPVu%2FXoJuxm8HRjMrmAfk5t3kEE
         run: |
           set -euo pipefail
           test -n "${CIRCLECI_API_TOKEN:-}" || exit 1
@@ -25,11 +26,30 @@ jobs:
           workflows="$(curl --fail-with-body --silent --show-error "${auth[@]}" \
             "https://circleci.com/api/v3/workflows?filter%5Brun_id%5D=$RELEASE_RUN_ID&page%5Blimit%5D=20")"
           workflow_id="$(echo "$workflows" | jq -r '.data[]? | select(.attributes.name=="android_play_internal_release_from_tag") | .id' | head -n 1)"
-          if [[ -z "$workflow_id" ]]; then
-            echo "The tag-release workflow is not yet available in this CircleCI run."
-            exit 0
-          fi
           jobs="$(curl --fail-with-body --silent --show-error "${auth[@]}" \
             "https://circleci.com/api/v3/jobs?filter%5Bworkflow_id%5D=$workflow_id")"
-          echo "ANDROID RELEASE WORKFLOW JOB STATES"
-          echo "$jobs" | jq '[.data[]? | {id:.id,name:.attributes.name,phase:.attributes.phase,outcome:.attributes.outcome}]'
+          echo "RELEASE JOB SUMMARY"
+          echo "$jobs" | jq '[.data[]? | {id:.id,number:.attributes.number,name:.attributes.name,phase:.attributes.phase,outcome:.attributes.outcome}]'
+          release_job_id="$(echo "$jobs" | jq -r '.data[]? | select(.attributes.name=="auto_release_android_play_internal") | .id' | head -n 1)"
+          release_job_number="$(echo "$jobs" | jq -r '.data[]? | select(.attributes.name=="auto_release_android_play_internal") | .attributes.number' | head -n 1)"
+
+          echo "V3 JOB DETAIL HTTP"
+          v3_code="$(curl --silent --show-error "${auth[@]}" --output /tmp/circleci-v3-job.json --write-out '%{http_code}' \
+            "https://circleci.com/api/v3/jobs/$release_job_id")"
+          echo "$v3_code"
+          if [[ "$v3_code" == "200" ]]; then
+            jq '[.data.attributes.parallel_executions[]?.steps[]? | {name:.name,phase:.phase,outcome:.outcome,exit_code:.exit_code}]' /tmp/circleci-v3-job.json
+          else
+            cat /tmp/circleci-v3-job.json
+          fi
+
+          echo "V2 JOB DETAIL HTTP"
+          v2_code="$(curl --silent --show-error --output /tmp/circleci-v2-job.json --write-out '%{http_code}' \
+            -H "Circle-Token: $CIRCLECI_API_TOKEN" -H "Accept: application/json" \
+            "https://circleci.com/api/v2/project/$PROJECT_SLUG_ESCAPED/job/$release_job_number")"
+          echo "$v2_code"
+          if [[ "$v2_code" == "200" ]]; then
+            jq '{status:.status,number:.number,steps:[.steps[]? | {name:.name,actions:[.actions[]? | {name:.name,status:.status,exit_code:.exit_code}]}]}' /tmp/circleci-v2-job.json
+          else
+            cat /tmp/circleci-v2-job.json
+          fi
