@@ -428,8 +428,8 @@ jobs:
               echo "Missing EXPO_TOKEN in CircleCI context clear-eas-release."
               exit 1
             fi
-            if [[ -z "$(printenv GOOGLE_PLAY_SERVICE_ACCOUNT_JSON_B64 2>/dev/null || true)" ]]; then
-              echo "Missing GOOGLE_PLAY_SERVICE_ACCOUNT_JSON_B64 in CircleCI context clear-eas-release."
+            if [[ -z "$(printenv GOOGLE_PLAY_SERVICE_ACCOUNT_JSON 2>/dev/null || true)" ]]; then
+              echo "Missing GOOGLE_PLAY_SERVICE_ACCOUNT_JSON in CircleCI context clear-eas-release."
               exit 1
             fi
             play_state="$(node scripts/ci/read-google-play-version-codes.mjs)"
