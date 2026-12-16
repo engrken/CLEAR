@@ -1,0 +1,36 @@
+name: Validate CLEAR EAS workflow SHA duplicate guard
+
+on:
+  push:
+    branches:
+      - automation/validate-eas-sha-duplicate-guard
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Checkout candidate release guard
+        uses: actions/checkout@v4
+        with:
+          ref: fix/eas-workflow-run-sha-duplicate-guard
+          fetch-depth: 0
+
+      - name: Install CircleCI CLI
+        shell: bash
+        run: |
+          set -euo pipefail
+          curl -fLSs https://raw.githubusercontent.com/CircleCI-Public/cli/master/install.sh | bash
+          circleci version
+
+      - name: Validate CircleCI config with upcoming enforcement rules
+        shell: bash
+        run: |
+          set -euo pipefail
+          circleci config validate .circleci/config.yml --next --json
+
+      - name: Run Android and EAS workflow duplicate guard tests
+        run: node --test tests/ci-android-play-aab.test.mjs
