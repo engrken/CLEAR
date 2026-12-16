@@ -1,4 +1,4 @@
-name: Dispatch guarded existing-AAB submission recovery # retry after archive fix # refresh after recovery start # latest recovery error check # refresh 22:36
+name: Dispatch guarded existing-AAB submission recovery
 
 on:
   push:
@@ -9,14 +9,15 @@ permissions:
   contents: read
 
 jobs:
-  inspect-existing-eas-run:
+  dispatch-existing-aab-recovery:
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 3
     steps:
-      - name: Dispatch isolated CircleCI EAS inspection job
+      - name: Trigger the current CircleCI pipeline definition from the exact config branch
         shell: bash
         env:
           CIRCLECI_API_TOKEN: ${{ secrets.CIRCLECI_API_TOKEN }}
+          CIRCLECI_PROJECT_SLUG: circleci/6ik8HFaSaoQH7G6TdNcPVu/XoJuxm8HRjMrmAfk5t3kEE
           CIRCLECI_PIPELINE_DEFINITION_ID: bb3f7e07-eb3c-4158-81b8-ab7411d6136b
           INSPECTION_BRANCH: automation/inspect-eas-workflow-run-01a27ea0
         run: |
@@ -28,43 +29,40 @@ jobs:
           }
 
           request_body="$(jq -n \
+            --arg definition_id "$CIRCLECI_PIPELINE_DEFINITION_ID" \
             --arg branch "$INSPECTION_BRANCH" \
-            --arg pipeline_id "$CIRCLECI_PIPELINE_DEFINITION_ID" \
             '{
-              data: {
-                attributes: {
-                  config: {branch: $branch},
-                  checkout: {branch: $branch},
-                  parameters: {
-                    trigger_android_readonly_apk: false,
-                    trigger_eas_workflow_inspection: false,
-                    trigger_existing_aab_submit_recovery: true
-                  }
-                },
-                references: {
-                  pipeline: {id: $pipeline_id}
-                }
+              definition_id: $definition_id,
+              config: {branch: $branch},
+              checkout: {branch: $branch},
+              parameters: {
+                trigger_android_readonly_apk: false,
+                trigger_eas_workflow_inspection: false,
+                trigger_existing_aab_submit_recovery: true
               }
             }')"
 
           http_code="$(curl --silent --show-error \
-            --output /tmp/circleci-inspection-dispatch.json \
+            --output /tmp/circleci-recovery-dispatch.json \
             --write-out '%{http_code}' \
-            --request POST 'https://circleci.com/api/v3/runs' \
-            --header "Authorization: Bearer $CIRCLECI_API_TOKEN" \
+            --request POST "https://circleci.com/api/v2/project/$CIRCLECI_PROJECT_SLUG/pipeline/run" \
+            --header "Circle-Token: $CIRCLECI_API_TOKEN" \
             --header 'Accept: application/json' \
             --header 'Content-Type: application/json' \
             --data "$request_body")"
 
           if [[ "$http_code" != "201" ]]; then
-            echo "CircleCI rejected the read-only inspection dispatch (HTTP $http_code)."
-            jq '{message:.message,errors:.errors}' /tmp/circleci-inspection-dispatch.json 2>/dev/null || true
+            echo "CircleCI did not create the guarded recovery pipeline (HTTP $http_code)."
+            jq '{message:.message,id:.id,number:.number,state:.state}' /tmp/circleci-recovery-dispatch.json 2>/dev/null || true
             exit 1
           fi
 
-          echo "CircleCI accepted one isolated, read-only EAS inspection run:"
+          echo "CircleCI accepted the guarded existing-AAB recovery pipeline:"
           jq '{
-            run_id: .data.id,
-            pipeline_definition_id: .data.relationships.pipeline.data.id,
-            project_id: .data.relationships.project.data.id
-          }' /tmp/circleci-inspection-dispatch.json
+            id: .id,
+            number: .number,
+            state: .state,
+            created_at: .created_at,
+            branch: .vcs.branch,
+            revision: .vcs.revision
+          }' /tmp/circleci-recovery-dispatch.json
