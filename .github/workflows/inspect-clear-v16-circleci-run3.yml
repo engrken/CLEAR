@@ -13,16 +13,23 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - name: Read CircleCI release workflow job outcomes
+      - name: Read actual CircleCI Android release workflow and job states
         shell: bash
         env:
           CIRCLECI_API_TOKEN: ${{ secrets.CIRCLECI_API_TOKEN }}
-          RELEASE_WORKFLOW_ID: e69ea4d2-2a31-4e7b-b4f8-683b746756d6
+          RELEASE_RUN_ID: c3cf017e-f1fe-4962-af51-bad47be227d4
         run: |
           set -euo pipefail
           test -n "${CIRCLECI_API_TOKEN:-}" || exit 1
-          curl --fail-with-body --silent --show-error \
-            -H "Authorization: Bearer $CIRCLECI_API_TOKEN" \
-            -H "Accept: application/json" \
-            "https://circleci.com/api/v3/jobs?filter%5Bworkflow_id%5D=$RELEASE_WORKFLOW_ID" \
-            | jq '[.data[]? | {id:.id,name:.attributes.name,phase:.attributes.phase,outcome:.attributes.outcome}]'
+          auth=(-H "Authorization: Bearer $CIRCLECI_API_TOKEN" -H "Accept: application/json")
+          workflows="$(curl --fail-with-body --silent --show-error "${auth[@]}" \
+            "https://circleci.com/api/v3/workflows?filter%5Brun_id%5D=$RELEASE_RUN_ID&page%5Blimit%5D=20")"
+          workflow_id="$(echo "$workflows" | jq -r '.data[]? | select(.attributes.name=="android_play_internal_release_from_tag") | .id' | head -n 1)"
+          if [[ -z "$workflow_id" ]]; then
+            echo "The tag-release workflow is not yet available in this CircleCI run."
+            exit 0
+          fi
+          jobs="$(curl --fail-with-body --silent --show-error "${auth[@]}" \
+            "https://circleci.com/api/v3/jobs?filter%5Bworkflow_id%5D=$workflow_id")"
+          echo "ANDROID RELEASE WORKFLOW JOB STATES"
+          echo "$jobs" | jq '[.data[]? | {id:.id,name:.attributes.name,phase:.attributes.phase,outcome:.attributes.outcome}]'
