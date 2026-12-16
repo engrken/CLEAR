@@ -1,0 +1,49 @@
+name: Inspect CLEAR v1.6.0 CircleCI run 3
+
+on:
+  push:
+    branches:
+      - automation/check-clear-v16-circleci-run3
+
+permissions:
+  contents: read
+
+jobs:
+  inspect:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Inspect CircleCI run for repaired release tag
+        shell: bash
+        env:
+          CIRCLECI_API_TOKEN: ${{ secrets.CIRCLECI_API_TOKEN }}
+          CIRCLECI_PROJECT_ID: f969699e-a075-4797-8d0b-460fa6127dcb
+          RELEASE_TAG: clear-v1.6.0
+          RELEASE_SHA: f3c2dc83639c8d0e9a4acac001cd1673a876f8a8
+        run: |
+          set -euo pipefail
+          test -n "${CIRCLECI_API_TOKEN:-}" || exit 1
+          auth=(-H "Authorization: Bearer $CIRCLECI_API_TOKEN" -H "Accept: application/json")
+          runs="$(curl --fail-with-body --silent --show-error "${auth[@]}" \
+            "https://circleci.com/api/v3/runs?filter%5Bproject_id%5D=$CIRCLECI_PROJECT_ID&page%5Blimit%5D=20")"
+          run_id="$(echo "$runs" | jq -r --arg tag "$RELEASE_TAG" --arg sha "$RELEASE_SHA" \
+            '[.data[]? | select((tojson | contains($tag)) and (tojson | contains($sha)))] | first | .id // empty')"
+          if [[ -z "$run_id" ]]; then
+            echo "No CircleCI run for the exact repaired release tag/SHA is in the latest 20 runs."
+            exit 0
+          fi
+
+          run_json="$(curl --fail-with-body --silent --show-error "${auth[@]}" \
+            "https://circleci.com/api/v3/runs/$run_id")"
+          workflows="$(curl --fail-with-body --silent --show-error "${auth[@]}" \
+            "https://circleci.com/api/v3/workflows?filter%5Brun_id%5D=$run_id&page%5Blimit%5D=20")"
+
+          echo "CIRCLECI RUN"
+          echo "$run_json" | jq '{id:.data.id,number:.data.attributes.number,phase:.data.attributes.phase,current_outcome:.data.attributes.current_outcome,pre_workflow_errors:.data.attributes.pre_workflow_errors}'
+          echo "CIRCLECI WORKFLOWS AND JOBS"
+          while IFS= read -r workflow_id; do
+            [[ -z "$workflow_id" ]] && continue
+            jobs="$(curl --fail-with-body --silent --show-error "${auth[@]}" \
+              "https://circleci.com/api/v3/jobs?filter%5Bworkflow_id%5D=$workflow_id")"
+            echo "$jobs" | jq '[.data[]? | {id:.id,name:.attributes.name,phase:.attributes.phase,outcome:.attributes.outcome}]'
+          done < <(echo "$workflows" | jq -r '.data[]?.id')
