@@ -1,4 +1,4 @@
-name: Dispatch read-only EAS status inspection
+name: Dispatch read-only EAS status inspection # check credentials and latest run
 
 on:
   push:
