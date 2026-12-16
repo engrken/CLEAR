@@ -59,25 +59,20 @@ jobs:
           import json, os, re, urllib.request
           data=json.load(open("/tmp/circleci-step-data.json", encoding="utf-8"))
           token=os.environ.get("CIRCLECI_API_TOKEN","")
+          target_step="Verify EAS production version counter without Google Play Console access"
           for step in data.get("steps", []):
               for action in step.get("actions", []):
-                  print(json.dumps({
-                      "step":step.get("name"),
-                      "action":action.get("name"),
-                      "status":action.get("status"),
-                      "exit_code":action.get("exit_code")
-                  }))
-                  if action.get("exit_code") in (None, 0) and action.get("status") not in ("failed","failure"):
+                  step_name=step.get("name") or action.get("name") or "unknown"
+                  print(json.dumps({"step":step_name,"action":action.get("name"),"status":action.get("status"),"exit_code":action.get("exit_code")}))
+                  if step_name != target_step or not action.get("output_url"):
                       continue
-                  url=action.get("output_url")
-                  if not url: continue
                   try:
-                      with urllib.request.urlopen(url, timeout=20) as response:
+                      with urllib.request.urlopen(action["output_url"], timeout=20) as response:
                           output=response.read().decode("utf-8","replace")
                   except Exception as exc:
-                      print("Unable to retrieve failed step output: "+type(exc).__name__)
+                      print("Unable to retrieve EAS step output: "+type(exc).__name__)
                       continue
-                  if token: output=output.replace(token,"[REDACTED]")
+                  if token: output=output.replace(token,"[REDACTED_CIRCLECI_TOKEN]")
                   try:
                       payload=json.loads(output)
                   except Exception:
@@ -86,10 +81,10 @@ jobs:
                   for chunk in chunks:
                       message=chunk.get("message","") if isinstance(chunk,dict) else str(chunk)
                       kind=chunk.get("type","out") if isinstance(chunk,dict) else "out"
-                      if token: message=message.replace(token,"[REDACTED]")
-                      for line in message.splitlines()[-100:]:
-                          line=re.sub(r"(?i)(EXPO_TOKEN|private_key)\\s*[:=]\\s*\\S+",r"\\1=[REDACTED]",line)
+                      if token: message=message.replace(token,"[REDACTED_CIRCLECI_TOKEN]")
+                      lines=message.splitlines()
+                      for line in lines[-100:]:
+                          line=re.sub(r"(?i)(EXPO_TOKEN|CIRCLECI_API_TOKEN|private_key)\\s*[:=]\\s*\\S+",r"\\1=[REDACTED]",line)
                           line=re.sub(r"\\b[A-Za-z0-9_-]{48,}\\b","[REDACTED_LONG_TOKEN]",line)
-                          if re.search(r"(?i)error|failed|failure|exception|not found|invalid|denied|missing|refus|unauthorized|forbidden|unexpected|Exited with code",line):
-                              print("["+str(kind)+"] "+line[:1000])
+                          print("["+str(kind)+"] "+line[:1200])
           PY
