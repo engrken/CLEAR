@@ -1,4 +1,4 @@
-name: Dispatch read-only EAS workflow status inspection # latest recovery error check # refresh 22:36
+name: Dispatch read-only EAS workflow status inspection # refresh after recovery start # latest recovery error check # refresh 22:36
 
 on:
   push:
