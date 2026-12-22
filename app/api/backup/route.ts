@@ -21,7 +21,7 @@ export async function GET(req: Request) {
     const cleanEmail = String(user.email).trim().toLowerCase();
     const isSuper = Boolean(await verifyGlobalAdminSession({
       email: user.email,
-      role: user.role,
+      role: (user as any).role,
       globalAdminId: (user as any).globalAdminId,
       globalAdminVersion: (user as any).globalAdminVersion,
     }));
