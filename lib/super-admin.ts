@@ -3,7 +3,7 @@ import 'server-only';
 import { prisma } from '@/lib/prisma';
 import { isBootstrapAdminEnabled, matchesConfiguredBootstrapEmail } from '@/lib/bootstrap-admin-policy';
 
-// Compatibility for the original Vercel-managed, non-revocable bootstrap account.
+// Environment-configured break-glass identity, with an explicit disable switch.
 export function isConfiguredBootstrapAdminEmail(email?: string | null): boolean {
   return matchesConfiguredBootstrapEmail(email, process.env.SUPER_ADMIN_EMAIL);
 }
@@ -31,8 +31,8 @@ export async function findEligibleGlobalAdmin(email: string):
   if (isConfiguredBootstrapAdminEmail(clean)) {
     if (!isSuperAdminEmail(clean)) return null;
     return {
-    id: 'bootstrap', email: clean, fullName: 'Primary Super Admin',
-    sessionVersion: 1, source: 'bootstrap',
+      id: 'bootstrap', email: clean, fullName: 'Primary Super Admin',
+      sessionVersion: 1, source: 'bootstrap',
     };
   }
   const row = await prisma.globalSuperAdmin.findUnique({ where: { email: clean } });
