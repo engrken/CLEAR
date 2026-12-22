@@ -1,12 +1,16 @@
 // lib/super-admin.ts
 import 'server-only';
 import { prisma } from '@/lib/prisma';
+import { isBootstrapAdminEnabled, matchesConfiguredBootstrapEmail } from '@/lib/bootstrap-admin-policy';
 
 // Compatibility for the original Vercel-managed, non-revocable bootstrap account.
+export function isConfiguredBootstrapAdminEmail(email?: string | null): boolean {
+  return matchesConfiguredBootstrapEmail(email, process.env.SUPER_ADMIN_EMAIL);
+}
+
 export function isSuperAdminEmail(email?: string | null): boolean {
-  const configured = String(process.env.SUPER_ADMIN_EMAIL || '').trim().toLowerCase();
-  const clean = String(email || '').trim().toLowerCase();
-  return Boolean(configured && clean && configured === clean);
+  return isConfiguredBootstrapAdminEmail(email) &&
+    isBootstrapAdminEnabled(process.env.BOOTSTRAP_SUPER_ADMIN_ENABLED);
 }
 
 export const normalizeGlobalAdminEmail = (value: unknown) =>
@@ -24,10 +28,13 @@ export async function findEligibleGlobalAdmin(email: string):
   Promise<GlobalIdentity | null> {
   const clean = normalizeGlobalAdminEmail(email);
   if (!clean) return null;
-  if (isSuperAdminEmail(clean)) return {
+  if (isConfiguredBootstrapAdminEmail(clean)) {
+    if (!isSuperAdminEmail(clean)) return null;
+    return {
     id: 'bootstrap', email: clean, fullName: 'Primary Super Admin',
     sessionVersion: 1, source: 'bootstrap',
-  };
+    };
+  }
   const row = await prisma.globalSuperAdmin.findUnique({ where: { email: clean } });
   if (!row || (row.status !== 'Active' && row.status !== 'Pending')) return null;
   if (row.status === 'Pending' && row.invitationExpiresAt <= new Date()) return null;
@@ -42,7 +49,7 @@ export async function isGlobalSuperAdminEmail(email: string): Promise<boolean> {
 export async function isReservedGlobalAdminEmail(email: unknown): Promise<boolean> {
   const clean = normalizeGlobalAdminEmail(email);
   if (!clean) return false;
-  if (isSuperAdminEmail(clean)) return true;
+  if (isConfiguredBootstrapAdminEmail(clean)) return true;
   return Boolean(await prisma.globalSuperAdmin.findUnique({
     where: { email: clean }, select: { id: true },
   }));
@@ -55,7 +62,8 @@ export async function verifyGlobalAdminSession(user: {
 }): Promise<GlobalIdentity | null> {
   const email = normalizeGlobalAdminEmail(user.email);
   if (!email || String(user.role || '').replace(/[\s_-]/g, '').toLowerCase() !== 'superadmin') return null;
-  if (isSuperAdminEmail(email)) {
+  if (isConfiguredBootstrapAdminEmail(email)) {
+    if (!isSuperAdminEmail(email)) return null;
     if (user.globalAdminId && user.globalAdminId !== 'bootstrap') return null;
     return { id: 'bootstrap', email, fullName: 'Primary Super Admin',
       sessionVersion: 1, source: 'bootstrap' };
