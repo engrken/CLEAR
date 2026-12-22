@@ -1,0 +1,115 @@
+name: Security remediation validation
+
+on:
+  push:
+    branches:
+      - security/dec-2026-hardening
+
+permissions:
+  contents: write
+
+concurrency:
+  group: clear-security-remediation
+  cancel-in-progress: false
+
+jobs:
+  validate:
+    if: github.ref == 'refs/heads/security/dec-2026-hardening'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: clear_ci
+          POSTGRES_PASSWORD: clear_ci
+          POSTGRES_DB: clear_security_ci
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U clear_ci -d clear_security_ci"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      CI: "true"
+      NEXT_TELEMETRY_DISABLED: "1"
+      DATABASE_URL: postgresql://clear_ci:clear_ci@127.0.0.1:5432/clear_security_ci?schema=public
+      AUTH_SECRET: ci-only-security-validation-secret-not-production
+      NEXTAUTH_SECRET: ci-only-security-validation-secret-not-production
+      SUPER_ADMIN_EMAIL: ci-superadmin@example.invalid
+    steps:
+      - name: Check out security branch
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          fetch-depth: 0
+
+      - name: Set up Node.js 24
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: "24"
+          cache: npm
+
+      - name: Regenerate lockfile for the patched framework
+        run: npm install --package-lock-only --ignore-scripts --no-audit --no-fund
+
+      - name: Commit regenerated lockfile to this branch
+        run: |
+          if git diff --quiet -- package-lock.json; then
+            echo "Lockfile already matches package.json."
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add package-lock.json
+          git commit -m "chore(deps): update security lockfile [skip ci]"
+          git push origin HEAD:security/dec-2026-hardening
+
+      - name: Install exact locked dependencies
+        run: npm ci --ignore-scripts --no-audit --no-fund
+
+      - name: Generate Prisma client
+        run: npx prisma generate
+
+      - name: Rehearse committed migrations against disposable PostgreSQL
+        run: |
+          npx prisma migrate deploy
+          npx prisma migrate diff --from-url "$DATABASE_URL" --to-schema-datamodel prisma/schema.prisma --exit-code
+
+      - name: Audit production dependencies
+        run: npm audit --package-lock-only --ignore-scripts --omit=dev --audit-level=high
+
+      - name: Run focused security regression tests
+        run: npm run test:security
+
+      - name: Run TypeScript validation
+        run: npx tsc --noEmit
+
+      - name: Run production Next.js build
+        run: npm run build
+
+      - name: Compare web lint against the recorded main baseline
+        run: |
+          set +e
+          npm run lint > /tmp/clear-web-eslint.log 2>&1
+          lint_exit=$?
+          set -e
+          tail -n 60 /tmp/clear-web-eslint.log
+          if [ "$lint_exit" -eq 0 ]; then
+            echo "Web ESLint passed without errors."
+            exit 0
+          fi
+          summary="$(grep -E '[0-9]+ problems? \\([0-9]+ errors?, [0-9]+ warnings?\\)' /tmp/clear-web-eslint.log | tail -n 1 || true)"
+          if [ -z "$summary" ]; then
+            echo "ESLint failed without a recognizable results summary."
+            exit "$lint_exit"
+          fi
+          errors="$(printf '%s\\n' "$summary" | sed -nE 's/.*\\(([0-9]+) errors?, [0-9]+ warnings?\\).*/\\1/p')"
+          warnings="$(printf '%s\\n' "$summary" | sed -nE 's/.*\\([0-9]+ errors?, ([0-9]+) warnings?\\).*/\\1/p')"
+          test -n "$errors" && test -n "$warnings"
+          echo "Current lint: $errors errors, $warnings warnings; recorded main baseline: 479 errors, 2345 warnings."
+          if [ "$errors" -gt 479 ] || [ "$warnings" -gt 2345 ]; then
+            echo "Lint debt exceeded the recorded main baseline." >&2
+            exit 1
+          fi
+          echo "Lint debt is at or below baseline; this is not a clean lint pass."
