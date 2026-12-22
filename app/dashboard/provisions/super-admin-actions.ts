@@ -2,7 +2,7 @@
 
 import { prisma } from '@/lib/prisma';
 import { requireSuperAdmin } from '@/lib/permissions';
-import { isReservedGlobalAdminEmail, isSuperAdminEmail, normalizeGlobalAdminEmail } from '@/lib/super-admin';
+import { isConfiguredBootstrapAdminEmail, isReservedGlobalAdminEmail, normalizeGlobalAdminEmail } from '@/lib/super-admin';
 import { revalidatePath } from 'next/cache';
 import { sendEmail } from '@/lib/mailer';
 import { validateTenantPromotion } from '@/lib/global-admin-promotion-policy';
@@ -61,7 +61,7 @@ export async function inviteGlobalAdmin(
       throw new InviteValidationError('Enter a valid administrator email.');
     if (suppliedName.length < 2 || suppliedName.length > 120)
       throw new InviteValidationError('Administrator name must have 2–120 characters.');
-    if (email === actorEmail || isSuperAdminEmail(email))
+    if (email === actorEmail || isConfiguredBootstrapAdminEmail(email))
       throw new InviteValidationError('The original Super Admin account cannot be invited or modified.');
 
     // A serializable DB transaction ensures that invitation, legacy OTP
@@ -103,7 +103,7 @@ export async function inviteGlobalAdmin(
           candidates.map(u => ({
             ...u,
             reservedGlobalAdmin:
-              isSuperAdminEmail(u.email) || globalEmails.has(u.email.trim().toLowerCase()),
+              isConfiguredBootstrapAdminEmail(u.email) || globalEmails.has(u.email.trim().toLowerCase()),
           })),
         );
         if (policyError) throw new InviteValidationError(policyError);
@@ -195,7 +195,7 @@ export async function updateGlobalAdminStatus(formData: FormData) {
   await prisma.$transaction(async (tx) => {
     const target = await tx.globalSuperAdmin.findUnique({ where: { id } });
     if (!target) throw new Error('Global administrator not found.');
-    if (target.email === actorEmail || isSuperAdminEmail(target.email))
+    if (target.email === actorEmail || isConfiguredBootstrapAdminEmail(target.email))
       throw new Error('You cannot change your own or the bootstrap Super Admin account.');
 
     const allowed =
