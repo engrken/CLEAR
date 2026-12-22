@@ -2,7 +2,7 @@
 import { NextResponse } from 'next/server';
 import { auth } from '@/auth';
 import { prisma } from '@/lib/prisma';
-import { isSuperAdminEmail } from '@/lib/permissions';
+import { isReservedGlobalAdminEmail, verifyGlobalAdminSession } from '@/lib/super-admin';
 import { decryptClearBackup, InvalidBackupError, MissingBackupKeyError } from '@/lib/backup-security';
 
 export const runtime = 'nodejs';
@@ -70,7 +70,15 @@ export async function POST(req: Request) {
     const organization = await prisma.organization.findUnique({ where: { id: orgId }, select: { id: true, name: true } });
     if (!organization) return response('Target organization not found.', 404);
 
-    const isSuper = isSuperAdminEmail(email);
+    const isSuper = Boolean(await verifyGlobalAdminSession({
+      email: caller.email,
+      role: caller.role,
+      globalAdminId: (caller as any).globalAdminId,
+      globalAdminVersion: (caller as any).globalAdminVersion,
+    }));
+    if (await isReservedGlobalAdminEmail(email) && !isSuper) {
+      return response('Forbidden: Global administrator session is invalid or disabled.', 403);
+    }
     if (!isSuper) {
       if (caller.organizationId && caller.organizationId !== orgId) return response('Forbidden.', 403);
       const dbUser = await prisma.tenantUser.findFirst({
