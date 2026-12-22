@@ -5,7 +5,7 @@ import { manilaDateInput } from '@/lib/clear-timezone';
 import { NextResponse } from 'next/server';
 import { auth } from '@/auth';
 import { prisma } from '@/lib/prisma';
-import { isSuperAdminEmail } from '@/lib/permissions';
+import { isReservedGlobalAdminEmail, verifyGlobalAdminSession } from '@/lib/super-admin';
 import { encryptClearBackup, MissingBackupKeyError } from '@/lib/backup-security';
 
 export const runtime = 'nodejs';
@@ -19,7 +19,15 @@ export async function GET(req: Request) {
 
     const user = session.user as any;
     const cleanEmail = String(user.email).trim().toLowerCase();
-    const isSuper = isSuperAdminEmail(cleanEmail);
+    const isSuper = Boolean(await verifyGlobalAdminSession({
+      email: user.email,
+      role: (user as any).role,
+      globalAdminId: (user as any).globalAdminId,
+      globalAdminVersion: (user as any).globalAdminVersion,
+    }));
+    if (await isReservedGlobalAdminEmail(cleanEmail) && !isSuper) {
+      return NextResponse.json({ success: false, message: 'Forbidden: Global administrator session is invalid or disabled.' }, { status: 403 });
+    }
 
     const { searchParams } = new URL(req.url);
     let orgId = searchParams.get('orgId');

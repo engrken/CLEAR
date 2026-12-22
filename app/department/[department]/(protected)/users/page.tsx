@@ -6,9 +6,9 @@ import UserManagementClient from './UserManagementClient';
 import type { Metadata } from 'next';
 import { redirect } from 'next/navigation';
 import {
-  isSuperAdminEmail,
   requireOrgAdmin,
 } from '@/lib/permissions';
+import { isConfiguredBootstrapAdminEmail } from '@/lib/super-admin';
 import { parseAllowedTabs } from '@/lib/role-permissions';
 
 export const metadata: Metadata = {
@@ -101,7 +101,7 @@ export default async function UserManagementPage({
     status: user.status,
     otpAttempts: user.otpAttempts,
     allowedTabs: parseAllowedTabs(user.allowedTabs),
-    isSuperAdmin: isSuperAdminEmail(user.email) || reservedGlobalEmails.has(user.email.trim().toLowerCase()),
+    isSuperAdmin: isConfiguredBootstrapAdminEmail(user.email) || reservedGlobalEmails.has(user.email.trim().toLowerCase()),
   }));
 
   const session = await auth();
