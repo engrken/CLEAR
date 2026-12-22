@@ -72,7 +72,7 @@ export async function POST(req: Request) {
 
     const isSuper = Boolean(await verifyGlobalAdminSession({
       email: caller.email,
-      role: caller.role,
+      role: (caller as any).role,
       globalAdminId: (caller as any).globalAdminId,
       globalAdminVersion: (caller as any).globalAdminVersion,
     }));
