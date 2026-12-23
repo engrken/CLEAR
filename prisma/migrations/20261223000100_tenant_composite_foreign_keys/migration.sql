@@ -25,7 +25,6 @@ CREATE INDEX "Collection_organizationId_studentId_idx" ON "Collection"("organiza
 CREATE INDEX "ExpenseItem_organizationId_auditId_idx" ON "ExpenseItem"("organizationId", "auditId");
 CREATE INDEX "MobileSession_organizationId_tenantUserId_idx" ON "MobileSession"("organizationId", "tenantUserId");
 CREATE INDEX "OfficerPagePresence_organizationId_tenantUserId_idx" ON "OfficerPagePresence"("organizationId", "tenantUserId");
-CREATE INDEX "ArrearPaymentLink_organizationId_receiptId_idx" ON "ArrearPaymentLink"("organizationId", "receiptId");
 
 ALTER TABLE "Enrollment" DROP CONSTRAINT "Enrollment_studentId_fkey";
 ALTER TABLE "Enrollment" ADD CONSTRAINT "Enrollment_organizationId_studentId_fkey" FOREIGN KEY ("organizationId", "studentId") REFERENCES "Student"("organizationId", id) ON UPDATE CASCADE ON DELETE CASCADE;
