@@ -80,10 +80,12 @@ export async function POST(req: Request) {
     if (contentType) formHeaders.set('content-type', contentType);
     let form: FormData;
     try {
+      const multipartBody = new ArrayBuffer(boundedBody.byteLength);
+      new Uint8Array(multipartBody).set(boundedBody);
       const boundedRequest = new Request(req.url, {
         method: req.method,
         headers: formHeaders,
-        body: boundedBody,
+        body: multipartBody,
       });
       form = await boundedRequest.formData();
     } catch {
