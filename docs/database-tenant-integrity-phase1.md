@@ -10,7 +10,7 @@ The migration checks eight existing relationship invariants before doing any DDL
 
 ## Validation
 
-The existing CircleCI web job applies migrations to its disposable PostgreSQL clear_ci database and runs Prisma schema-drift validation. This change adds a guarded test that checks all eight composite constraints and exercises representative cross-organization Enrollment and MobileSession inserts using synthetic identifiers, inside a transaction.
+The existing GitHub Actions clear-web job applies migrations to its disposable PostgreSQL clear_ci database and runs Prisma schema-drift validation; the existing migrate job also rehearses the full migration history. This change adds a guarded test to clear-web that checks all eight composite constraints and exercises representative cross-organization Enrollment and MobileSession inserts using synthetic identifiers, inside a transaction. No additional workflow was created.
 
 ## Explicitly not included
 
