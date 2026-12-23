@@ -32,6 +32,9 @@ jobs:
 
   create_neon_branch:
     name: Create Neon Branch
+    # Owner policy: PR validation must use disposable CI PostgreSQL only.
+    # Do not create Neon preview branches for pull requests.
+    if: ${{ false }}
     outputs:
       db_url: ${{ steps.create_neon_branch_encode.outputs.db_url }}
       db_url_with_pooler: ${{ steps.create_neon_branch_encode.outputs.db_url_with_pooler }}
