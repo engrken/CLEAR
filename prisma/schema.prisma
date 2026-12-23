@@ -476,7 +476,6 @@ model ArrearPaymentLink {
   receipt        Collection   @relation(fields: [organizationId, receiptId], references: [organizationId, id], onDelete: Restrict)
 
   @@index([organizationId, obligationType, obligationId], map: "APL_org_obligation_idx")
-  @@index([organizationId, receiptId])
 }
 
 model PenaltySettlementEvent {
