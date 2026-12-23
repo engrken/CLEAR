@@ -50,7 +50,7 @@ test('CLEAR tenant composite foreign keys are installed and reject cross-organiz
         ids.orgA, ids.orgA, 'CI tenant FK fixture A', ids.orgB, ids.orgB, 'CI tenant FK fixture B');
       await tx.$executeRawUnsafe('INSERT INTO "Student" ("id","organizationId","studentId","fullName","yearLevel") VALUES ($1,$2,$3,$4,$5)',
         ids.studentB, ids.orgB, 'STUDENT-FK-B', 'Synthetic FK Student', '1');
-      await tx.$executeRawUnsafe('INSERT INTO "TenantUser" ("id","organizationId","userId","fullName","username","email","role","allowedTabs","status") VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)',
+      await tx.$executeRawUnsafe('INSERT INTO "TenantUser" ("id","organizationId","userId","fullName","username","email","role","allowedTabs","status","updatedAt") VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,NOW())',
         ids.tenantUserB, ids.orgB, 'user-' + ids.tenantUserB, 'Synthetic FK Officer', 'user-' + ids.tenantUserB, ids.tenantUserB + '@example.invalid', 'Admin', 'dashboard', 'Active');
 
       const checks = [
