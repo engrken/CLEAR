@@ -14,7 +14,7 @@ The existing GitHub Actions clear-web job applies migrations to its disposable P
 
 ## Explicitly not included
 
-- No production Neon migration, branch, snapshot, grant, role, credential, or RLS change.
+- No production Neon migration, snapshot, grant, role, credential, or RLS change. The repository's PR Neon-branch creation job is disabled on this branch so review CI uses disposable PostgreSQL only. An existing CI-created preview branch is noted separately for owner-authorized cleanup.
 - No production data mutation and no change to financial calculations, posting rules, audit semantics, or user roles.
 - No merge or deployment.
 - RLS and least-privilege DB role reduction remain separate work until transaction-scoped tenant context, connection pooling, system/background jobs, and global-admin access patterns are designed and tested.
