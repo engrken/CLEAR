@@ -7,19 +7,19 @@ export class RequestBodyTooLargeError extends Error {
 
 export class InvalidRequestBodyError extends Error {
   constructor() {
-    super("Request body is not valid JSON.");
+    super("Request body is not valid JSON or is malformed.");
     this.name = "InvalidRequestBodyError";
   }
 }
 
 /**
- * Reads a JSON request with a hard byte limit. Content-Length is only an early
- * rejection hint; the stream is counted as well because clients can omit it.
+ * Reads a request stream under a hard byte limit. Content-Length is only an
+ * early rejection hint; streamed bytes remain authoritative.
  */
-export async function readJsonBodyLimited(
+export async function readRequestBodyBytesLimited(
   request: Request,
   maxBytes: number,
-): Promise<unknown> {
+): Promise<Uint8Array> {
   if (!Number.isSafeInteger(maxBytes) || maxBytes < 1) {
     throw new RangeError("maxBytes must be a positive safe integer.");
   }
@@ -59,11 +59,30 @@ export async function readJsonBodyLimited(
     bytes.set(chunk, offset);
     offset += chunk.byteLength;
   }
+  return bytes;
+}
 
+/** Bounded JSON reader shared by public JSON API routes. */
+export async function readJsonBodyLimited(
+  request: Request,
+  maxBytes: number,
+): Promise<unknown> {
+  const bytes = await readRequestBodyBytesLimited(request, maxBytes);
   try {
     const decoded = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
     return JSON.parse(decoded) as unknown;
   } catch {
     throw new InvalidRequestBodyError();
+  }
+}
+
+/** Strict request-origin comparison for cookie-authenticated browser actions. */
+export function isSameOriginRequest(request: Request): boolean {
+  const origin = request.headers.get("origin");
+  if (!origin) return false;
+  try {
+    return new URL(origin).origin === new URL(request.url).origin;
+  } catch {
+    return false;
   }
 }
