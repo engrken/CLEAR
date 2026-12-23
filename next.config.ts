@@ -3,12 +3,16 @@ import type { NextConfig } from 'next';
 const nextConfig: NextConfig = {
   async headers() {
     return [{
+      source: '/:path*',
+      headers: [
+        { key: 'Referrer-Policy', value: 'strict-origin-when-cross-origin' },
+      ],
+    }, {
       source: '/auth/mobile-handoff',
       headers: [
         { key: 'Cache-Control', value: 'private, no-store, max-age=0' },
         { key: 'Referrer-Policy', value: 'no-referrer' },
         { key: 'X-Robots-Tag', value: 'noindex, nofollow, noarchive' },
-        { key: 'Content-Security-Policy', value: "referrer no-referrer" },
       ],
     }, {
       source: '/clearance/verify',

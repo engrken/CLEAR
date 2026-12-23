@@ -4,10 +4,13 @@ import { auth } from '@/auth';
 import { prisma } from '@/lib/prisma';
 import { isReservedGlobalAdminEmail, verifyGlobalAdminSession } from '@/lib/super-admin';
 import { decryptClearBackup, InvalidBackupError, MissingBackupKeyError } from '@/lib/backup-security';
+import { isSameOriginRequest, readRequestBodyBytesLimited, RequestBodyTooLargeError } from '@/lib/request-body';
 
 export const runtime = 'nodejs';
 const MAX_BYTES = 12 * 1024 * 1024;
 const MAX_ROWS = 10000;
+const MAX_MULTIPART_OVERHEAD = 64 * 1024;
+const MAX_REQUEST_BYTES = MAX_BYTES + MAX_MULTIPART_OVERHEAD;
 
 type BackupRow = Record<string, unknown>;
 const tableSpecs = [
@@ -53,15 +56,41 @@ function normalizeRows(data: Record<string, unknown>) {
 
 export async function POST(req: Request) {
   try {
-    // Reject obvious cross-site browser calls. SameSite cookies are not a substitute for checking Origin.
-    const origin = req.headers.get('origin');
-    if (origin && origin !== new URL(req.url).origin) return response('Invalid request origin.', 403);
+    // This endpoint uses a browser session cookie; require its exact origin.
+    // SameSite=Lax alone does not block same-site sibling-subdomain CSRF.
+    if (!isSameOriginRequest(req)) return response('Invalid request origin.', 403);
     const session = await auth();
     if (!session?.user?.email) return response('Unauthorized.', 401);
     const caller = session.user as typeof session.user & { organizationId?: string | null };
     const email = String(caller.email).trim().toLowerCase();
 
-    const form = await req.formData();
+    // Bound the entire multipart stream before parsing, not only the selected File.
+    // Allow a fixed overhead for multipart boundaries and form metadata.
+    let boundedBody: Uint8Array;
+    try {
+      boundedBody = await readRequestBodyBytesLimited(req, MAX_REQUEST_BYTES);
+    } catch (error) {
+      if (error instanceof RequestBodyTooLargeError) {
+        return response('Restore request exceeds the 12 MB upload limit.', 413);
+      }
+      return response('Invalid restore request body.', 400);
+    }
+    const formHeaders = new Headers();
+    const contentType = req.headers.get('content-type');
+    if (contentType) formHeaders.set('content-type', contentType);
+    let form: FormData;
+    try {
+      const multipartBody = new ArrayBuffer(boundedBody.byteLength);
+      new Uint8Array(multipartBody).set(boundedBody);
+      const boundedRequest = new Request(req.url, {
+        method: req.method,
+        headers: formHeaders,
+        body: multipartBody,
+      });
+      form = await boundedRequest.formData();
+    } catch {
+      return response('Invalid multipart restore request.', 400);
+    }
     const file = form.get('backupFile');
     const orgId = String(form.get('orgId') || '').trim();
     if (!(file instanceof File) || file.size === 0 || file.size > MAX_BYTES || !orgId) {
