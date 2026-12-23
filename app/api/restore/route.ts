@@ -75,8 +75,9 @@ export async function POST(req: Request) {
       }
       return response('Invalid restore request body.', 400);
     }
-    const formHeaders = new Headers(req.headers);
-    formHeaders.delete('content-length');
+    const formHeaders = new Headers();
+    const contentType = req.headers.get('content-type');
+    if (contentType) formHeaders.set('content-type', contentType);
     let form: FormData;
     try {
       const boundedRequest = new Request(req.url, {
