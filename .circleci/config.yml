@@ -54,6 +54,9 @@ jobs:
             npx prisma migrate deploy
             npx prisma migrate diff --from-url "$DATABASE_URL" --to-schema-datamodel prisma/schema.prisma --exit-code
       - run:
+          name: Verify tenant composite foreign keys using synthetic records
+          command: CLEAR_CI_TENANT_FK_TEST_ENABLED=1 node --test tests/ci-tenant-composite-fks.test.mjs
+      - run:
           name: Build Next.js application
           command: npm run build
       - run:
