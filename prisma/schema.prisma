@@ -75,6 +75,7 @@ model Student {
   organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
 
   @@unique([organizationId, studentId])
+  @@unique([organizationId, id])
 }
 
 model Enrollment {
@@ -87,9 +88,10 @@ model Enrollment {
   lastUpdated      DateTime     @default(now()) @db.Timestamptz(3)
   updatedBy        String?
   organization     Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
-  student          Student      @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  student          Student      @relation(fields: [organizationId, studentId], references: [organizationId, id], onDelete: Cascade)
 
   @@unique([organizationId, academicYear, term, studentId])
+  @@index([organizationId, studentId])
 }
 
 model Fund {
@@ -138,10 +140,12 @@ model Collection {
   status                  String                   @default("Valid")
   encodedBy               String?
   organization            Organization             @relation(fields: [organizationId], references: [id], onDelete: Cascade)
-  student                 Student?                 @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  student                 Student?                 @relation(fields: [organizationId, studentId], references: [organizationId, id], onDelete: Cascade)
   arrearPaymentLinks      ArrearPaymentLink[]
 
   @@unique([organizationId, orNumber, itemDescription])
+  @@unique([organizationId, id])
+  @@index([organizationId, studentId])
   @@index([organizationId, academicYear, term])
 }
 
@@ -180,6 +184,7 @@ model Penalty {
   status           String                   @default("Unsettled")
   encodedBy        String?
   organization     Organization             @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  @@unique([organizationId, id])
   @@index([organizationId, studentId, academicYear, term], map: "Penalty_org_student_history_idx")
 }
 
@@ -218,6 +223,8 @@ model Audit {
   encodedBy        String?
   organization     Organization  @relation(fields: [organizationId], references: [id], onDelete: Cascade)
   expenseItems     ExpenseItem[]
+
+  @@unique([organizationId, auditId])
 }
 
 model ExpenseItem {
@@ -229,8 +236,10 @@ model ExpenseItem {
   description     String
   subTotal        Decimal        @default(0) @db.Decimal(18, 2)
   receiptProofUrl String?
-  audit           Audit        @relation(fields: [auditId], references: [auditId], onDelete: Cascade)
+  audit           Audit        @relation(fields: [organizationId, auditId], references: [organizationId, auditId], onDelete: Cascade)
   organization    Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  @@index([organizationId, auditId])
 }
 
 model Collectible {
@@ -320,6 +329,7 @@ model TenantUser {
   @@unique([organizationId, userId])
   @@unique([organizationId, username])
   @@unique([organizationId, email])
+  @@unique([organizationId, id])
 }
 
 model VerificationToken {
@@ -388,9 +398,10 @@ model OfficerPagePresence {
   pageKey        String
   lastSeen       DateTime @default(now()) @db.Timestamptz(3)
   createdAt      DateTime @default(now()) @db.Timestamptz(3)
-  officer        TenantUser @relation(fields: [tenantUserId], references: [id], onDelete: Cascade)
+  officer        TenantUser @relation(fields: [organizationId, tenantUserId], references: [organizationId, id], onDelete: Cascade)
 
   @@index([organizationId, pageKey, lastSeen])
+  @@index([organizationId, tenantUserId])
   @@index([tenantUserId, lastSeen])
 }
 
@@ -405,9 +416,10 @@ model MobileSession {
   revokedAt      DateTime? @db.Timestamptz(3)
   userAgent      String?
   Organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
-  TenantUser     TenantUser   @relation(fields: [tenantUserId], references: [id], onDelete: Cascade)
+  TenantUser     TenantUser   @relation(fields: [organizationId, tenantUserId], references: [organizationId, id], onDelete: Cascade)
 
   @@index([organizationId])
+  @@index([organizationId, tenantUserId])
   @@index([tenantUserId])
 }
 
@@ -461,9 +473,10 @@ model ArrearPaymentLink {
   amount         Decimal @db.Decimal(18, 2)
   createdAt      DateTime     @default(now()) @db.Timestamptz(3)
   organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
-  receipt        Collection   @relation(fields: [receiptId], references: [id], onDelete: Restrict)
+  receipt        Collection   @relation(fields: [organizationId, receiptId], references: [organizationId, id], onDelete: Restrict)
 
   @@index([organizationId, obligationType, obligationId], map: "APL_org_obligation_idx")
+  @@index([organizationId, receiptId])
 }
 
 model PenaltySettlementEvent {
@@ -482,8 +495,8 @@ model PenaltySettlementEvent {
   note            String?
   createdAt       DateTime     @default(now()) @db.Timestamptz(3)
   organization    Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
-  penalty         Penalty      @relation(fields: [penaltyRecordId], references: [id], onDelete: Restrict)
-  receipt         Collection?  @relation(fields: [receiptId], references: [id], onDelete: Restrict)
+  penalty         Penalty      @relation(fields: [organizationId, penaltyRecordId], references: [organizationId, id], onDelete: Restrict)
+  receipt         Collection?  @relation(fields: [organizationId, receiptId], references: [organizationId, id], onDelete: Restrict)
 
   @@index([organizationId, penaltyRecordId, createdAt], map: "PSE_org_penalty_date_idx")
   @@index([organizationId, receiptId], map: "PSE_org_receipt_idx")
