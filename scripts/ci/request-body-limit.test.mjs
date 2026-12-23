@@ -76,3 +76,12 @@ test("restore origin guard accepts only the request's exact origin", () => {
   })), false);
   assert.equal(isSameOriginRequest(new Request(url, { method: "POST" })), false);
 });
+
+test("restore route enforces origin and streams the full multipart cap before parsing", async () => {
+  const { readFileSync } = await import("node:fs");
+  const route = readFileSync(new URL("../../app/api/restore/route.ts", import.meta.url), "utf8");
+  assert.match(route, /if \(!isSameOriginRequest\(req\)\)/);
+  assert.match(route, /readRequestBodyBytesLimited\(req, MAX_REQUEST_BYTES\)/);
+  assert.match(route, /boundedRequest\.formData\(\)/);
+  assert.doesNotMatch(route, /const form = await req\.formData\(\)/);
+});
