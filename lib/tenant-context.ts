@@ -56,6 +56,39 @@ export function withOrganizationContextTransaction<TResult>(
 
 
 
+export type PublicActiveOrganizationAccessCandidate = {
+  id: string;
+  subdomain: string;
+  name: string;
+  status: string;
+};
+
+/**
+ * Read-only exact public slug bootstrap for the shared web/API permission guard.
+ * Ordinary tenant users can resolve only an Active organization; inactive or
+ * archived targets require the distinct verified Global Super Admin context.
+ */
+export async function findPublicActiveOrganizationAccessCandidate(
+  slug: string
+): Promise<PublicActiveOrganizationAccessCandidate | null> {
+  const normalizedSlug = typeof slug === 'string' ? slug.trim().toLowerCase() : '';
+  if (!/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(normalizedSlug)) return null;
+
+  return prisma.$transaction(async transaction => {
+    await transaction.$executeRawUnsafe('SET TRANSACTION READ ONLY');
+    return withTransactionLocalTenantContext<Prisma.TransactionClient, PublicActiveOrganizationAccessCandidate | null>(
+      async callback => callback(transaction),
+      normalizedSlug,
+      TENANT_CONTEXT_SETTING_NAMES.publicOrganizationAccessSlug,
+      scopedTransaction => scopedTransaction.organization.findFirst({
+        where: { subdomain: normalizedSlug, status: 'Active' },
+        select: { id: true, subdomain: true, name: true, status: true }
+      })
+    );
+  }, TENANT_TRANSACTION_OPTIONS);
+}
+
+
 export type PublicMobileOrganization = {
   id: string;
   subdomain: string;
