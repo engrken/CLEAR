@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import crypto from 'node:crypto';
 import { provisionEntityWithTierCore } from '@/lib/provisioning/core';
-import { isCalendarMode } from '@/lib/academic-periods';
+import { isCalendarMode, type CalendarMode } from '@/lib/academic-periods';
 import { withPublicOrganizationRegistrationIdContextTransaction } from '@/lib/tenant-context';
 
 export const runtime = 'nodejs';
@@ -150,7 +150,7 @@ export async function POST(req: NextRequest) {
         adminName: record.adminName,
         adminEmail: record.adminEmail,
         initialAcademicYear: record.academicYear,
-        calendarMode: record.calendarMode as 'Full-Year' | 'Semester' | 'Trimester',
+        calendarMode: record.calendarMode as CalendarMode,
         includeSummer: false,
       }, {
         registrationId: id,
