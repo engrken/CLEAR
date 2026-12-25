@@ -2,8 +2,8 @@
 // Authorization is based on tab-remittances, not the broader treasury overview.
 import { handler, preflight, ApiFailure } from '@/lib/mobile/http';
 import { requireMobileOfficer } from '@/lib/mobile/session';
-import { prisma } from '@/lib/prisma';
-import { remittanceEntry } from '@/lib/mobile/data';
+
+import { remittanceDetail, remittanceEntry } from '@/lib/mobile/data';
 
 type Ctx = { params: Promise<{ org: string; id: string }> };
 
@@ -11,9 +11,7 @@ export const GET = handler(async (req, { params }: Ctx) => {
   const { org: slug, id } = await params;
   const { org } = await requireMobileOfficer(req, slug, 'tab-remittances');
   if (!id || id.length > 120) throw new ApiFailure(400, 'invalid', 'Invalid remittance identifier.');
-  const proof = await prisma.onlineRemittance.findFirst({
-    where: { id, organizationId: org.id, academicYear: org.activeAy, term: org.activeTerm },
-  });
+  const proof = await remittanceDetail(org, id);
   if (!proof) throw new ApiFailure(404, 'not_found', 'The remittance was not found in this department.');
   // Serve only bounded embedded images. Do not turn arbitrary stored URLs into
   // authenticated SSRF/proxy targets or expose an untrusted URI to the APK.

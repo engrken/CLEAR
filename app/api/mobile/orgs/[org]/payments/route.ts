@@ -1,7 +1,7 @@
 import { handler, preflight, readJson, requireFinancialWriteCentavos, requireString, ApiFailure } from '@/lib/mobile/http';
 import { requireMobileOfficer } from '@/lib/mobile/session';
 import { postAuthorizedPayment } from '@/lib/financial/authorized-payment';
-import { prisma } from '@/lib/prisma';
+import { withOrganizationContextTransaction } from '@/lib/tenant-context';
 import { PACKAGE_FEE_PREFIX, PACKAGE_NAME, PACKAGE_FUND_LABEL } from '@/lib/mobile/fee-items';
 import { manilaDateInput } from '@/lib/clear-timezone';
 import { toCents } from '@/app/department/[department]/(protected)/realign/ledger';
@@ -20,34 +20,39 @@ export const POST = handler(async (req: Request, { params }: Ctx) => {
   const studentId = requireString(body.studentId, 'Student', 100);
   const feeId = requireString(body.feeId, 'Fee', 200);
   const cents = requireFinancialWriteCentavos(body.amountCentavos, 'Payment');
-  const student = await prisma.student.findFirst({
-    where: { organizationId: org.id, id: studentId },
-    select: { id: true, fullName: true, studentId: true },
-  });
-  if (!student) throw new ApiFailure(422, 'invalid_student', 'Student does not belong to this tenant.');
   const packageId = feeId.startsWith(PACKAGE_FEE_PREFIX) ? feeId.slice(PACKAGE_FEE_PREFIX.length) : null;
-  const setup = await prisma.collectionSetup.findFirst({
-    where: { organizationId: org.id, academicYear: org.activeAy, term: org.activeTerm, id: packageId || feeId },
+  const preflight = await withOrganizationContextTransaction(org.id, async tx => {
+    const student = await tx.student.findFirst({
+      where: { organizationId: org.id, id: studentId },
+      select: { id: true, fullName: true, studentId: true },
+    });
+    if (!student) throw new ApiFailure(422, 'invalid_student', 'Student does not belong to this tenant.');
+    const setup = await tx.collectionSetup.findFirst({
+      where: { organizationId: org.id, academicYear: org.activeAy, term: org.activeTerm, id: packageId || feeId },
+    });
+    if (!setup) throw new ApiFailure(400, 'invalid', 'Fee is not configured for the active term.');
+    const packageItems = packageId ? await tx.collectionSetup.findMany({
+      where: { organizationId: org.id, academicYear: org.activeAy, term: org.activeTerm, category: setup.category, isPackage: true },
+    }) : [];
+    if (packageId && (!setup.isPackage || packageItems.length < 2)) {
+      throw new ApiFailure(400, 'invalid', 'This package is not available.');
+    }
+    // A dropped response must replay the ORIGINAL accounting date, even after
+    // Manila midnight. Derive it from persisted tenant data, never client input.
+    const prior = await tx.paymentRequest.findUnique({
+      where: { organizationId_requestId: { organizationId: org.id, requestId: key } },
+      select: { orNumber: true },
+    });
+    const priorReceipt = prior ? await tx.collection.findFirst({
+      where: { organizationId: org.id, orNumber: prior.orNumber }, select: { date: true },
+    }) : null;
+    const accountingDate = priorReceipt ? priorReceipt.date.toISOString().slice(0, 10) : manilaDateInput();
+    const standardRate = packageId
+      ? packageItems.reduce((sum, item) => sum + toCents(item.amount), 0) / 100
+      : Number(setup.amount);
+    return { student, setup, packageItems, accountingDate, standardRate };
   });
-  if (!setup) throw new ApiFailure(400, 'invalid', 'Fee is not configured for the active term.');
-  const packageItems = packageId ? await prisma.collectionSetup.findMany({
-    where: { organizationId: org.id, academicYear: org.activeAy, term: org.activeTerm, category: setup.category, isPackage: true },
-  }) : [];
-  if (packageId && (!setup.isPackage || packageItems.length < 2)) {
-    throw new ApiFailure(400, 'invalid', 'This package is not available.');
-  }
-  // A dropped response must replay the ORIGINAL accounting date, even after
-  // Manila midnight. Derive it from a tenant-scoped persisted receipt, never
-  // from a client-provided date (which could silently backdate a payment).
-  const prior = await prisma.paymentRequest.findUnique({
-    where: { organizationId_requestId: { organizationId: org.id, requestId: key } },
-    select: { orNumber: true },
-  });
-  const priorReceipt = prior ? await prisma.collection.findFirst({
-    where: { organizationId: org.id, orNumber: prior.orNumber }, select: { date: true },
-  }) : null;
-  const accountingDate = priorReceipt ? priorReceipt.date.toISOString().slice(0, 10) : manilaDateInput();
-  const standardRate = packageId ? packageItems.reduce((sum, item) => sum + toCents(item.amount), 0) / 100 : Number(setup.amount);
+  const { student, setup, packageItems, accountingDate, standardRate } = preflight;
   let result;
   try {
     result = await postAuthorizedPayment(org.subdomain, {
@@ -61,7 +66,7 @@ export const POST = handler(async (req: Request, { params }: Ctx) => {
     amountPaid: cents / 100,
     fundAllocation: packageId ? PACKAGE_FUND_LABEL : setup.targetFund,
     ay: org.activeAy, term: org.activeTerm,
-  }, officer);
+  }, officer, { id: org.id, subdomain: org.subdomain });
   } catch (error) {
     if (error instanceof Error) {
       if (error.message === 'Payment request ID was reused with different payment details.') {

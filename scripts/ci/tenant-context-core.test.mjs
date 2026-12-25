@@ -160,3 +160,27 @@ test('mobile bearer session bootstrap is narrow and membership is revalidated in
   const relationInclude = source.indexOf('include: { TenantUser: true, Organization: true }');
   assert.ok(transactionLookup >= 0 && relationInclude > transactionLookup);
 });
+
+
+test('native mobile payment preflight uses verified organization transaction context', async () => {
+  const { readFileSync } = await import('node:fs');
+  const route = readFileSync(new URL('../../app/api/mobile/orgs/[org]/payments/route.ts', import.meta.url), 'utf8');
+  const core = readFileSync(new URL('../../lib/financial/authorized-payment.ts', import.meta.url), 'utf8');
+  assert.ok(route.includes('withOrganizationContextTransaction(org.id'));
+  assert.ok(route.includes('tx.student.findFirst'));
+  assert.ok(route.includes('tx.collectionSetup.findFirst'));
+  assert.ok(route.includes('tx.paymentRequest.findUnique'));
+  assert.ok(!route.includes('prisma.student'));
+  assert.ok(!route.includes('prisma.collectionSetup'));
+  assert.ok(!route.includes('prisma.paymentRequest'));
+  assert.ok(route.includes('{ id: org.id, subdomain: org.subdomain }'));
+  assert.ok(core.includes('trustedOrganization?: { id: string; subdomain: string }'));
+  assert.ok(core.includes('trustedOrganization.subdomain !== cleanDepartment'));
+});
+
+test('mobile remittance detail delegates tenant reads to the shared context-scoped data helper', async () => {
+  const { readFileSync } = await import('node:fs');
+  const route = readFileSync(new URL('../../app/api/mobile/orgs/[org]/remittances/[id]/route.ts', import.meta.url), 'utf8');
+  assert.ok(route.includes('remittanceDetail(org, id)'));
+  assert.ok(!route.includes('prisma.onlineRemittance'));
+});
