@@ -16,6 +16,8 @@ export const TENANT_CONTEXT_SETTING_NAMES = Object.freeze({
   publicOrganizationDirectoryPurpose: "app.current_public_organization_directory_purpose",
   schemaProbePurpose: "app.current_schema_probe_purpose",
   schemaProbeGlobalMobileSessionId: "app.current_schema_probe_global_mobile_session_id",
+  publicMaintenancePurpose: "app.current_public_maintenance_purpose",
+  publicMaintenanceTenantSlug: "app.current_public_maintenance_tenant_slug",
   publicMobileWebHandoffTicketHash: "app.current_public_mobile_web_handoff_ticket_hash",
   publicGlobalMobileSessionTokenHash: "app.current_public_global_mobile_session_token_hash",
   publicMobileSessionTokenHash: "app.current_public_mobile_session_token_hash",
