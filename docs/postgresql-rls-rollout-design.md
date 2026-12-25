@@ -1,6 +1,6 @@
 # CLEAR PostgreSQL Row-Level Security Rollout Design
 
-**Status:** design only; no database policy or application runtime change has been applied.
+**Status:** first application-table pilot prepared on `security/rls-and-bootstrap-operations-design`; no database policy has been applied. The pilot targets only ephemeral `OfficerPagePresence`.
 **Scope:** tenant isolation for the CLEAR PostgreSQL application.
 
 ## Why this is a staged change
@@ -76,11 +76,11 @@ Introduce one typed helper that accepts a validated tenant ID and an interactive
 
 ### Gate 1 — isolated PostgreSQL pilot
 - Use only the disposable PostgreSQL database provisioned by an explicitly run CI job or a separately approved disposable database. Never rehearse RLS on Neon Production or an ordinary shared Preview branch.
-- Add the transaction-local helper and unit tests first.
-- Pilot one low-risk, read-heavy tenant model and its direct foreign-key path. Create tenants A/B and synthetic records.
-- Verify missing context returns no rows and rejects writes; A sees/updates only A; B sees/updates only B; a forged body/URL tenant ID cannot change the context; raw SQL obeys RLS; nested relation writes cannot attach a foreign tenant record.
-- Verify transaction rollback, pooled-connection reuse, and sequential A-then-B transactions do not leak context.
-- Run tests using the restricted runtime role, not the table owner. Include a control proving the owner/bypass role behaves differently so the test cannot produce a false pass.
+- The first application-table pilot is `OfficerPagePresence`, a short-retention collaboration-presence table with one direct `organizationId`, one composite FK to `TenantUser`, one service file, and two authenticated API entry points. It is intentionally selected ahead of finance, student, payment, and audit tables.
+- All application reads/writes for this table must use `withTenantTransaction`; its first SQL statement sets `app.current_organization_id` using `set_config(..., true)` and all downstream queries use the interactive transaction client.
+- The additive pilot migration enables and forces RLS for `OfficerPagePresence` only. It does not change the `TenantUser` policy or any financial/transaction table.
+- The manual-only PostgreSQL 16 workflow creates the actual CLEAR table shape and composite user FK, applies the exact migration SQL, and verifies Tenant A/B reads/writes, forged inserts, missing context, the server-side role's NOBYPASSRLS/non-owner status, commit/rollback pool reuse, and a superuser bypass control.
+- The workflow remains manual-only and must not be dispatched until explicitly approved. The application migration is not applied to Neon.
 
 ### Gate 2 — expand in dependency groups
 - Expand from roster/session models to audit, payment, remittance, and settlement models only after each group's route/action tests and schema constraints pass.
@@ -132,4 +132,15 @@ A separate manual-only workflow, `.github/workflows/postgresql-rls-pilot.yml`, r
 - `set_config(..., true)` does not leak context into the next transaction on the same connection.
 - The tested runtime role is neither superuser nor `BYPASSRLS`.
 
-**This is a PostgreSQL mechanics pilot, not proof that CLEAR's production models are protected.** The harness is manual-only and has not been dispatched in this change set. After it passes, a second stage must run the same tests against a real CLEAR tenant model using the actual restricted runtime role and transaction-bound Prisma helper. No real CLEAR table policy is introduced by this pilot.
+**This pilot exercises one real CLEAR table shape and its exact migration, but only on an isolated PostgreSQL 16 service.** It is not proof that the Production runtime role is restricted, that every Production row has valid tenant ownership, or that any other CLEAR model is protected. The workflow is manual-only and has not been dispatched. No Neon database or Vercel environment has been changed.
+
+
+## First application-table pilot implementation — 2026-12-26
+
+- Added `lib/tenant-transaction.ts`, which accepts a validated server-side organization ID, sets `app.current_organization_id` as the first statement in an interactive Prisma transaction with transaction-local scope, and passes the transaction client to the callback.
+- Refactored all `OfficerPagePresence` reads/writes/deletes in `lib/collaboration-service.ts` to use that helper. The web and mobile routes continue to derive the organization ID from their server-side membership/session guards.
+- Added `20261226000100_officer_page_presence_rls`, which enables and forces a tenant policy only for `OfficerPagePresence`.
+- Replaced the synthetic-only manual pilot SQL with a disposable fixture mirroring the actual model columns and composite `TenantUser` foreign key. The workflow checks RLS using a non-owner, non-superuser, `NOBYPASSRLS` role, plus commit/rollback reuse and a superuser bypass control.
+- Added source-level regression tests to the existing `test:security` suite.
+
+**Still unverified:** the manual workflow has not been dispatched; the actual Vercel Production runtime role and its grants/ownership attributes have not been attested; no Production row-level policy or migration has been applied. The pilot must pass before it is considered validated, and broader tenant models still require their own access inventories and staged migrations.

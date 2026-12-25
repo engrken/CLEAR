@@ -1,43 +1,21 @@
 import 'server-only';
 import { createHash } from 'node:crypto';
 import { prisma } from '@/lib/prisma';
+import type { Prisma } from '@prisma/client';
+import { withTenantTransaction } from '@/lib/tenant-transaction';
 import { presencePageKey, type PresencePage } from '@/lib/collaboration-pages';
 
 export const PRESENCE_TTL_MS = 80_000;
 export const PRESENCE_HEARTBEAT_MS = 30_000;
 const RETENTION_MS = 20 * 60_000;
 
-export async function updatePagePresence(input: {
-  organizationId: string;
-  userId: string;
-  page: PresencePage;
-  ay: string;
-  term: string;
-  tabId: string;
-}) {
-  const key = presencePageKey(input.page, input.ay, input.term);
-  if (!key || !/^[a-f0-9-]{36}$/.test(input.tabId)) throw new Error('Invalid page presence request');
-  const now = new Date();
-  const where = { id: input.tabId, organizationId: input.organizationId, tenantUserId: input.userId };
-  const updated = await prisma.officerPagePresence.updateMany({
-    where,
-    data: { pageKey: key, lastSeen: now },
-  });
-  if (updated.count === 0) {
-    // A collision cannot replace another user's presence or grant access.
-    await prisma.officerPagePresence.create({
-      data: { id: input.tabId, organizationId: input.organizationId, tenantUserId: input.userId, pageKey: key, lastSeen: now },
-    });
-  }
-  // Prune expired entries regularly; stale presence is never displayed.
-  await prisma.officerPagePresence.deleteMany({
-    where: { organizationId: input.organizationId, lastSeen: { lt: new Date(now.getTime() - RETENTION_MS) } },
-  });
-  return listPagePresence(input.organizationId, input.userId, key);
-}
-
-export async function listPagePresence(organizationId: string, currentUserId: string, pageKey: string) {
-  const rows = await prisma.officerPagePresence.findMany({
+async function listPagePresenceInTransaction(
+  tx: Prisma.TransactionClient,
+  organizationId: string,
+  currentUserId: string,
+  pageKey: string,
+) {
+  const rows = await tx.officerPagePresence.findMany({
     where: {
       organizationId,
       pageKey,
@@ -58,9 +36,66 @@ export async function listPagePresence(organizationId: string, currentUserId: st
   return { colleagues: officers.slice(0, 12), count: officers.length };
 }
 
+export async function updatePagePresence(input: {
+  organizationId: string;
+  userId: string;
+  page: PresencePage;
+  ay: string;
+  term: string;
+  tabId: string;
+}) {
+  const key = presencePageKey(input.page, input.ay, input.term);
+  if (!key || !/^[a-f0-9-]{36}$/.test(input.tabId)) throw new Error('Invalid page presence request');
+  const now = new Date();
+  const where = { id: input.tabId, organizationId: input.organizationId, tenantUserId: input.userId };
+
+  return withTenantTransaction(input.organizationId, async tx => {
+    const updated = await tx.officerPagePresence.updateMany({
+      where,
+      data: { pageKey: key, lastSeen: now },
+    });
+    if (updated.count === 0) {
+      // The RLS policy prevents a cross-tenant tab ID from being adopted.
+      // The tenant-user composite FK independently binds the row to its owner.
+      await tx.officerPagePresence.create({
+        data: {
+          id: input.tabId,
+          organizationId: input.organizationId,
+          tenantUserId: input.userId,
+          pageKey: key,
+          lastSeen: now,
+        },
+      });
+    }
+
+    await tx.officerPagePresence.deleteMany({
+      where: {
+        organizationId: input.organizationId,
+        lastSeen: { lt: new Date(now.getTime() - RETENTION_MS) },
+      },
+    });
+
+    return listPagePresenceInTransaction(tx, input.organizationId, input.userId, key);
+  });
+}
+
+export async function listPagePresence(
+  organizationId: string,
+  currentUserId: string,
+  pageKey: string,
+) {
+  return withTenantTransaction(organizationId, tx =>
+    listPagePresenceInTransaction(tx, organizationId, currentUserId, pageKey),
+  );
+}
+
 export async function leavePagePresence(organizationId: string, userId: string, tabId: string) {
   if (!/^[a-f0-9-]{36}$/.test(tabId)) return;
-  await prisma.officerPagePresence.deleteMany({ where: { id: tabId, organizationId, tenantUserId: userId } });
+  await withTenantTransaction(organizationId, async tx => {
+    await tx.officerPagePresence.deleteMany({
+      where: { id: tabId, organizationId, tenantUserId: userId },
+    });
+  });
 }
 
 /** Versioned per-role/per-permission onboarding, not merely per-browser localStorage. */

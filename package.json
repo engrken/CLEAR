@@ -15,7 +15,7 @@
     "version:feature": "node scripts/bump-release.mjs feature",
     "version:major": "node scripts/bump-release.mjs major",
     "test:release": "node --test scripts/ci/footer-release-version.test.cjs",
-    "test:security": "node --experimental-strip-types --test scripts/ci/bootstrap-admin-policy.test.mjs scripts/ci/request-body-limit.test.mjs"
+    "test:security": "node --experimental-strip-types --test scripts/ci/bootstrap-admin-policy.test.mjs scripts/ci/request-body-limit.test.mjs scripts/ci/tenant-transaction-scope.test.mjs"
   },
   "dependencies": {
     "@auth/prisma-adapter": "^2.11.3",

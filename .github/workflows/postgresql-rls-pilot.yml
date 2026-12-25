@@ -1,4 +1,4 @@
-name: CLEAR PostgreSQL RLS pilot (disposable only)
+name: CLEAR OfficerPagePresence RLS application pilot (disposable only)
 
 on:
   workflow_dispatch:
