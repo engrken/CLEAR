@@ -141,7 +141,7 @@ export async function withFinancialTransaction<T>(
   for (let attempt = 1; attempt <= maxAttempts; attempt++) {
     try {
       return await prisma.$transaction(async tx =>
-        withTransactionLocalTenantContext(
+        withTransactionLocalTenantContext<Prisma.TransactionClient, T>(
           async callback => callback(tx),
           tenantContext.organizationId,
           TENANT_CONTEXT_SETTING_NAMES.organization,
