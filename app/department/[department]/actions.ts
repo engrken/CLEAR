@@ -7,9 +7,7 @@ import { put, del } from '@vercel/blob';
 import { prisma } from '@/lib/prisma';
 import { revalidatePath } from 'next/cache';
 import { auth } from '@/auth';
-import { logSystemAction } from '@/lib/logger';
 import { requireTabAccess, isReservedGlobalAdminEmail } from '@/lib/permissions';
-import { financialTenantContextForOfficer, withFinancialContextTransaction } from '@/lib/financial-transaction';
 import { financialTenantContextForOfficer, withFinancialContextTransaction } from '@/lib/financial-transaction';
 import { verifyGlobalAdminSession } from '@/lib/super-admin';
 import { assertTenantSessionScope } from '@/lib/tenant-session-scope';
@@ -946,10 +944,7 @@ export async function saveReportSettings(
 ) {
   const cleanDept = normalizeDepartment(department);
 
-  // The current user must have report-tab access in this organization.
-  await requireTabAccess('tab-report', cleanDept);
-
-  const officer = await requireTabAccess('tab-report', cleanDept);
+  // Resolve the report officer once; the transaction revalidates the same authority.
   const orgId = String(officer.organizationId || '').trim();
   if (!orgId) throw new Error('Department not found.');
   const officerName = String(officer.fullName || officer.name || officer.email || 'Authorized Officer');
@@ -1050,20 +1045,32 @@ export async function saveReportSettings(
     newLeftUrl = await uploadHeaderImage(leftFile, 'left');
     newRightUrl = await uploadHeaderImage(rightFile, 'right');
 
-    await withFinancialContextTransaction(tx => tx.organization.update({
-      where: { id: orgId },
-      data: {
-        reportSchoolName: schoolName,
-        reportSchoolAddress: schoolAddress || null,
+    await withFinancialContextTransaction(async tx => {
+      await tx.organization.update({
+        where: { id: orgId },
+        data: {
+          reportSchoolName: schoolName,
+          reportSchoolAddress: schoolAddress || null,
 
-        // If no replacement file was selected, keep the saved image.
-        reportHeaderLeftLogo:
-          newLeftUrl ?? existing.reportHeaderLeftLogo,
+          // If no replacement file was selected, keep the saved image.
+          reportHeaderLeftLogo:
+            newLeftUrl ?? existing.reportHeaderLeftLogo,
 
-        reportHeaderRightLogo:
-          newRightUrl ?? existing.reportHeaderRightLogo,
-      },
-    }), tenantContext);
+          reportHeaderRightLogo:
+            newRightUrl ?? existing.reportHeaderRightLogo,
+        },
+      });
+      try {
+        await tx.systemLog.create({ data: {
+          organizationId: orgId,
+          user: officerName,
+          action: 'UPDATE_REPORT_SETTINGS',
+          details: `Updated report header settings for ${schoolName}.`,
+        } });
+      } catch (auditError) {
+        console.warn('Report settings audit logging failed:', auditError);
+      }
+    }, tenantContext);
 
     databaseUpdated = true;
   } catch (error) {
@@ -1104,17 +1111,6 @@ export async function saveReportSettings(
     } catch (error) {
       console.warn('Could not delete a replaced report image:', error);
     }
-  }
-
-  try {
-    await logSystemAction(
-      orgId,
-      officerName,
-      'UPDATE_REPORT_SETTINGS',
-      `Updated report header settings for ${schoolName}.`
-    );
-  } catch (error) {
-    console.warn('Report settings audit logging failed:', error);
   }
 
   revalidatePath(`/department/${cleanDept}/summary`);
