@@ -629,3 +629,48 @@ test('CLEAR web tenant permission guard revalidates active membership in organiz
   assert.ok(!loadAccess.includes('prisma.tenantUser'));
   assert.ok(loadAccess.includes('if (isSuper)'));
 });
+
+
+test('CLEAR automated backup enumerates registry IDs only and exports each tenant inside context', async () => {
+  const { readFileSync } = await import('node:fs');
+  const source = readFileSync(new URL('../../app/api/cron/backup/route.ts', import.meta.url), 'utf8');
+  assert.ok(source.includes('prisma.organization.findMany({ select: { id: true, subdomain: true } })'));
+  assert.ok(source.includes('withOrganizationContextTransaction(orgId, async tx =>'));
+  for (const model of ['organization', 'student', 'enrollment', 'collection', 'collectionSetup', 'collectible', 'fund', 'fundTransfer', 'fundRealignment', 'penalty', 'cashAdvance', 'audit', 'expenseItem', 'onlineRemittance', 'cashierRemittance', 'voidTransaction', 'systemLog', 'signatory', 'tenantUser']) {
+    assert.ok(source.includes('tx.' + model + '.'));
+  }
+  assert.ok(!/prisma\.(student|enrollment|collection|collectionSetup|collectible|fund|fundTransfer|fundRealignment|penalty|cashAdvance|audit|expenseItem|onlineRemittance|cashierRemittance|voidTransaction|systemLog|signatory|tenantUser)\./.test(source));
+  assert.ok(source.indexOf('await put(') > source.indexOf('withOrganizationContextTransaction(orgId, async tx =>'));
+  assert.ok(source.includes('withOrganizationContextTransaction(orgId, tx => tx.systemLog.create'));
+});
+
+test('CLEAR manual backup export and restore revalidate target authority in tenant transactions', async () => {
+  const { readFileSync } = await import('node:fs');
+  const backup = readFileSync(new URL('../../app/api/backup/route.ts', import.meta.url), 'utf8');
+  const restore = readFileSync(new URL('../../app/api/restore/route.ts', import.meta.url), 'utf8');
+  assert.ok(backup.includes('requireOrgAdmin(organizationBootstrap.subdomain)'));
+  assert.ok(backup.includes('withFinancialContextTransaction(async tx =>'));
+  assert.ok(backup.includes('financialTenantContextForOfficer(orgId, access, \'tab-overview\')'));
+  assert.ok(backup.includes('tx.systemLog.create'));
+  assert.ok(!/prisma\.(student|enrollment|collection|collectionSetup|collectible|fund|fundTransfer|fundRealignment|penalty|cashAdvance|audit|expenseItem|onlineRemittance|cashierRemittance|voidTransaction|systemLog|signatory|tenantUser)\./.test(backup));
+  assert.ok(restore.includes('requireOrgAdmin(organization.subdomain)'));
+  assert.ok(restore.includes('withFinancialContextTransaction(async tx =>'));
+  assert.ok(restore.includes('financialTenantContextForOfficer(orgId, access, \'tab-overview\')'));
+  assert.ok(restore.includes('tx.systemLog.create'));
+  assert.ok(!restore.includes('prisma.$transaction'));
+  assert.ok(!/prisma\.(student|enrollment|collection|audit|systemLog|tenantUser)\./.test(restore));
+});
+
+test('CLEAR digital receipt queue keeps global discovery metadata-only and uses tenant context for content', async () => {
+  const { readFileSync } = await import('node:fs');
+  const source = readFileSync(new URL('../../lib/digital-receipts.ts', import.meta.url), 'utf8');
+  const context = readFileSync(new URL('../../lib/tenant-context.ts', import.meta.url), 'utf8');
+  assert.ok(source.includes('withDigitalReceiptQueueContextTransaction'));
+  assert.ok(source.includes('withOrganizationContextTransaction(candidate.organizationId'));
+  assert.ok(source.includes('withOrganizationContextTransaction(claim.job.organizationId'));
+  assert.ok(source.includes('getTransactionEmailPreference('));
+  assert.ok(source.includes('await sendEmail('));
+  assert.ok(source.indexOf('await sendEmail(') > source.indexOf('return {\n        kind: "send"'));
+  assert.ok(context.includes('withTransactionLocalDigitalReceiptQueueContext'));
+  assert.ok(context.includes('candidate queue metadata'));
+});
