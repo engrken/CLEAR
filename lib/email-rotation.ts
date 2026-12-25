@@ -259,7 +259,7 @@ async function requireCurrentVerified(scope: Scope) {
 export async function requestCurrentOfficerCode(scope: Scope, req: Request) {
   if (scope.actor !== 'officer') throw new ApiFailure(403, 'forbidden', 'Not available.');
   await assertCurrentEmail(scope);
-  if (await admitSend(scope, 'current', norm(scope.currentEmail), req)) {
+  if (await admitSend(scope, 'current', '', req)) {
     await createCode(scope, 'current', norm(scope.currentEmail));
   }
   return { message: SENT };
