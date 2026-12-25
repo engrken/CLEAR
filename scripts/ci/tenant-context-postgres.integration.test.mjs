@@ -333,23 +333,32 @@ test('transaction-local organization context enforces synthetic RLS and clears o
         'unauthorized change', '11111111-1111-4111-8111-111111111112'
       );
       assert.equal(siblingUpdate, 0, 'A group admin cannot update a sibling Organization row.');
+      await transaction.$executeRawUnsafe('SAVEPOINT reject_unapproved_parent_insert');
       await assert.rejects(transaction.$executeRawUnsafe(
         'INSERT INTO public.organization_group_parent_write_probe (group_id, organization_id, label) VALUES ($1, $2, $3)',
         'group-a', '33333333-3333-4333-8333-333333333333', 'unapproved child'
       ), /row-level security/i);
+      await transaction.$executeRawUnsafe('ROLLBACK TO SAVEPOINT reject_unapproved_parent_insert');
+      await transaction.$executeRawUnsafe('RELEASE SAVEPOINT reject_unapproved_parent_insert');
       // Only the pre-generated child ID is writable under this purpose-bound intent.
       await transaction.$executeRawUnsafe(
         'INSERT INTO public.organization_group_context_probe (group_id, organization_id, label) VALUES ($1, $2, $3)',
         'group-a', childOrganizationId, 'child tenant data'
       );
+      await transaction.$executeRawUnsafe('SAVEPOINT reject_sibling_child_data');
       await assert.rejects(transaction.$executeRawUnsafe(
         'INSERT INTO public.organization_group_context_probe (group_id, organization_id, label) VALUES ($1, $2, $3)',
         'group-a', 'org-a2', 'must not write to a sibling'
-      ));
+      ), /row-level security/i);
+      await transaction.$executeRawUnsafe('ROLLBACK TO SAVEPOINT reject_sibling_child_data');
+      await transaction.$executeRawUnsafe('RELEASE SAVEPOINT reject_sibling_child_data');
+      await transaction.$executeRawUnsafe('SAVEPOINT reject_unapproved_child_data');
       await assert.rejects(transaction.$executeRawUnsafe(
         'INSERT INTO public.organization_group_context_probe (group_id, organization_id, label) VALUES ($1, $2, $3)',
         'group-a', '33333333-3333-4333-8333-333333333333', 'must not write an unapproved child'
-      ));
+      ), /row-level security/i);
+      await transaction.$executeRawUnsafe('ROLLBACK TO SAVEPOINT reject_unapproved_child_data');
+      await transaction.$executeRawUnsafe('RELEASE SAVEPOINT reject_unapproved_child_data');
     });
 
     // A group GUC alone is a read scope, not a write permission. The explicit
@@ -359,10 +368,13 @@ test('transaction-local organization context enforces synthetic RLS and clears o
         "SELECT set_config('app.current_organization_group', $1, true)", 'group-a'
       );
       await transaction.$executeRawUnsafe('SET LOCAL ROLE clear_tenant_context_runtime_test');
+      await transaction.$executeRawUnsafe('SAVEPOINT reject_missing_group_write_intent');
       await assert.rejects(transaction.$executeRawUnsafe(
         'INSERT INTO public.organization_group_context_probe (group_id, organization_id, label) VALUES ($1, $2, $3)',
         'group-a', 'org-a4', 'missing write intent must fail'
-      ));
+      ), /row-level security/i);
+      await transaction.$executeRawUnsafe('ROLLBACK TO SAVEPOINT reject_missing_group_write_intent');
+      await transaction.$executeRawUnsafe('RELEASE SAVEPOINT reject_missing_group_write_intent');
     });
   } finally {
     await prisma.$executeRawUnsafe('DROP TABLE IF EXISTS public.organization_group_context_probe').catch(() => {});
