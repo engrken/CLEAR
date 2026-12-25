@@ -26,19 +26,33 @@ test('request route is off by default and limits streamed JSON', () => {
   assert.match(s, /reserveAiRequest/);
   assert.doesNotMatch(s, /prisma\.systemLog\.create/);
 });
-test('tenant gate is database verified, without generated writes', () => {
+test('tenant gate and AI snapshots use only verified read-only financial context', () => {
   const s = readFileSync('lib/ai/officer-assistant.ts', 'utf8');
+  const financial = readFileSync('lib/financial-transaction.ts', 'utf8');
   assert.match(s, /requireTenantMember\(department\)/);
   assert.match(s, /canUseAiAsTenantOfficer/);
   assert.match(s, /organization\.tier/);
-  assert.doesNotMatch(s, /\$executeRaw/);
+  assert.match(s, /withFinancialReadOnlyContextTransaction/);
+  assert.match(s, /financialTenantContextForOfficer/);
+  assert.match(s, /tx\.collection\.aggregate/);
+  assert.match(s, /tx\.audit\.aggregate/);
+  assert.match(s, /tx\.cashAdvance\.aggregate/);
+  assert.doesNotMatch(s, /\bprisma\./);
+  assert.match(financial, /SET TRANSACTION READ ONLY/);
+  assert.match(financial, /TransactionIsolationLevel\.RepeatableRead/);
+  assert.match(financial, /revalidateFinancialAuthority\(contextualTx, tenantContext\)/);
 });
-test('quota checks and inserts are inside an advisory locked transaction', () => {
+test('quota checks and inserts are inside an advisory-locked verified officer transaction', () => {
   const s = readFileSync('lib/ai/quota.ts', 'utf8');
-  assert.match(s, /\$transaction/);
+  const route = readFileSync('app/api/ai/[department]/route.ts', 'utf8');
+  assert.match(s, /withFinancialTransaction/);
+  assert.match(s, /financialTenantContextForOfficer/);
+  assert.match(s, /officerId: string/);
   assert.match(s, /pg_advisory_xact_lock/);
   assert.match(s, /tx\.systemLog\.count/);
   assert.match(s, /tx\.systemLog\.create/);
+  assert.doesNotMatch(s, /\bprisma\./);
+  assert.match(route, /officerId: access\.officer\.id/);
 });
 
 test('production officer rollout is scoped by department and email and fails closed', () => {
