@@ -1451,8 +1451,8 @@ test('public registration scope selectors bind purpose, email, slug and exact ID
   assert.ok(context.includes('TENANT_CONTEXT_SETTING_NAMES.publicGlobalAdminIdentityEmail'));
   assert.ok(request.includes('withPublicOrganizationRegistrationRequestContextTransaction'));
   assert.ok(verify.includes("withPublicOrganizationRegistrationIdContextTransaction"));
-  assert.doesNotMatch(request, /\\bprisma\\./);
-  assert.doesNotMatch(verify, /\\bprisma\\./);
+  assert.ok(!request.includes('prisma.'));
+  assert.ok(!verify.includes('prisma.'));
 });
 
 test('Global Super Admin OTP selector registry binds identity, purpose, admin, token and throttle keys', async () => {
