@@ -183,9 +183,18 @@ export async function setTransactionLocalOrganizationGroupProvisioningContext(
   const parentOrganizationId = String(input.parentOrganizationId || "").trim();
   const schoolGroup = String(input.schoolGroup || "").trim();
   const childOrganizationId = String(input.childOrganizationId || "").trim();
-  if (!parentOrganizationId || !schoolGroup || schoolGroup.length > 255 ||
-      childOrganizationId.length > 255) {
-    throw new Error("A valid parent organization and school group are required.");
+  const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+  if (!uuidPattern.test(parentOrganizationId) || !uuidPattern.test(childOrganizationId) ||
+      !schoolGroup || schoolGroup.length > 255) {
+    throw new Error("A valid parent organization, child organization UUID and school group are required.");
+  }
+
+  const [activeParent] = await transaction.$queryRawUnsafe<Array<{ parent_organization_id: string | null }>>(
+    "SELECT NULLIF(current_setting($1, true), '') AS parent_organization_id",
+    TENANT_CONTEXT_SETTING_NAMES.organization
+  );
+  if (activeParent?.parent_organization_id !== parentOrganizationId) {
+    throw new Error("Child provisioning intent must match the verified parent organization context.");
   }
 
   const values = [
