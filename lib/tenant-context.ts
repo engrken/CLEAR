@@ -170,11 +170,20 @@ export function withGlobalAdminContextTransaction<TResult>(
           throw new GlobalAdminPrincipalContextError();
         }
       } else {
-        const row = await tx.globalSuperAdmin.findUnique({
-          where: { id },
-          select: { id: true, email: true, status: true, sessionVersion: true }
-        });
-        if (!row || row.email !== email || row.status !== 'Active' ||
+        // Lock the authenticating administrator row until commit. This
+        // prevents a concurrent disable/revoke/sessionVersion increment from
+        // racing between principal validation and a control-plane mutation.
+        const rows = await tx.$queryRawUnsafe<Array<{
+          id: string;
+          email: string;
+          status: string;
+          sessionVersion: number;
+        }>>(
+          'SELECT "id", "email", "status", "sessionVersion" FROM "GlobalSuperAdmin" WHERE "id" = $1 FOR SHARE',
+          id
+        );
+        const row = rows[0];
+        if (!row || row.email.trim().toLowerCase() !== email || row.status !== 'Active' ||
             row.sessionVersion !== sessionVersion) {
           throw new GlobalAdminPrincipalContextError();
         }
