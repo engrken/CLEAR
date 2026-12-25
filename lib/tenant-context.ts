@@ -304,7 +304,7 @@ export async function setOrganizationGroupProvisioningContextInTransaction(
   input: {
     parentOrganizationId: string;
     schoolGroup: string;
-    childOrganizationId?: string | null;
+    childOrganizationId: string;
   }
 ): Promise<void> {
   return setTransactionLocalOrganizationGroupProvisioningContext(transaction, input);
