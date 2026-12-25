@@ -25,7 +25,9 @@ test('web and global mobile tenant lifecycle share one verified global transacti
     assert.ok(core.includes('export async function ' + method + '('), method);
   }
   assert.match(core, /globalPrincipal: GlobalAdminTransactionPrincipal/);
-  assert.ok((core.match(/withGlobalAdminContextTransaction\(globalPrincipal/g) || []).length >= 4);
+  assert.ok((core.match(/withGlobalAdminContextTransaction\(globalPrincipal/g) || []).length >= 3);
+  assert.ok(core.includes('withGlobalAdminContextTransaction(authority, provisionInTransaction, transactionOptions)'));
+  assert.ok(core.includes('withVerifiedPublicOrganizationRegistrationTransaction'));
   assert.match(api, /requireGlobalMobileAdmin\(req\)/);
   assert.match(api, /withGlobalAdminContextTransaction\(principal, tx => tx\.organization\.findMany/);
   assert.match(api, /provisionEntityWithTierCore\(identity\.email,[\s\S]+?\}, principal\)/);
