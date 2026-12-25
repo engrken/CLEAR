@@ -1177,3 +1177,31 @@ test('CLEAR child-entity provisioning uses purpose-bound parent/group/child cont
   assert.ok(action.indexOf('if (newOrganization.id !== childOrganizationId)') < action.indexOf('await tx.tenantUser.create'));
   assert.ok(!action.includes('prisma.'));
 });
+
+
+test('binds the public mobile handoff ticket digest to an exact transaction-local setting', async () => {
+  const digest = 'a'.repeat(64);
+  assert.equal(
+    TENANT_CONTEXT_SETTING_NAMES.publicMobileWebHandoffTicketHash,
+    'app.current_public_mobile_web_handoff_ticket_hash'
+  );
+  const fake = createFakeTransaction(digest);
+  let received;
+  await withTransactionLocalTenantContext(
+    async work => work(fake.transaction),
+    digest,
+    TENANT_CONTEXT_SETTING_NAMES.publicMobileWebHandoffTicketHash,
+    async transaction => { received = transaction; }
+  );
+  assert.equal(received, fake.transaction);
+  assert.deepEqual(fake.calls, [
+    {
+      sql: 'SELECT set_config($1, $2, true) AS tenant_id',
+      values: ['app.current_public_mobile_web_handoff_ticket_hash', digest],
+    },
+    {
+      sql: 'SELECT current_setting($1, true) AS tenant_id',
+      values: ['app.current_public_mobile_web_handoff_ticket_hash'],
+    },
+  ]);
+});
