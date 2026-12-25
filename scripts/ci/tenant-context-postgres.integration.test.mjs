@@ -226,9 +226,9 @@ test('transaction-local organization context enforces synthetic RLS and clears o
     assert.ok(groupUnscoped.schoolGroup === null || groupUnscoped.schoolGroup === '',
       'Transaction-local organization-group context must not leak into the next pooled transaction.');
 
-    await withOrganization('org-a1', async transaction => {
+    await withOrganization('11111111-1111-4111-8111-111111111111', async transaction => {
       await setTransactionLocalOrganizationGroupProvisioningContext(transaction, {
-        parentOrganizationId: 'org-a1',
+        parentOrganizationId: '11111111-1111-4111-8111-111111111111',
         schoolGroup: 'group-a',
       });
       await transaction.$executeRawUnsafe('SET LOCAL ROLE clear_tenant_context_runtime_test');
@@ -236,17 +236,17 @@ test('transaction-local organization context enforces synthetic RLS and clears o
       // + explicit child-provisioning intent, with child ID not yet known.
       await transaction.$executeRawUnsafe(
         'INSERT INTO public.organization_group_context_probe (group_id, organization_id, label) VALUES ($1, $2, $3)',
-        'group-a', 'org-a3', 'child organization'
+        'group-a', '22222222-2222-4222-8222-222222222222', 'child organization'
       );
       // Bind all subsequent child-owned inserts to the ID generated above.
       await setTransactionLocalOrganizationGroupProvisioningContext(transaction, {
-        parentOrganizationId: 'org-a1',
+        parentOrganizationId: '11111111-1111-4111-8111-111111111111',
         schoolGroup: 'group-a',
-        childOrganizationId: 'org-a3',
+        childOrganizationId: '22222222-2222-4222-8222-222222222222',
       });
       await transaction.$executeRawUnsafe(
         'INSERT INTO public.organization_group_context_probe (group_id, organization_id, label) VALUES ($1, $2, $3)',
-        'group-a', 'org-a3', 'child tenant data'
+        'group-a', '22222222-2222-4222-8222-222222222222', 'child tenant data'
       );
       await assert.rejects(transaction.$executeRawUnsafe(
         'INSERT INTO public.organization_group_context_probe (group_id, organization_id, label) VALUES ($1, $2, $3)',
@@ -256,7 +256,7 @@ test('transaction-local organization context enforces synthetic RLS and clears o
 
     // A group GUC alone is a read scope, not a write permission. The explicit
     // provisioning intent and parent/child claims are required by WITH CHECK.
-    await withOrganization('org-a1', async transaction => {
+    await withOrganization('11111111-1111-4111-8111-111111111111', async transaction => {
       await transaction.$queryRawUnsafe(
         "SELECT set_config('app.current_organization_group', $1, true)", 'group-a'
       );
