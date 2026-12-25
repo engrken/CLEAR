@@ -42,8 +42,8 @@ test('only expected validation errors appear inline; authentication and database
 
 test('transactional maintenance audit and confirming operator identity are preserved', () => {
   const actions = read('app/dashboard/provisions/maintenance/actions.ts');
-  assert.ok((actions.match(/withGlobalAdminContextTransaction\\(principal, async tx =>/g) || []).length >= 3);
-  assert.match(actions, /globalAdminPrincipal\\(admin\\)/);
+  assert.ok((actions.match(/withGlobalAdminContextTransaction\(principal, async tx =>/g) || []).length >= 3);
+  assert.ok(actions.includes('globalAdminPrincipal(admin)'));
   assert.match(actions, /tx\.maintenanceAudit\.create\(/);
   assert.match(actions, /type MaintenanceFormState/);
   assert.match(actions, /confirmation/);
