@@ -174,7 +174,7 @@ test('native mobile payment preflight uses verified organization transaction con
   assert.ok(!route.includes('prisma.collectionSetup'));
   assert.ok(!route.includes('prisma.paymentRequest'));
   assert.ok(route.includes('{ id: org.id, subdomain: org.subdomain }'));
-  assert.ok(core.includes('trustedOrganization?: { id: string; subdomain: string }'));
+  assert.ok(core.includes('trustedOrganization: { id: string; subdomain: string }'));
   assert.ok(core.includes('trustedOrganization.subdomain !== cleanDepartment'));
 });
 
@@ -212,7 +212,7 @@ test('web student payment preview uses the permission-guard organization and con
   assert.ok(source.includes('tx.collection.findMany'));
   assert.ok(!source.includes('prisma.student'));
   assert.ok(!source.includes('prisma.collection'));
-  assert.ok(source.includes('String(officer.organizationId)'));
+  assert.ok(source.includes('id: String(officer.organizationId)'));
 });
 
 test('mobile pending remittance list uses the shared organization context wrapper', async () => {
