@@ -8,7 +8,7 @@
 //
 // Response shapes are additive only: app 1.0.0 reads the original fields.
 
-import type { Organization } from '@prisma/client';
+import type { Organization, Prisma } from '@prisma/client';
 import { prisma } from '@/lib/prisma';
 import { withOrganizationContextTransaction } from '@/lib/tenant-context';
 import { computeDepartmentFinancials, isVoidedRecord } from '@/lib/financials';
@@ -172,19 +172,23 @@ export function penaltyEntry(p: PenaltyRow): LedgerEntry {
 const MAX_LEDGER = 200;
 
 /** Newest-first activity across the five money tables for the org's active term. */
-export async function listLedger(org: Organization, opts: { status?: string | null; limit?: number }) {
+export async function listLedger(
+  org: Organization, opts: { status?: string | null; limit?: number },
+  transaction?: Prisma.TransactionClient,
+) {
   const limit = Math.min(MAX_LEDGER, Math.max(1, opts.limit || 100));
   const where = { organizationId: org.id, academicYear: org.activeAy, term: org.activeTerm };
   const take = limit;
-
-  const [collections, remittances, penalties, advances, cashier] =
-    await withOrganizationContextTransaction(org.id, async tx => Promise.all([
-      tx.collection.findMany({ where, orderBy: { timestamp: 'desc' }, take }),
-      tx.onlineRemittance.findMany({ where, orderBy: { timestamp: 'desc' }, take }),
-      tx.penalty.findMany({ where, orderBy: { date: 'desc' }, take }),
-      tx.cashAdvance.findMany({ where, orderBy: { dateIssued: 'desc' }, take }),
-      tx.cashierRemittance.findMany({ where, orderBy: { date: 'desc' }, take }),
-    ]));
+  const load = (tx: Prisma.TransactionClient) => Promise.all([
+    tx.collection.findMany({ where, orderBy: { timestamp: 'desc' }, take }),
+    tx.onlineRemittance.findMany({ where, orderBy: { timestamp: 'desc' }, take }),
+    tx.penalty.findMany({ where, orderBy: { date: 'desc' }, take }),
+    tx.cashAdvance.findMany({ where, orderBy: { dateIssued: 'desc' }, take }),
+    tx.cashierRemittance.findMany({ where, orderBy: { date: 'desc' }, take }),
+  ]);
+  const [collections, remittances, penalties, advances, cashier] = transaction
+    ? await load(transaction)
+    : await withOrganizationContextTransaction(org.id, load);
 
   // Convert each record only after the authorized, tenant/period-scoped reads.
   // Never silently round, replace a malformed amount with zero, or return a
@@ -246,10 +250,10 @@ export async function listLedger(org: Organization, opts: { status?: string | nu
  */
 export async function listStudents(
   org: Organization, query?: string | null, missingEmailOnly = false,
-  includePrivateEmail = false,
+  includePrivateEmail = false, transaction?: Prisma.TransactionClient,
 ) {
   const q = String(query || '').trim().slice(0, 120);
-  const students = await withOrganizationContextTransaction(org.id, async tx => tx.student.findMany({
+  const load = (tx: Prisma.TransactionClient) => tx.student.findMany({
     where: {
       organizationId: org.id,
       ...(missingEmailOnly ? { AND: [{ OR: [{ email: null }, { email: '' }] }] } : {}),
@@ -273,7 +277,8 @@ export async function listStudents(
         take: 1,
       },
     },
-  }));
+  });
+  const students = transaction ? await load(transaction) : await withOrganizationContextTransaction(org.id, load);
   // Never call an incomplete remediation result a full missing-email list.
   if (missingEmailOnly && students.length > 500) {
     throw new ApiFailure(422, 'narrow_search', 'Too many students need email registration; use the authorized paginated web Students Roster.');
@@ -332,30 +337,30 @@ function penaltiesOutstanding(rows: { studentId: string | null; studentName: str
   return { cents, students: students.size };
 }
 
-export async function dashboardSummary(org: Organization) {
+export async function dashboardSummary(org: Organization, transaction?: Prisma.TransactionClient) {
   const ay = org.activeAy;
   const term = org.activeTerm;
-  const { fin, pending, todays, penalties } = await withOrganizationContextTransaction(
-    org.id,
-    async tx => {
-      const [fin, pending, todays, penalties] = await Promise.all([
-        computeDepartmentFinancials(org.id, ay, term, tx),
-        tx.onlineRemittance.findMany({
-          where: { organizationId: org.id, academicYear: ay, term, status: 'Pending Verification' },
-          select: { amountPaid: true },
-        }),
-        tx.collection.findMany({
-          where: { organizationId: org.id, academicYear: ay, term, timestamp: { gte: startOfManilaDay() } },
-          select: { status: true, paymentType: true },
-        }),
-        tx.penalty.findMany({
-          where: { organizationId: org.id, academicYear: ay, term },
-          select: { studentId: true, studentName: true, fineAmount: true, status: true },
-        }),
-      ]);
-      return { fin, pending, todays, penalties };
-    }
-  );
+  const load = async (tx: Prisma.TransactionClient) => {
+    const [fin, pending, todays, penalties] = await Promise.all([
+      computeDepartmentFinancials(org.id, ay, term, tx),
+      tx.onlineRemittance.findMany({
+        where: { organizationId: org.id, academicYear: ay, term, status: 'Pending Verification' },
+        select: { amountPaid: true },
+      }),
+      tx.collection.findMany({
+        where: { organizationId: org.id, academicYear: ay, term, timestamp: { gte: startOfManilaDay() } },
+        select: { status: true, paymentType: true },
+      }),
+      tx.penalty.findMany({
+        where: { organizationId: org.id, academicYear: ay, term },
+        select: { studentId: true, studentName: true, fineAmount: true, status: true },
+      }),
+    ]);
+    return { fin, pending, todays, penalties };
+  };
+  const { fin, pending, todays, penalties } = transaction
+    ? await load(transaction)
+    : await withOrganizationContextTransaction(org.id, load);
   const pen = penaltiesOutstanding(penalties.map(p => ({ ...p, fineAmount: Number(p.fineAmount) })));
 
   return {
