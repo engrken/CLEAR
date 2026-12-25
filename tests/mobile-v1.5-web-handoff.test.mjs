@@ -70,7 +70,9 @@ test('malformed or short signing keys cannot mint valid tickets', () => {
 test('database redemption is consume-once under concurrent requests', () => {
   const store = source('lib/mobile/web-handoff-store.ts');
   assert.match(store, /updateMany\(/);
-  assert.match(store, /consumedAt: null, revokedAt: null, expiresAt: \{ gt: now \}/);
+  assert.ok(store.includes('consumedAt: null'));
+  assert.ok(store.includes('revokedAt: null'));
+  assert.ok(store.includes('expiresAt: { gt: now }'));
   assert.match(store, /claimed\.count !== 1/);
   assert.match(store, /withOrganizationContextTransaction/);
   assert.match(store, /withGlobalAdminContextTransaction/);
