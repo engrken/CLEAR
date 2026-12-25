@@ -949,10 +949,11 @@ export async function saveReportSettings(
   // The current user must have report-tab access in this organization.
   await requireTabAccess('tab-report', cleanDept);
 
-  const [officerName, orgId] = await Promise.all([
-    getActionUser(),
-    getOrgId(cleanDept),
-  ]);
+  const officer = await requireTabAccess('tab-report', cleanDept);
+  const orgId = String(officer.organizationId || '').trim();
+  if (!orgId) throw new Error('Department not found.');
+  const officerName = String(officer.fullName || officer.name || officer.email || 'Authorized Officer');
+  const tenantContext = financialTenantContextForOfficer(orgId, officer, 'tab-report');
 
   const schoolName = String(
     formData.get('schoolName') || ''
@@ -974,13 +975,13 @@ export async function saveReportSettings(
     throw new Error('School address must not exceed 300 characters.');
   }
 
-  const existing = await prisma.organization.findUnique({
+  const existing = await withFinancialContextTransaction(tx => tx.organization.findUnique({
     where: { id: orgId },
     select: {
       reportHeaderLeftLogo: true,
       reportHeaderRightLogo: true,
     },
-  });
+  }), tenantContext);
 
   if (!existing) {
     throw new Error('Organization not found.');
@@ -1049,7 +1050,7 @@ export async function saveReportSettings(
     newLeftUrl = await uploadHeaderImage(leftFile, 'left');
     newRightUrl = await uploadHeaderImage(rightFile, 'right');
 
-    await prisma.organization.update({
+    await withFinancialContextTransaction(tx => tx.organization.update({
       where: { id: orgId },
       data: {
         reportSchoolName: schoolName,
@@ -1062,7 +1063,7 @@ export async function saveReportSettings(
         reportHeaderRightLogo:
           newRightUrl ?? existing.reportHeaderRightLogo,
       },
-    });
+    }), tenantContext);
 
     databaseUpdated = true;
   } catch (error) {
