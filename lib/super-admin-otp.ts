@@ -60,6 +60,37 @@ function safeEqual(a: string, b: string) {
   return A.length === B.length && crypto.timingSafeEqual(A, B);
 }
 
+
+/** Revalidates and share-locks the exact database identity while issuing a code. */
+async function isIdentityStillEligible(
+  transaction: Prisma.TransactionClient,
+  identity: GlobalIdentity,
+  email: string,
+  now: Date
+): Promise<boolean> {
+  if (identity.source === 'bootstrap') {
+    return identity.id === 'bootstrap' &&
+      isConfiguredBootstrapAdminEmail(email) &&
+      isSuperAdminEmail(email);
+  }
+  if (identity.id === 'bootstrap') return false;
+  const rows = await transaction.$queryRawUnsafe<Array<{
+    id: string;
+    email: string;
+    status: string;
+    invitationExpiresAt: Date;
+  }>>(
+    'SELECT "id", "email", "status", "invitationExpiresAt" ' +
+    'FROM "GlobalSuperAdmin" WHERE "id" = $1 AND LOWER("email") = $2 FOR SHARE',
+    identity.id,
+    email
+  );
+  const account = rows[0];
+  return !!account && norm(account.email) === email &&
+    (account.status === 'Active' ||
+      (account.status === 'Pending' && account.invitationExpiresAt > now));
+}
+
 // ------------------------------------------------------------------ ISSUE
 export async function issueSuperAdminOtp(email: string) {
   const generic = { success: true as const, message: SENT_MESSAGE };
@@ -201,7 +232,7 @@ export async function verifySuperAdminOtp(
   }
 
   const digest = emailDigest(e);
-  const identity = await findEligibleIdentity(e, digest);
+  const identity = await findEligibleGlobalAdmin(e);
   if (!identity) return { ok: false, message: FAIL };
 
   const id = tokenIdentifier(digest);
