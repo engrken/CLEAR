@@ -869,7 +869,22 @@ export function withVerifiedPublicOrganizationRegistrationTransaction<TResult>(
             registration.expiresAt <= new Date() || registration.attempts > 5) {
           throw new PublicOrganizationRegistrationContextError();
         }
-        return operation(contextualTx, registration as VerifiedPublicOrganizationRegistration);
+        return withTransactionLocalTenantContext<Prisma.TransactionClient, TResult>(
+          async callback => callback(contextualTx),
+          registration.adminEmail.trim().toLowerCase(),
+          TENANT_CONTEXT_SETTING_NAMES.publicOrganizationRegistrationEmail,
+          emailTx => withTransactionLocalTenantContext<Prisma.TransactionClient, TResult>(
+            async callback => callback(emailTx),
+            registration.subdomain.trim().toLowerCase(),
+            TENANT_CONTEXT_SETTING_NAMES.publicOrganizationRegistrationSubdomain,
+            subdomainTx => withTransactionLocalTenantContext<Prisma.TransactionClient, TResult>(
+              async callback => callback(subdomainTx),
+              registration.adminEmail.trim().toLowerCase(),
+              TENANT_CONTEXT_SETTING_NAMES.publicGlobalAdminIdentityEmail,
+              scopedTx => operation(scopedTx, registration as VerifiedPublicOrganizationRegistration)
+            )
+          )
+        );
         }
       )
     ),
