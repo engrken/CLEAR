@@ -1413,3 +1413,32 @@ test('Global Super Admin OTP selector registry binds identity, purpose, admin, t
   assert.ok(otp.includes('findEligibleGlobalAdmin'));
   assert.doesNotMatch(otp, /\bprisma\./);
 });
+
+
+test('Global Admin reserved-email JSON selector supports bounded three-address batches only', async () => {
+  const emails = [
+    'a'.repeat(242) + '@bbbbbbb.com',
+    'c'.repeat(242) + '@ddddddd.com',
+    'e'.repeat(242) + '@fffffff.com',
+  ];
+  const selector = JSON.stringify(emails);
+  assert.ok(selector.length > 255 && selector.length <= 1024);
+  const fake = createFakeTransaction(selector);
+  await withTransactionLocalTenantContext(
+    async work => work(fake.transaction),
+    selector,
+    TENANT_CONTEXT_SETTING_NAMES.publicGlobalAdminIdentityEmailList,
+    async transaction => assert.equal(transaction, fake.transaction)
+  );
+  assert.equal(fake.calls[0].values[1], selector);
+
+  await assert.rejects(
+    withTransactionLocalTenantContext(
+      async work => work(createFakeTransaction('x'.repeat(1025)).transaction),
+      'x'.repeat(1025),
+      TENANT_CONTEXT_SETTING_NAMES.publicGlobalAdminIdentityEmailList,
+      async () => undefined
+    ),
+    /exceeds the supported length/
+  );
+});
