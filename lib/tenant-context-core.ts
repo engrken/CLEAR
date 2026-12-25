@@ -118,49 +118,100 @@ export async function withTransactionLocalTenantContext<
 }
 
 
+export const WORKER_SCOPE_SETTING_NAME = "app.current_worker_scope" as const;
+
+export const WORKER_CONTEXT_SCOPES = Object.freeze({
+  digitalReceiptQueue: "digital-receipt-delivery-queue",
+  automatedBackupOrganizationInventory: "automated-backup-organization-inventory",
+} as const);
+
+type WorkerContextScope = typeof WORKER_CONTEXT_SCOPES[keyof typeof WORKER_CONTEXT_SCOPES];
+
 /**
- * One narrowly scoped control-plane capability for scheduled digital-receipt
- * queue discovery. The callback may read only queue metadata from
- * DigitalReceiptDelivery (id, organizationId, status, nextAttemptAt, attempts).
- * It must not read recipient addresses, message bodies, preferences, payments,
- * students, or any other tenant table. Each candidate is then processed in a
- * separate organization-context transaction.
- *
- * A future RLS migration must add a matching policy ONLY to the queue metadata
- * scan, backed by a runtime DB role whose column grants are restricted to
- * those queue fields. This helper itself is context plumbing, not a substitute
- * for that database policy or privilege review.
+ * Installs one allowlisted worker capability for the lifetime of the current
+ * transaction. Callers must authenticate the worker before opening the scope;
+ * this setting is context plumbing, not authentication or an isolation boundary.
  */
-export async function withTransactionLocalDigitalReceiptQueueContext<
+async function withTransactionLocalWorkerContext<
+  Tx extends TenantContextTransaction,
+  TResult
+>(
+  runTransaction: TenantContextTransactionRunner<Tx>,
+  workerScope: WorkerContextScope,
+  operation: (transaction: Tx) => Promise<TResult>
+): Promise<TResult> {
+  if (!Object.values(WORKER_CONTEXT_SCOPES).includes(workerScope)) {
+    throw new Error("Unsupported worker context scope.");
+  }
+
+  return runTransaction(async transaction => {
+    const configuredRows = await transaction.$queryRawUnsafe<Array<{ worker_scope: string }>>(
+      "SELECT set_config($1, $2, true) AS worker_scope",
+      WORKER_SCOPE_SETTING_NAME,
+      workerScope
+    );
+    if (configuredRows[0]?.worker_scope !== workerScope) {
+      throw new Error("PostgreSQL did not confirm the requested worker scope.");
+    }
+
+    const verificationRows = await transaction.$queryRawUnsafe<Array<{ worker_scope: string | null }>>(
+      "SELECT current_setting($1, true) AS worker_scope",
+      WORKER_SCOPE_SETTING_NAME
+    );
+    if (verificationRows[0]?.worker_scope !== workerScope) {
+      throw new Error("PostgreSQL did not retain the requested worker scope.");
+    }
+
+    return operation(transaction);
+  });
+}
+
+/**
+ * Narrow capability for scheduled digital-receipt queue discovery. The
+ * callback may read only queue metadata from DigitalReceiptDelivery
+ * (id, organizationId, status, nextAttemptAt, attempts), never message content
+ * or other tenant tables. Every candidate is reloaded under its organization.
+ *
+ * Future RLS must pair this scope with a dedicated runtime role and column
+ * grants limited to those queue fields. This helper is not a substitute for
+ * database policies or privilege separation.
+ */
+export function withTransactionLocalDigitalReceiptQueueContext<
   Tx extends TenantContextTransaction,
   TResult
 >(
   runTransaction: TenantContextTransactionRunner<Tx>,
   operation: (transaction: Tx) => Promise<TResult>
 ): Promise<TResult> {
-  const settingName = "app.current_worker_scope";
-  const workerScope = "digital-receipt-delivery-queue";
+  return withTransactionLocalWorkerContext(
+    runTransaction,
+    WORKER_CONTEXT_SCOPES.digitalReceiptQueue,
+    operation
+  );
+}
 
-  return runTransaction(async transaction => {
-    const configuredRows = await transaction.$queryRawUnsafe<Array<{ worker_scope: string }>>(
-      "SELECT set_config($1, $2, true) AS worker_scope",
-      settingName,
-      workerScope
-    );
-    if (configuredRows[0]?.worker_scope !== workerScope) {
-      throw new Error("PostgreSQL did not confirm the digital-receipt queue worker scope.");
-    }
-
-    const verificationRows = await transaction.$queryRawUnsafe<Array<{ worker_scope: string | null }>>(
-      "SELECT current_setting($1, true) AS worker_scope",
-      settingName
-    );
-    if (verificationRows[0]?.worker_scope !== workerScope) {
-      throw new Error("PostgreSQL did not retain the digital-receipt queue worker scope.");
-    }
-
-    return operation(transaction);
-  });
+/**
+ * Narrow capability for scheduled backup organization discovery. The caller
+ * must authenticate the cron request before invoking this helper. The callback
+ * may select only Organization.id and Organization.subdomain; all backup
+ * contents must be loaded later in a separate organization-context transaction.
+ *
+ * Future RLS must pair this exact scope with a dedicated runtime role whose
+ * Organization column grants expose only id and subdomain. This helper is
+ * context plumbing, not authentication or a substitute for those controls.
+ */
+export function withTransactionLocalAutomatedBackupOrganizationInventoryContext<
+  Tx extends TenantContextTransaction,
+  TResult
+>(
+  runTransaction: TenantContextTransactionRunner<Tx>,
+  operation: (transaction: Tx) => Promise<TResult>
+): Promise<TResult> {
+  return withTransactionLocalWorkerContext(
+    runTransaction,
+    WORKER_CONTEXT_SCOPES.automatedBackupOrganizationInventory,
+    operation
+  );
 }
 
 
