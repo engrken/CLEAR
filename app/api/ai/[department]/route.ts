@@ -68,6 +68,7 @@ export async function POST(request: NextRequest, context: { params: Promise<{ de
   try {
     const admitted = await reserveAiRequest({
       organizationId: access.organization.id,
+      officerId: access.officer.id,
       officerEmail: access.officer.email,
       tier: access.organization.tier,
     });
