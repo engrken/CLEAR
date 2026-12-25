@@ -23,6 +23,10 @@ function financeBody(raw, name) {
   const end = source.indexOf('\n}\n', bodyStart);
   assert.ok(bodyStart > start && end > bodyStart, `Cannot extract finance engine ${name}`);
   return source.slice(bodyStart, end)
+    // The mobile mirror accepts a transaction client named db; normalize only
+    // the client variable so the comparison still asserts identical accounting logic.
+    .replace(/\\bdb\\./g, 'prisma.')
+    .replace(/getPeriodLedger\\(db,/g, 'getPeriodLedger(prisma,')
     .split('\n')
     .filter(line => {
       const s = line.trim();
@@ -30,7 +34,7 @@ function financeBody(raw, name) {
         !s.startsWith('unpaidPackageStudents:') &&
         s !== 'periodLedger,';
     })
-    .map(line => line.trim().replace(/\s+/g, ' '))
+    .map(line => line.trim().replace(/\\s+/g, ' '))
     .join('\n');
 }
 
@@ -39,6 +43,8 @@ test('Mobile accounting math matches authenticated web finance engine exactly', 
   const mobile = readFileSync(path.join(root, 'lib/financials.ts'), 'utf8');
   assert.ok(mobile.includes("import { manilaDateInput } from '@/lib/clear-timezone';"),
     'Mobile period dates must use Philippine time, not UTC string splitting.');
+  assert.ok(mobile.includes('db: Prisma.TransactionClient = prisma'),
+    'Mobile financial calculations must accept the verified transaction client.');
   assert.equal(
     financeBody(mobile, 'computeDepartmentFinancials'),
     financeBody(web, 'getDepartmentFinancials'),
