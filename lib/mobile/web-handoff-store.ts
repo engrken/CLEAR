@@ -36,16 +36,22 @@ export async function consumeWebHandoffTicket(ticket: string, signingKey: string
       const now = new Date();
       // Lock the source session and its current tenant identity before locking
       // the handoff row. Issuance takes the same lock order, avoiding deadlocks.
-      const locked = await tx.$queryRaw<Array<{ id: string }>>`
-        SELECT ms."id"
-        FROM "MobileSession" AS ms
-        JOIN "TenantUser" AS tu
-          ON tu."organizationId" = ms."organizationId" AND tu."id" = ms."tenantUserId"
-        JOIN "Organization" AS org ON org."id" = ms."organizationId"
-        WHERE ms."id" = ${candidate.mobileSessionId}
-          AND ms."organizationId" = ${candidate.organizationId}
-          AND ms."tenantUserId" = ${candidate.principalId}
-        FOR SHARE OF ms, tu, org
+      // Keep the same lock order as ticket issuance and the officer
+      // mutation paths: Organization -> TenantUser -> MobileSession.
+      const organizationLock = await tx.$queryRaw<Array<{ id: string }>>`
+        SELECT "id" FROM "Organization" WHERE "id" = ${candidate.organizationId} FOR SHARE
+      `;
+      const userLock = await tx.$queryRaw<Array<{ id: string }>>`
+        SELECT "id" FROM "TenantUser"
+        WHERE "id" = ${candidate.principalId} AND "organizationId" = ${candidate.organizationId}
+        FOR SHARE
+      `;
+      const sessionLock = await tx.$queryRaw<Array<{ id: string }>>`
+        SELECT "id" FROM "MobileSession"
+        WHERE "id" = ${candidate.mobileSessionId}
+          AND "organizationId" = ${candidate.organizationId}
+          AND "tenantUserId" = ${candidate.principalId}
+        FOR SHARE
       `;
 
       const claimed = await tx.mobileWebHandoff.updateMany({
@@ -62,7 +68,7 @@ export async function consumeWebHandoffTicket(ticket: string, signingKey: string
         },
         data: { consumedAt: now },
       });
-      if (claimed.count !== 1 || locked.length !== 1) return null;
+      if (claimed.count !== 1 || organizationLock.length !== 1 || userLock.length !== 1 || sessionLock.length !== 1) return null;
 
       const session = await tx.mobileSession.findFirst({
         where: {
