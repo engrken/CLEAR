@@ -1,5 +1,5 @@
 import 'server-only';
-import { Prisma, type TenantUser } from '@prisma/client';
+import { Prisma } from '@prisma/client';
 import { prisma } from './prisma';
 import { hasTabAccess } from './roles';
 import {
@@ -376,7 +376,7 @@ export function withPublicDepartmentOtpThrottleContextTransaction<TResult>(
 
 export type PublicDepartmentOtpUserCandidate = {
   organization: PublicMobileOrganization;
-  user: TenantUser | null;
+  userId: string | null;
 };
 
 /** Read-only exact department slug + keyed email candidate lookup for OTP flows. */
@@ -396,16 +396,17 @@ export async function findPublicDepartmentOtpUserCandidate(
       async callback => callback(transaction),
       normalizedEmailHash,
       TENANT_CONTEXT_SETTING_NAMES.publicDepartmentOtpEmailHash,
-      async scopedTransaction => ({
-        organization,
-        user: await scopedTransaction.tenantUser.findFirst({
+      async scopedTransaction => {
+        const candidate = await scopedTransaction.tenantUser.findFirst({
           where: {
             organizationId: organization.id,
             email: { equals: normalizedEmail, mode: 'insensitive' },
             status: 'Active',
           },
-        }),
-      })
+          select: { id: true },
+        });
+        return { organization, userId: candidate?.id ?? null };
+      }
     )
   );
 }
