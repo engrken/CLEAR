@@ -18,8 +18,14 @@ const TENANT_TRANSACTION_OPTIONS = {
  * organizationId must come from a server-authenticated, verified tenant context.
  * All work must use the supplied tx client.
  *
- * This is not an isolation boundary until reviewed RLS policies are installed.
- * It is intentionally not wired into existing application flows yet.
+ * This helper installs context but does not authenticate its caller. The
+ * caller must derive the organization ID from a verified session or trusted
+ * system-worker selection and revalidate any user/worker authority before
+ * accessing protected rows. It is not a database isolation boundary until
+ * reviewed RLS policies and least-privilege grants are installed.
+ *
+ * Current uses include mobile session/data transactions, tenant-scoped worker
+ * processing, per-organization backup export, and other reviewed tenant flows.
  */
 export function withOrganizationContextTransaction<TResult>(
   organizationId: string,
