@@ -202,3 +202,23 @@ test('mobile remittance detail remains limited to the current active accounting 
   assert.ok(block.includes('academicYear: org.activeAy'));
   assert.ok(block.includes('term: org.activeTerm'));
 });
+
+
+test('web student payment preview uses the permission-guard organization and context transaction', async () => {
+  const { readFileSync } = await import('node:fs');
+  const source = readFileSync(new URL('../../app/department/[department]/(protected)/collections/actions.ts', import.meta.url), 'utf8');
+  assert.ok(source.includes('withOrganizationContextTransaction(organizationId'));
+  assert.ok(source.includes('tx.student.findFirst'));
+  assert.ok(source.includes('tx.collection.findMany'));
+  assert.ok(!source.includes('prisma.student'));
+  assert.ok(!source.includes('prisma.collection'));
+  assert.ok(source.includes('String(officer.organizationId)'));
+});
+
+test('mobile pending remittance list uses the shared organization context wrapper', async () => {
+  const { readFileSync } = await import('node:fs');
+  const source = readFileSync(new URL('../../app/api/mobile/orgs/[org]/remittances/pending/route.ts', import.meta.url), 'utf8');
+  assert.ok(source.includes('withOrganizationContextTransaction(org.id'));
+  assert.ok(source.includes('tx.onlineRemittance.findMany'));
+  assert.ok(!source.includes('prisma.onlineRemittance'));
+});
