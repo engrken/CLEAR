@@ -1,6 +1,10 @@
 // lib/super-admin.ts
 import 'server-only';
-import { prisma } from '@/lib/prisma';
+import {
+  findPublicGlobalAdminIdentityCandidate,
+  findPublicGlobalAdminSessionCandidate,
+  findPublicReservedGlobalAdminEmails
+} from '@/lib/super-admin-identity-context';
 import { isBootstrapAdminEnabled, matchesConfiguredBootstrapEmail } from '@/lib/bootstrap-admin-policy';
 
 // Environment-configured break-glass identity, with an explicit disable switch.
@@ -16,6 +20,9 @@ export function isSuperAdminEmail(email?: string | null): boolean {
 export const normalizeGlobalAdminEmail = (value: unknown) =>
   String(value ?? '').trim().toLowerCase();
 
+const isValidGlobalAdminEmail = (email: string) =>
+  email.length <= 254 && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email);
+
 export type GlobalIdentity = {
   id: string;
   email: string;
@@ -27,7 +34,7 @@ export type GlobalIdentity = {
 export async function findEligibleGlobalAdmin(email: string):
   Promise<GlobalIdentity | null> {
   const clean = normalizeGlobalAdminEmail(email);
-  if (!clean) return null;
+  if (!isValidGlobalAdminEmail(clean)) return null;
   if (isConfiguredBootstrapAdminEmail(clean)) {
     if (!isSuperAdminEmail(clean)) return null;
     return {
@@ -35,7 +42,7 @@ export async function findEligibleGlobalAdmin(email: string):
       sessionVersion: 1, source: 'bootstrap',
     };
   }
-  const row = await prisma.globalSuperAdmin.findUnique({ where: { email: clean } });
+  const row = await findPublicGlobalAdminIdentityCandidate(clean);
   if (!row || (row.status !== 'Active' && row.status !== 'Pending')) return null;
   if (row.status === 'Pending' && row.invitationExpiresAt <= new Date()) return null;
   return { id: row.id, email: row.email, fullName: row.fullName,
@@ -49,18 +56,15 @@ export async function isGlobalSuperAdminEmail(email: string): Promise<boolean> {
 /**
  * Minimal identity-registry lookup used only to prevent a reserved global
  * administrator email from being registered or promoted as a tenant officer.
- * It returns matching email strings only; it is not a general global-admin
- * data access capability and must not be used for tenant business queries.
+ * It returns matching email strings only; each candidate is selected through
+ * the exact transaction-local email selector, never by directory enumeration.
  */
 export async function findReservedGlobalAdminEmails(values: readonly unknown[]): Promise<Set<string>> {
   const emails = [...new Set(values.map(normalizeGlobalAdminEmail).filter(Boolean))];
   if (emails.length === 0) return new Set();
   const reserved = new Set(emails.filter(isConfiguredBootstrapAdminEmail));
-  const rows = await prisma.globalSuperAdmin.findMany({
-    where: { email: { in: emails } },
-    select: { email: true },
-  });
-  for (const row of rows) reserved.add(normalizeGlobalAdminEmail(row.email));
+  const rows = await findPublicReservedGlobalAdminEmails(emails);
+  for (const email of rows) reserved.add(normalizeGlobalAdminEmail(email));
   return reserved;
 }
 
@@ -76,20 +80,19 @@ export async function verifyGlobalAdminSession(user: {
   globalAdminId?: string | null; globalAdminVersion?: number | null;
 }): Promise<GlobalIdentity | null> {
   const email = normalizeGlobalAdminEmail(user.email);
-  if (!email || String(user.role || '').replace(/[\s_-]/g, '').toLowerCase() !== 'superadmin') return null;
+  if (!isValidGlobalAdminEmail(email) ||
+      String(user.role || '').replace(/[\s_-]/g, '').toLowerCase() !== 'superadmin') return null;
   if (isConfiguredBootstrapAdminEmail(email)) {
     if (!isSuperAdminEmail(email)) return null;
     if (user.globalAdminId && user.globalAdminId !== 'bootstrap') return null;
     return { id: 'bootstrap', email, fullName: 'Primary Super Admin',
       sessionVersion: 1, source: 'bootstrap' };
   }
-  if (!user.globalAdminId || !Number.isSafeInteger(user.globalAdminVersion)) return null;
-  const row = await prisma.globalSuperAdmin.findUnique({
-    where: { id: user.globalAdminId },
-    select: { id: true, email: true, fullName: true, status: true, sessionVersion: true },
-  });
-  if (!row || row.email !== email || row.status !== 'Active' ||
-      row.sessionVersion !== user.globalAdminVersion) return null;
-  return { id: row.id, email, fullName: row.fullName,
+  const id = typeof user.globalAdminId === 'string' ? user.globalAdminId.trim() : '';
+  const sessionVersion = user.globalAdminVersion;
+  if (!id || typeof sessionVersion !== 'number' || !Number.isSafeInteger(sessionVersion)) return null;
+  const row = await findPublicGlobalAdminSessionCandidate({ id, email, sessionVersion });
+  if (!row) return null;
+  return { id: row.id, email: row.email, fullName: row.fullName,
     sessionVersion: row.sessionVersion, source: 'database' };
 }
