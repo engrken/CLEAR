@@ -192,7 +192,7 @@ export async function saveTenantUser(formData: {
   const tabsToSave = validateAllowedTabs(formData.allowedTabs, role);
   const tabsJsonString = JSON.stringify(tabsToSave);
 
-  await withFinancialContextTransaction(async tx => {
+  const updatingExisting = await withFinancialContextTransaction(async tx => {
   // If updating, the target account MUST belong to this organization.
   const targetUser = targetId
     ? await tx.tenantUser.findFirst({
@@ -304,13 +304,14 @@ export async function saveTenantUser(formData: {
   }
 
   await tx.systemLog.create({ data: { organizationId, user: String((await auth())?.user?.email || 'Admin'), action: targetUser ? 'UPDATE_TENANT_USER' : 'CREATE_TENANT_USER', details: `${email}: role=${role}, status=${status}` } });
-  }, financialTenantContextForOfficer(organizationId, access, "tab-users"));
+
+    return Boolean(targetUser);  }, financialTenantContextForOfficer(organizationId, access, "tab-users"));
 
   revalidatePath(`/department/${department}/users`);
 
   return {
     success: true,
-    message: targetUser
+    message: updatingExisting
       ? 'User record updated successfully.'
       : 'User record created successfully.',
   };
