@@ -7,6 +7,7 @@ import { prisma } from '@/lib/prisma';
 import { isSuperAdminEmail, isReservedGlobalAdminEmail, verifyGlobalAdminSession } from '@/lib/super-admin';
 import { PRESET_ROLE_TABS, parseAllowedTabs } from '@/lib/role-permissions';
 import { assertTenantSessionScope } from '@/lib/tenant-session-scope';
+import { financialTenantContextForMember, withFinancialContextTransaction } from '@/lib/financial-transaction';
 
 export { isSuperAdminEmail, isReservedGlobalAdminEmail, PRESET_ROLE_TABS, parseAllowedTabs };
 
@@ -89,9 +90,16 @@ async function loadAccess(department: string) {
   assertTenantSessionScope(sessionUser.organizationId, org.id);
 
   // Role and tab scope MUST come from a currently active tenant database record.
-  const member = await prisma.tenantUser.findFirst({
-    where: { organizationId: org.id, email: { equals: email, mode: 'insensitive' }, status: 'Active' },
-  });
+  const tenantUserId = String(sessionUser.id || '').trim();
+  if (!tenantUserId) throw new Error('403 Forbidden: A tenant-bound session is required.');
+  const member = await withFinancialContextTransaction(tx => tx.tenantUser.findFirst({
+    where: {
+      id: tenantUserId,
+      organizationId: org.id,
+      email: { equals: email, mode: 'insensitive' },
+      status: 'Active',
+    },
+  }), financialTenantContextForMember(org.id, { id: tenantUserId }));
   if (!member) throw new Error('403 Forbidden: You do not belong to this organization.');
   const tabs = parseAllowedTabs(member.allowedTabs).filter(tab => ALL_TABS.has(tab));
   return {
