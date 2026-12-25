@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
@@ -340,7 +341,6 @@ test('global administrator context fails closed when PostgreSQL does not confirm
 });
 
 test('global administrator control-plane transactions revalidate and lock the principal before mutations', async () => {
-  const { readFileSync } = await import('node:fs');
   const context = readFileSync(new URL('../../lib/tenant-context.ts', import.meta.url), 'utf8');
   const actions = readFileSync(new URL('../../app/dashboard/provisions/super-admin-actions.ts', import.meta.url), 'utf8');
   const provisionActions = readFileSync(new URL('../../app/dashboard/provisions/actions.ts', import.meta.url), 'utf8');
@@ -1241,7 +1241,7 @@ test('Global Mobile Session bootstrap is read-only and revalidates the bearer se
   assert.ok(context.includes('findPublicGlobalMobileSessionCandidate'));
   assert.ok(context.includes("SET TRANSACTION READ ONLY"));
   assert.ok(context.includes('TENANT_CONTEXT_SETTING_NAMES.publicGlobalMobileSessionTokenHash'));
-  assert.doesNotMatch(session, /\\bprisma\\./);
+  assert.doesNotMatch(session, /\bprisma\./);
   assert.ok(session.includes('findPublicGlobalMobileSessionCandidate(hashToken(token))'));
   assert.ok(session.includes('withGlobalAdminContextTransaction'));
   assert.ok(session.includes('FROM "GlobalMobileSession"'));
