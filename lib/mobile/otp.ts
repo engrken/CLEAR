@@ -13,8 +13,8 @@
 import 'server-only';
 import crypto from 'node:crypto';
 import type { Organization, TenantUser } from '@prisma/client';
-import { prisma } from '@/lib/prisma';
-import { issueDepartmentOtp, verifyDepartmentOtp } from '@/lib/department-otp';
+import { departmentOtpEmailHash, issueDepartmentOtp, verifyDepartmentOtp } from '@/lib/department-otp';
+import { withPublicDepartmentOtpContextTransaction } from '@/lib/tenant-context';
 import { isReservedGlobalAdminEmail } from '@/lib/super-admin';
 import { demoReviewerCode } from '@/lib/demo-reviewer';
 import { ApiFailure } from '@/lib/mobile/http';
@@ -30,13 +30,27 @@ function departmentOtpDigest(code: string, userId: string) {
 }
 
 async function issueDemoReviewerCode(org: Pick<Organization, 'id'>, email: string, code: string) {
-  const user = await prisma.tenantUser.findFirst({
-    where: { organizationId: org.id, email: { equals: email, mode: 'insensitive' }, status: 'Active' },
-  });
-  if (!user) return;
-  await prisma.tenantUser.update({
-    where: { id: user.id },
-    data: { otpCode: departmentOtpDigest(code, user.id), otpExpires: new Date(Date.now() + TTL_MS), otpAttempts: 0 },
+  const normalizedEmail = String(email || '').trim().toLowerCase();
+  const identityHash = departmentOtpEmailHash(normalizedEmail);
+  await withPublicDepartmentOtpContextTransaction({
+    purpose: 'demo-reviewer',
+    organizationId: org.id,
+    emailHash: identityHash,
+  }, async tx => {
+    const user = await tx.tenantUser.findFirst({
+      where: { organizationId: org.id, email: { equals: normalizedEmail, mode: 'insensitive' }, status: 'Active' },
+      select: { id: true },
+    });
+    if (!user) return;
+    await withPublicDepartmentOtpContextTransaction({
+      purpose: 'demo-reviewer',
+      organizationId: org.id,
+      userId: user.id,
+      emailHash: identityHash,
+    }, scopedTx => scopedTx.tenantUser.updateMany({
+      where: { id: user.id, organizationId: org.id, email: { equals: normalizedEmail, mode: 'insensitive' }, status: 'Active' },
+      data: { otpCode: departmentOtpDigest(code, user.id), otpExpires: new Date(Date.now() + TTL_MS), otpAttempts: 0 },
+    }));
   });
 }
 
