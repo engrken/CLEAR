@@ -59,17 +59,9 @@ async function requireSetupOrganization(department: string) {
 
   const user = await requireTabAccess("tab-setup", cleanDepartment);
 
-  const organization = await prisma.organization.findUnique({
-    where: { subdomain: cleanDepartment },
-    select: {
-      id: true,
-      subdomain: true,
-    },
-  });
-
-  if (!organization) {
-    throw new Error("Department organization not found.");
-  }
+  const organizationId = String(user.organizationId || "").trim();
+  if (!organizationId) throw new Error("Department organization not found.");
+  const organization = { id: organizationId, subdomain: cleanDepartment };
 
   const actor = user as unknown as {
     fullName?: string | null;
