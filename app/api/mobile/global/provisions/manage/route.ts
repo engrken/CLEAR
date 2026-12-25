@@ -2,7 +2,7 @@ import { revalidatePath } from 'next/cache';
 import { handler, preflight, readJson, ApiFailure } from '@/lib/mobile/http';
 import { requireGlobalMobileAdmin } from '@/lib/mobile/global-session';
 import { requireAndroidProvisioningPreview, asProvisioningApiFailure } from '@/lib/mobile/provisioning-policy';
-import { prisma } from '@/lib/prisma';
+import { withGlobalAdminContextTransaction } from '@/lib/tenant-context';
 import {
   updateOrganizationStatusCore,
   updateOrganizationTierCore,
