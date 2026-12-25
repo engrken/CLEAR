@@ -240,3 +240,34 @@ test('officer mobile bearer bootstrap is exact, read-only and revalidated under 
   assert.ok(session.includes("normalizeDepartmentSlug(orgSlug)"));
   assert.ok(session.includes("hasTabAccess(officer.role, officer.allowedTabs, tab)"));
 });
+
+
+test('public mobile organization bootstrap exposes only one active slug and keeps public reads inside the same read-only transaction', () => {
+  const core = source('lib/tenant-context-core.ts');
+  const context = source('lib/tenant-context.ts');
+  const data = source('lib/mobile/data.ts');
+  const fees = source('lib/mobile/fee-items.ts');
+  const profileRoute = source('app/api/mobile/orgs/[org]/route.ts');
+  const feesRoute = source('app/api/mobile/orgs/[org]/fees/route.ts');
+  assert.ok(core.includes('app.current_public_mobile_organization_slug'));
+  assert.ok(context.includes('withPublicMobileOrganizationContextTransaction'));
+  assert.ok(context.includes('findPublicMobileOrganizationBySlug'));
+  const helperStart = context.indexOf('export async function withPublicMobileOrganizationContextTransaction');
+  const helperEnd = context.indexOf('export async function findPublicMobileOrganizationBySlug', helperStart);
+  const helper = context.slice(helperStart, helperEnd);
+  assert.ok(helper.includes("SET TRANSACTION READ ONLY"));
+  assert.ok(helper.includes("subdomain: normalizedSlug, status: 'Active'"));
+  for (const field of ['id', 'subdomain', 'name', 'status', 'type', 'logo', 'activeAy', 'activeTerm']) {
+    assert.ok(helper.includes(field));
+  }
+  assert.ok(data.includes('findPublicMobileOrganizationBySlug(slug)'));
+  assert.doesNotMatch(data.slice(data.indexOf('export async function getOrgOr404'), data.indexOf('export async function isPeriodClosed')), /\bprisma\./);
+  assert.ok(data.includes('transaction?: Prisma.TransactionClient'));
+  assert.ok(profileRoute.includes('withPublicMobileOrganizationContextTransaction'));
+  assert.ok(profileRoute.includes('isPeriodClosed(found.id, found.activeAy, found.activeTerm, tx)'));
+  assert.ok(feesRoute.includes('withPublicMobileOrganizationContextTransaction'));
+  assert.ok(feesRoute.includes('listMobileFeeItems(organization, tx)'));
+  assert.ok(fees.includes('transaction?: Prisma.TransactionClient'));
+  assert.ok(fees.includes('tx.collectionSetup.findMany'));
+  assert.doesNotMatch(fees, /\bprisma\.collectionSetup/);
+});
