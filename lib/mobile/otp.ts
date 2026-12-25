@@ -14,7 +14,7 @@ import 'server-only';
 import crypto from 'node:crypto';
 import type { Organization, TenantUser } from '@prisma/client';
 import { departmentOtpEmailHash, issueDepartmentOtp, verifyDepartmentOtp } from '@/lib/department-otp';
-import { withPublicDepartmentOtpContextTransaction } from '@/lib/tenant-context';
+import { withPublicDepartmentOtpContextInTransaction, withPublicDepartmentOtpContextTransaction } from '@/lib/tenant-context';
 import { isReservedGlobalAdminEmail } from '@/lib/super-admin';
 import { demoReviewerCode } from '@/lib/demo-reviewer';
 import { ApiFailure } from '@/lib/mobile/http';
@@ -42,7 +42,7 @@ async function issueDemoReviewerCode(org: Pick<Organization, 'id'>, email: strin
       select: { id: true },
     });
     if (!user) return;
-    await withPublicDepartmentOtpContextTransaction({
+    await withPublicDepartmentOtpContextInTransaction(tx, {
       purpose: 'demo-reviewer',
       organizationId: org.id,
       userId: user.id,
