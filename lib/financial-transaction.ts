@@ -8,7 +8,7 @@ import {
 } from "@/lib/tenant-context-core";
 
 export type FinancialTenantAuthority =
-  | { kind: "tenant-user"; tenantUserId: string; requiredTab: string }
+  | { kind: "tenant-user"; tenantUserId: string; requiredTab?: string }
   | { kind: "global-admin"; globalAdminId: string; email: string; sessionVersion: number }
   | { kind: "public" };
 
@@ -21,6 +21,19 @@ export type FinancialTenantContext = {
  * Build a transaction authority only from a server-side permission guard or
  * the already authenticated mobile officer guard. Never pass request fields.
  */
+/** Build a membership-only authority for self-service tenant actions that do not require a module tab. */
+export function financialTenantContextForMember(
+  organizationId: string,
+  member: { id?: string | null },
+): FinancialTenantContext {
+  const tenantUserId = String(member.id || "").trim();
+  if (!tenantUserId) throw new Error("An authenticated organization member is required.");
+  return {
+    organizationId,
+    authority: { kind: "tenant-user", tenantUserId },
+  };
+}
+
 export function financialTenantContextForOfficer(
   organizationId: string,
   officer: {
@@ -80,8 +93,8 @@ async function revalidateFinancialAuthority(
       },
       select: { id: true, role: true, allowedTabs: true }
     });
-    if (!officer || !hasTabAccess(officer.role, officer.allowedTabs, authority.requiredTab)) {
-      throw new Error("Tenant officer permission changed; sign in again before retrying this financial operation.");
+    if (!officer || (authority.requiredTab && !hasTabAccess(officer.role, officer.allowedTabs, authority.requiredTab))) {
+      throw new Error("Tenant officer permission changed; sign in again before retrying this tenant operation.");
     }
     return;
   }
