@@ -82,12 +82,16 @@ export function withMobileOfficerContextTransaction<TResult>(
       allowedTabs: string;
       organizationStatus: string;
       organizationSubdomain: string;
+      organizationActiveAy: string;
+      organizationActiveTerm: string;
     }>>`
       SELECT
         officer_row."role" AS "officerRole",
         officer_row."allowedTabs" AS "allowedTabs",
         organization_row."status" AS "organizationStatus",
-        organization_row."subdomain" AS "organizationSubdomain"
+        organization_row."subdomain" AS "organizationSubdomain",
+        organization_row."activeAy" AS "organizationActiveAy",
+        organization_row."activeTerm" AS "organizationActiveTerm"
       FROM "MobileSession" AS session_row
       INNER JOIN "TenantUser" AS officer_row
         ON officer_row."id" = session_row."tenantUserId"
@@ -110,6 +114,10 @@ export function withMobileOfficerContextTransaction<TResult>(
     if (!isOrganizationActive({ status: current.organizationStatus }) ||
         current.organizationSubdomain !== context.org.subdomain) {
       throw new ApiFailure(403, 'forbidden', 'This department is no longer active or no longer matches the signed-in organization.');
+    }
+    if (current.organizationActiveAy !== context.org.activeAy ||
+        current.organizationActiveTerm !== context.org.activeTerm) {
+      throw new ApiFailure(409, 'conflict', 'The active academic period changed. Refresh the finance review.');
     }
 
     const required = requiredTabs === null
