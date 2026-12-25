@@ -677,6 +677,78 @@ export class PublicOrganizationRegistrationContextError extends Error {
   }
 }
 
+export type PublicRemittancePurpose = 'submit' | 'rate-limit';
+
+/**
+ * Bind a public remittance action to one organization and a fixed purpose.
+ * This is not authentication. Public callers may submit only through the
+ * Active-organization lookup followed by the public financial submission
+ * flow; database policy and limited runtime grants remain mandatory.
+ */
+export function withPublicRemittanceContextInTransaction<TResult>(
+  transaction: Prisma.TransactionClient,
+  organizationIdInput: string,
+  purpose: PublicRemittancePurpose,
+  operation: (transaction: Prisma.TransactionClient) => Promise<TResult>,
+): Promise<TResult> {
+  const organizationId = String(organizationIdInput || '').trim();
+  if (!organizationId || organizationId.length > 255 ||
+      !['submit', 'rate-limit'].includes(purpose)) {
+    throw new Error('A valid public remittance organization and purpose are required.');
+  }
+
+  const runOnSameTransaction = <T>(callback: (tx: Prisma.TransactionClient) => Promise<T>) =>
+    callback(transaction);
+  return withTransactionLocalTenantContext<Prisma.TransactionClient, TResult>(
+    runOnSameTransaction,
+    purpose,
+    TENANT_CONTEXT_SETTING_NAMES.publicRemittancePurpose,
+    purposeTx => withTransactionLocalTenantContext<Prisma.TransactionClient, TResult>(
+      runOnSameTransaction,
+      organizationId,
+      TENANT_CONTEXT_SETTING_NAMES.publicRemittanceOrganizationId,
+      scopedTx => operation(scopedTx)
+    )
+  );
+}
+
+/**
+ * The public payment-proof rate limit may mutate exactly one HMAC/IP-derived
+ * AuthThrottle key under one organization. The caller computes this key from
+ * a trusted ingress IP and the server-resolved organization ID.
+ */
+export function withPublicRemittanceThrottleContextTransaction<TResult>(
+  organizationId: string,
+  throttleKey: string,
+  operation: (transaction: Prisma.TransactionClient) => Promise<TResult>,
+  options: { timeoutMs?: number; maxWaitMs?: number } = {},
+): Promise<TResult> {
+  const key = String(throttleKey || '').trim();
+  const timeout = options.timeoutMs ?? 10_000;
+  const maxWait = options.maxWaitMs ?? 5_000;
+  if (!/^public_remit_[A-Za-z0-9_-]{1,128}_[a-f0-9]{32}$/.test(key) ||
+      !Number.isInteger(timeout) || timeout < 1_000 || timeout > 30_000 ||
+      !Number.isInteger(maxWait) || maxWait < 1_000 || maxWait > 30_000) {
+    throw new Error('A valid public remittance throttle key is required.');
+  }
+
+  return prisma.$transaction(async tx =>
+    withPublicRemittanceContextInTransaction(tx, organizationId, 'rate-limit', scopedTx =>
+      withTransactionLocalTenantContext<Prisma.TransactionClient, TResult>(
+        async callback => callback(scopedTx),
+        key,
+        TENANT_CONTEXT_SETTING_NAMES.publicRemittanceThrottleKey,
+        keyTx => operation(keyTx)
+      )
+    ), {
+      timeout,
+      maxWait,
+      isolationLevel: Prisma.TransactionIsolationLevel.Serializable,
+    }
+  );
+}
+
+
 export type PublicOrganizationRegistrationRequestPrincipal = {
   adminEmail: string;
   subdomain: string;
