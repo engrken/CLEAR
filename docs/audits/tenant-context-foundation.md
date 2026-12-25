@@ -29,11 +29,13 @@ There are distinct transaction capabilities, and they must not be interchanged:
 
 The global-admin transaction is a control-plane scope, not a tenant identity and not a substitute for ordinary organization membership. Do not synthesize TenantUser records or allow an absent organization setting to imply global access.
 
+The tenant User Management page uses the ordinary organization/financial context for its tenant-user directory and revalidates the current active admin role inside that transaction. A genuine Global Super Admin uses the separate global-admin context when inspecting a selected tenant's directory. The reserved-global-admin email collision check is centralized as a narrow identity-registry helper returning only matching email addresses; it is not permission to read arbitrary global-admin records.
+
 ### Global control-plane adoption in this branch
 
 The global-admin context now wraps the administrator lifecycle and selected provisioning operations, mobile global tenant listing/create/manage operations, the read-only mobile overview, mobile maintenance reads/writes, and the web provisioning dashboard, administrator directory, security-audit page and maintenance console. The web entity portal's Super Admin directory read also uses this context. The maintenance status helper accepts the current transaction client so policy computation does not escape to root Prisma.
 
-The entity-session bootstrap now reloads the tenant administrator and Organization through a financial organization-context transaction. Its Global Super Admin path returns the verified global ID/version, which is revalidated again by the entity portal's global transaction.
+The entity-session bootstrap now reloads the tenant administrator and Organization through a financial organization-context transaction. Its Global Super Admin path returns the verified global ID/version, which is revalidated again by the entity portal's global transaction. The entity portal's single-tenant primary-organization read also uses the tenant member context.
 
 Some narrow cross-scope identity checks remain deliberately separate: global session verification and reserved-global-admin email collision checks are authentication/identity-registry operations, not permission to query arbitrary tenant business data. The public active-organization directory is intentionally public. The Entity Portal's non-default school-group listing is a different shared group entitlement and still needs a purpose-built group context before RLS; a single-organization GUC must not be treated as authority to read sibling tenants.
 
