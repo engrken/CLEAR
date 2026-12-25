@@ -285,3 +285,56 @@ export function withGlobalAdminContextTransaction<TResult>(
     }
   );
 }
+
+
+/**
+ * Installs a narrowly scoped child-entity provisioning intent into an
+ * already-authorized parent-organization transaction. The organization ID and
+ * group must be derived/revalidated from the active parent member in that same
+ * transaction; groupName must be selected by the operation's policy and
+ * checked for eligibility before sibling records are queried.
+ *
+ * This scope exists only for the one child-provisioning unit of work. Future
+ * RLS policies must combine the group, parent ID, operation intent and
+ * resulting child ID; the group GUC alone must never grant arbitrary writes.
+ */
+export async function setOrganizationGroupProvisioningContextInTransaction(
+  transaction: Prisma.TransactionClient,
+  input: {
+    parentOrganizationId: string;
+    schoolGroup: string;
+    childOrganizationId?: string | null;
+  }
+): Promise<void> {
+  const parentOrganizationId = String(input.parentOrganizationId || '').trim();
+  const schoolGroup = String(input.schoolGroup || '').trim();
+  const childOrganizationId = String(input.childOrganizationId || '').trim();
+  if (!parentOrganizationId || !schoolGroup || schoolGroup.length > 255 ||
+      childOrganizationId.length > 255) {
+    throw new Error('A valid parent organization and group are required for child provisioning.');
+  }
+
+  const entries = [
+    [TENANT_CONTEXT_SETTING_NAMES.organizationGroup, schoolGroup],
+    [TENANT_CONTEXT_SETTING_NAMES.organizationGroupParent, parentOrganizationId],
+    [TENANT_CONTEXT_SETTING_NAMES.organizationGroupChild, childOrganizationId],
+    [TENANT_CONTEXT_SETTING_NAMES.organizationGroupWriteIntent, 'child-entity-provisioning'],
+  ] as const;
+  for (const [settingName, value] of entries) {
+    const configured = await transaction.$queryRawUnsafe<Array<{ setting_value: string }>>(
+      'SELECT set_config($1, $2, true) AS setting_value',
+      settingName,
+      value
+    );
+    if (configured[0]?.setting_value !== value) {
+      throw new Error('PostgreSQL did not confirm the child-provisioning transaction context.');
+    }
+    const verified = await transaction.$queryRawUnsafe<Array<{ setting_value: string | null }>>(
+      'SELECT current_setting($1, true) AS setting_value',
+      settingName
+    );
+    if (verified[0]?.setting_value !== value) {
+      throw new Error('PostgreSQL did not retain the child-provisioning transaction context.');
+    }
+  }
+}
