@@ -1,6 +1,7 @@
 import 'server-only';
 import { prisma } from '@/lib/prisma';
 import type { Prisma } from '@prisma/client';
+import { withPublicMaintenanceStateContextTransaction } from '@/lib/tenant-context';
 import { effectivePolicy, strongestScheduledWindow, combinePolicyWithScheduled,
   type MaintenanceMode, type MaintenanceSnapshot } from './rules';
 
@@ -18,7 +19,10 @@ export async function maintenanceForTenant(
   const now = new Date();
   const client = tx ?? prisma;
   const [rows, windows] = await Promise.all([
-    client.maintenancePolicy.findMany({ where: { scopeKey: { in: keys } } }),
+    client.maintenancePolicy.findMany({
+      where: { scopeKey: { in: keys } },
+      select: { scopeKey: true, mode: true, reason: true, expiresAt: true, updatedAt: true },
+    }),
     client.maintenanceNotice.findMany({
       where: { scopeKey: { in: keys }, state: 'SCHEDULED',
         mode: { in: ['READ_ONLY', 'FULL'] },
@@ -37,32 +41,34 @@ export async function maintenanceForTenant(
 }
 
 export async function maintenancePublicState(tenant?: string | null) {
-  const status = await maintenanceForTenant(tenant);
-  const now = new Date();
-  const notices = await prisma.maintenanceNotice.findMany({
-    where: { scopeKey: { in: ['GLOBAL', ...(tenant ? ['tenant:' + tenant] : [])] },
-      state: 'SCHEDULED', endsAt: { gt: now },
-      startsAt: { lt: new Date(now.getTime() + 30 * 86400000) } },
-    orderBy: [{ startsAt: 'asc' }, { id: 'asc' }],
-    take: 12,
-    select: { id: true, title: true, message: true, startsAt: true, endsAt: true,
-      updatedAt: true, version: true, scopeKey: true },
+  return withPublicMaintenanceStateContextTransaction(tenant, async tx => {
+    const status = await maintenanceForTenant(tenant, tx);
+    const now = new Date();
+    const notices = await tx.maintenanceNotice.findMany({
+      where: { scopeKey: { in: ['GLOBAL', ...(tenant ? ['tenant:' + tenant] : [])] },
+        state: 'SCHEDULED', endsAt: { gt: now },
+        startsAt: { lt: new Date(now.getTime() + 30 * 86400000) } },
+      orderBy: [{ startsAt: 'asc' }, { id: 'asc' }],
+      take: 12,
+      select: { id: true, title: true, message: true, startsAt: true, endsAt: true,
+        updatedAt: true, version: true, scopeKey: true },
+    });
+    return {
+      mode: status.mode,
+      reason: status.reason.slice(0, 240),
+      scope: status.scope === 'GLOBAL' ? 'GLOBAL' : 'TENANT',
+      effectiveUntil: status.expiresAt?.toISOString() ?? null,
+      lastChangedAt: status.updatedAt?.toISOString() ?? null,
+      serverTime: now.toISOString(),
+      notices: notices.map(n => ({
+        id: n.id, title: n.title, message: n.message,
+        startsAt: n.startsAt.toISOString(), endsAt: n.endsAt.toISOString(),
+        updatedAt: n.updatedAt.toISOString(), revision: n.version,
+        scope: n.scopeKey === 'GLOBAL' ? 'GLOBAL' : 'TENANT',
+        state: n.startsAt <= now ? 'ACTIVE' : 'UPCOMING',
+      })),
+    };
   });
-  return {
-    mode: status.mode,
-    reason: status.reason.slice(0, 240),
-    scope: status.scope === 'GLOBAL' ? 'GLOBAL' : 'TENANT',
-    effectiveUntil: status.expiresAt?.toISOString() ?? null,
-    lastChangedAt: status.updatedAt?.toISOString() ?? null,
-    serverTime: now.toISOString(),
-    notices: notices.map(n => ({
-      id: n.id, title: n.title, message: n.message,
-      startsAt: n.startsAt.toISOString(), endsAt: n.endsAt.toISOString(),
-      updatedAt: n.updatedAt.toISOString(), revision: n.version,
-      scope: n.scopeKey === 'GLOBAL' ? 'GLOBAL' : 'TENANT',
-      state: n.startsAt <= now ? 'ACTIVE' : 'UPCOMING',
-    })),
-  };
 }
 
 /** Server-side tenant-targeted write gate for provisioning, including Global
@@ -80,6 +86,7 @@ export async function assertMaintenanceWritesAllowed(
   const client = tx ?? prisma;
   const rows = await client.maintenancePolicy.findMany({
     where: { scopeKey: { in: keys } },
+    select: { scopeKey: true, mode: true, reason: true, expiresAt: true, updatedAt: true },
   });
   const windows = await client.maintenanceNotice.findMany({
     where: { scopeKey: { in: keys }, state: 'SCHEDULED',
