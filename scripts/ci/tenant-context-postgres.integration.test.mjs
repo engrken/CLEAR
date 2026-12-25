@@ -262,7 +262,6 @@ test('transaction-local organization context enforces synthetic RLS and clears o
         'group-a', 'org-a4', 'missing write intent must fail'
       ));
     });
-    });
   } finally {
     await prisma.$executeRawUnsafe('DROP TABLE IF EXISTS public.organization_group_context_probe').catch(() => {});
     await prisma.$disconnect();
