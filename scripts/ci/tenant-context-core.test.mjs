@@ -13,7 +13,7 @@ function createFakeTransaction(configuredValue = 'org-a') {
   const calls = [];
   let currentValue = null;
   const transaction = {
-    async $queryRawUnsafe(sql) {
+    async $queryRawUnsafe(sql, ...values) {
       calls.push({ sql, values });
       if (sql.includes('set_config')) {
         currentValue = configuredValue;
@@ -322,7 +322,7 @@ test('global administrator context is bound and verified on the same transaction
 
 test('global administrator context fails closed when PostgreSQL does not confirm identity', async () => {
   const transaction = {
-    async $queryRawUnsafe(sql, ...values) {
+    async $queryRawUnsafe(sql) {
       if (sql.includes('set_config')) return [{ global_admin_id: 'different-admin' }];
       return [{ global_admin_id: null }];
     }
