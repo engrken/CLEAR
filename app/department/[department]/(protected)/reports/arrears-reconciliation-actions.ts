@@ -1,8 +1,8 @@
 "use server";
 
 import { Prisma } from "@prisma/client";
-import { prisma } from "@/lib/prisma";
 import { requireTabAccess } from "@/lib/permissions";
+import { withFinancialContextTransaction, financialTenantContextForOfficer } from "@/lib/financial-transaction";
 import { configurationForYear, isValidPeriod, type CalendarByYear } from "@/lib/academic-periods";
 import { listHistoricalDebts, olderThan, type HistoricalDebt } from "@/lib/student-arrears";
 import { decodeStudentDue, activeCollectibleDue } from "@/app/department/[department]/(protected)/collectibles/due-link";
@@ -75,17 +75,20 @@ export async function generateArrearsReconciliationReport(
   const officer = await requireTabAccess("tab-reports", slug);
   const actor = clean(officer.fullName || officer.name || officer.email) || "Authorized Officer";
 
-  const organization = await prisma.organization.findUnique({
-    where: { subdomain: slug },
-    select: { id: true, name: true, activeAy: true, activeTerm: true },
-  });
-  if (!organization) throw new Error("Department not found.");
+  const organizationId = String(officer.organizationId || "").trim();
+  if (!organizationId) throw new Error("Department not found.");
 
   const asOfAY = clean(asOfAYInput);
   const asOfTerm = clean(asOfTermInput);
   if (!asOfAY || !asOfTerm) throw new Error("Select the reporting academic year and period.");
 
-  return prisma.$transaction(async (tx) => {
+  return withFinancialContextTransaction(async (tx) => {
+    const organization = await tx.organization.findUnique({
+      where: { id: organizationId },
+      select: { id: true, name: true, activeAy: true, activeTerm: true },
+    });
+    if (!organization) throw new Error("Department not found.");
+
     const calendarRows = await tx.academicPeriodConfig.findMany({
       where: { organizationId: organization.id },
       select: { academicYear: true, mode: true, includeSummer: true },
@@ -364,5 +367,8 @@ export async function generateArrearsReconciliationReport(
         incompleteCount,
       },
     };
-  }, { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead, timeout: 20000 });
+  }, financialTenantContextForOfficer(organizationId, officer, "tab-reports"), {
+    isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead,
+    timeoutMs: 20_000,
+  });
 }
