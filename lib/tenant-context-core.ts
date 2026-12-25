@@ -26,11 +26,6 @@ export const TENANT_CONTEXT_SETTING_NAMES = Object.freeze({
   publicGlobalAdminOtpEmailHash: "app.current_public_global_admin_otp_email_hash",
   publicGlobalAdminOtpAdminId: "app.current_public_global_admin_otp_admin_id",
   publicGlobalAdminOtpTokenIdentifier: "app.current_public_global_admin_otp_token_identifier",
-  publicGlobalAdminOtpThrottleKey: "app.current_public_global_admin_otp_throttle_key",
-  publicGlobalAdminOtpPurpose: "app.current_public_global_admin_otp_purpose",
-  publicGlobalAdminOtpEmailHash: "app.current_public_global_admin_otp_email_hash",
-  publicGlobalAdminOtpAdminId: "app.current_public_global_admin_otp_admin_id",
-  publicGlobalAdminOtpTokenIdentifier: "app.current_public_global_admin_otp_token_identifier",
   publicGlobalAdminOtpThrottleKey: "app.current_public_global_admin_otp_throttle_key"
 } as const);
 
