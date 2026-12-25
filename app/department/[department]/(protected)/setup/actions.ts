@@ -374,6 +374,7 @@ export async function updateEntityLogo(formData: FormData) {
   const {
     organization,
     cleanDepartment,
+    officerIdentity,
   } = await requireSetupOrganization(org.subdomain);
 
   if (organization.id !== org.id) {
@@ -464,7 +465,7 @@ export async function reverseRollover(
   transferId: string,
   reason: string
 ) {
-  const { cleanDepartment, organization, officerName } = await requireSetupOrganization(department);
+  const { cleanDepartment, organization, officerName, officerIdentity } = await requireSetupOrganization(department);
   const id = String(transferId || "").trim();
   const explanation = String(reason || "").trim();
   if (!id || explanation.length < 5 || explanation.length > 1000) {
