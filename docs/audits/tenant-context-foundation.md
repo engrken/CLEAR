@@ -20,27 +20,39 @@ The finance path retains important transaction semantics:
 
 ## Authority and enforcement boundary
 
-There are multiple context entry points with different guarantees:
-- `withOrganizationContextTransaction` sets and verifies the tenant setting, but does not by itself revalidate the caller's principal or permission.
-- `withOrganizationPrincipalContextInTransaction` can set context and revalidate the active organization, tenant user and required tab on an already-open transaction.
-- Financial wrappers perform their own same-transaction authority revalidation.
+There are distinct transaction capabilities, and they must not be interchanged:
 
-Some migrated paths still depend on an outer web/mobile authorization guard before calling the generic context wrapper. That is useful transition plumbing, but it is **not sufficient evidence for RLS readiness**. Before enabling policies, each path must prove how the organization selector is authenticated and how the active principal, membership, role/tab, organization state and any session revocation are revalidated in the transaction that reads or writes protected rows. Do not assume that setting a PostgreSQL GUC alone filters queries.
+- `withOrganizationContextTransaction` sets and verifies `app.current_organization_id`. It does not authenticate the caller.
+- `withOrganizationPrincipalContextInTransaction` revalidates an active organization, tenant user and required tab inside an existing transaction.
+- `withFinancialTransaction` and `withFinancialContextTransaction` preserve finance-specific authority, Serializable retry and existing transaction semantics.
+- `withGlobalAdminContextTransaction` uses the separate `app.current_global_admin_id` setting. It requires explicit `globalAdminId`, email and positive `sessionVersion`; database-backed admins are read and locked with `FOR SHARE` and revalidated for email, active status and version before the callback. The bootstrap principal is accepted only when both the explicit bootstrap enable switch and configured super-admin email match.
+
+The global-admin transaction is a control-plane scope, not a tenant identity and not a substitute for ordinary organization membership. Do not synthesize TenantUser records or allow an absent organization setting to imply global access.
+
+### Global control-plane adoption in this branch
+
+The global-admin context now wraps the administrator lifecycle and selected provisioning operations, mobile global tenant listing/create/manage operations, the read-only mobile overview, mobile maintenance reads/writes, and the web provisioning dashboard, administrator directory, security-audit page and maintenance console. The web entity portal's Super Admin directory read also uses this context. The maintenance status helper accepts the current transaction client so policy computation does not escape to root Prisma.
+
+The entity-session bootstrap now reloads the tenant administrator and Organization through a financial organization-context transaction. Its Global Super Admin path returns the verified global ID/version, which is revalidated again by the entity portal's global transaction.
+
+Some narrow cross-scope identity checks remain deliberately separate: global session verification and reserved-global-admin email collision checks are authentication/identity-registry operations, not permission to query arbitrary tenant business data. The public active-organization directory is intentionally public. The Entity Portal's non-default school-group listing is a different shared group entitlement and still needs a purpose-built group context before RLS; a single-organization GUC must not be treated as authority to read sibling tenants.
+
+Some migrated tenant paths still rely on an outer web/mobile guard before calling the generic organization-context wrapper. Before enabling RLS, each path must prove how the organization selector is authenticated and how active membership, role/tab, organization state and session revocation are revalidated in the transaction that reads/writes protected rows. A PostgreSQL GUC alone does not filter queries.
 
 ## Isolated CI proof
 
-The PostgreSQL integration test is restricted to the GitHub Actions PostgreSQL 16 disposable service and refuses remote database hosts. Its synthetic table uses forced RLS and a restricted fixture role to test two-organization read isolation, allowed same-organization writes, cross-organization write denial, missing-context denial, single-connection pool reuse and context cleanup after commit/rollback.
-
-This synthetic test validates the context primitive, not every migrated application route or the Production runtime role.
+The PostgreSQL integration test is restricted to the GitHub Actions PostgreSQL 16 disposable service and refuses remote database hosts. It uses forced RLS and a restricted fixture role to test two-organization reads/writes, cross-organization denial, missing-context denial, one-connection pool reuse and cleanup after commit/rollback. A second forced-RLS fixture tests the distinct global-admin GUC for two-admin visibility, missing-context denial and pool cleanup. These are synthetic policy proofs, not Production runtime-role certification or proof that every migrated application path is complete.
 
 ## Remaining work before enforcement
 
-- Complete an exact call-site review of all 73 API routes, 26 action-named modules, inline/page-local actions, raw SQL, nested writes and callbacks.
-- Define a narrowly scoped web/mobile identity bootstrap followed by same-transaction revalidation. Do not solve bootstrap by granting ordinary tenant traffic broad access to identity or global tables.
-- Keep Global Super Admin, provisioning, maintenance, auth/OTP, backup/restore, health and other control-plane operations on explicit separately audited capabilities.
-- The backup cron still enumerates organizations and exports multiple tenants. The digital-receipt worker still has cross-organization queue claim/scan/follow-up work. Give these workers bounded, least-privilege system capabilities, then process tenant-owned follow-up under each tenant context while preserving retry and idempotency.
-- Review scalar and polymorphic ownership links, including penalty/online-remittance student references, arrear obligation references and mobile handoff principal/session IDs.
-- Expand isolated two-organization tests to all sensitive operations, including upsert/update/delete, raw SQL, relation mismatches, bootstrap, backup/restore, receipt workers, Serializable retry, rollback and allowed/denied global-admin operations.
+- Complete the exact call-site review of all 73 API routes, 26 action-named modules, inline/page-local actions, raw SQL, nested writes and integration callbacks.
+- Design the non-default Entity Portal school-group scope. Its current shared group listing is not equivalent to an ordinary single-organization context and must not be grandfathered into tenant RLS.
+- Keep identity bootstrap exceptions narrow: Global Super Admin OTP/session verification, reserved-global-admin email collision checks, login/registration/recovery/OTP and public active-organization directory lookups must be documented as their own identity/public capabilities, not broad application bypasses.
+- Review the remaining web/mobile paths that still use generic organization context after an outer guard; convert them to same-transaction principal revalidation where feasible.
+- Complete raw-SQL and polymorphic/scalar ownership review, including penalty/online-remittance student IDs, arrear obligation IDs, mobile handoff principal/session IDs and maintenance scope keys.
+- Expand restricted-role tests for the remaining sensitive operations, group-scope semantics, all update/delete/upsert paths, nested relation mismatches, bootstrap/revocation, backup/restore, receipt workers, Serializable retry and allowed/denied Global Super Admin operations.
+
+Backup export/restore now read and write tenant rows in per-organization context transactions. The automated backup worker retains a narrowly scoped Organization enumeration step; the digital-receipt worker uses metadata-only global queue discovery followed by per-organization content and status handling. Preserve those least-privilege boundaries and do not broaden them into arbitrary global tenant access.
 
 ## Deliberately excluded
 
