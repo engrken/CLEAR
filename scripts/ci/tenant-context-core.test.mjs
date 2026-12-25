@@ -913,7 +913,7 @@ test('CLEAR global-admin control-plane read pages and mobile overview use verifi
   assert.ok(groupContext.includes('member.organization.schoolGroup'));
   assert.ok(groupContext.includes('TENANT_CONTEXT_SETTING_NAMES.organizationGroup'));
   assert.ok(groupContext.includes("['admin', 'administrator']"));
-  assert.ok(groupContext.includes("schoolGroup === 'default-school'"));
+  assert.ok(groupContext.includes("schoolGroup.toLowerCase() === 'default-school'"));
 });
 
 test('Entity Portal child provisioning uses one verified tenant transaction for all DB work', async () => {
