@@ -7,9 +7,10 @@ import { put, del } from '@vercel/blob';
 import { prisma } from '@/lib/prisma';
 import { revalidatePath } from 'next/cache';
 import { auth } from '@/auth';
-import { requireTabAccess, isReservedGlobalAdminEmail } from '@/lib/permissions';
+import { requireTabAccess, requireTenantMember, isReservedGlobalAdminEmail } from '@/lib/permissions';
 import { financialTenantContextForOfficer, withFinancialContextTransaction } from '@/lib/financial-transaction';
 import { verifyGlobalAdminSession } from '@/lib/super-admin';
+import { withOrganizationContextTransaction, withGlobalAdminOrganizationContextTransaction, globalAdminPrincipalFromSession } from '@/lib/tenant-context';
 import { assertTenantSessionScope } from '@/lib/tenant-session-scope';
 import { money as roundMoney } from '@/lib/utils';
 import { allocateLegacyPackageCents } from '@/lib/legacy-package-allocation';
@@ -52,17 +53,10 @@ function normalizeItemKey(val: unknown) {
 // ORGANIZATION / TENANT GUARDS
 // =========================================================================
 
-async function resolveOrganizationId(department: string) {
-  const org = await prisma.organization.findUnique({
-    where: { subdomain: normalizeDepartment(department) },
-    select: { id: true },
-  });
-
-  if (!org) throw new Error('Department organization not found.');
-  return org.id;
-}
-
 async function requireOrganizationAccess(organizationId: string) {
+  const normalizedOrganizationId = String(organizationId || '').trim();
+  if (!normalizedOrganizationId) throw new Error('Department organization not found.');
+
   const session = await auth();
   const sessionUser = session?.user as {
     id?: string;
@@ -80,8 +74,6 @@ async function requireOrganizationAccess(organizationId: string) {
     throw new Error('401 Unauthorized: Session expired or missing email.');
   }
 
-  // Do not elevate access based only on an email address or a JWT role claim.
-  // Super Admin sessions must be verified against the current global admin record.
   const validSuperAdmin = Boolean(await verifyGlobalAdminSession({
     email,
     role: sessionUser?.role,
@@ -90,9 +82,18 @@ async function requireOrganizationAccess(organizationId: string) {
   }));
 
   if (validSuperAdmin) {
+    const organization = await withGlobalAdminOrganizationContextTransaction(
+      globalAdminPrincipalFromSession(sessionUser),
+      normalizedOrganizationId,
+      tx => tx.organization.findUnique({
+        where: { id: normalizedOrganizationId },
+        select: { id: true },
+      })
+    );
+    if (!organization) throw new Error('Department organization not found.');
     return {
       id: sessionUser?.id || 'superadmin',
-      organizationId,
+      organizationId: normalizedOrganizationId,
       fullName: sessionUser?.name || sessionUser?.fullName || 'Super Admin',
       email,
       role: 'SuperAdmin',
@@ -103,35 +104,27 @@ async function requireOrganizationAccess(organizationId: string) {
     };
   }
 
-  // A reserved privileged identity with an invalid admin session is never
-  // allowed to fall back to a tenant membership.
   if (await isReservedGlobalAdminEmail(email)) {
     throw new Error('403 Forbidden: Invalid Super Admin session.');
   }
 
-  // Always scope tenant membership to the requested organization, and reject
-  // a session whose original organization differs from the target tenant.
-  assertTenantSessionScope(sessionUser?.organizationId, organizationId);
+  assertTenantSessionScope(sessionUser?.organizationId, normalizedOrganizationId);
 
-  const user = await prisma.tenantUser.findFirst({
-    where: {
-      organizationId,
-      email: { equals: email, mode: 'insensitive' },
-      status: 'Active',
-    },
-  });
+  const user = await withOrganizationContextTransaction(normalizedOrganizationId, tx =>
+    tx.tenantUser.findFirst({
+      where: {
+        organizationId: normalizedOrganizationId,
+        email: { equals: email, mode: 'insensitive' },
+        status: 'Active',
+      },
+    })
+  );
 
   if (!user) {
     throw new Error('403 Forbidden: You do not have access to this department.');
   }
 
   return user;
-}
-
-async function getOrgId(department: string) {
-  const orgId = await resolveOrganizationId(department);
-  await requireOrganizationAccess(orgId);
-  return orgId;
 }
 
 // =========================================================================
@@ -333,8 +326,12 @@ export async function updateMyEmail(department: string, newEmail: string) {
   const sessionUser = (await auth())?.user as { email?: string } | undefined;
   if (!sessionUser?.email) throw new Error('Unauthorized: No active session found.');
 
-  const organizationId = await getOrgId(cleanDept);
-  const access = await requireOrganizationAccess(organizationId);
+  const access = await requireTenantMember(cleanDept);
+  if (access.isSuper) {
+    throw new Error('Global Super Admin accounts do not have tenant officer email profiles.');
+  }
+  const organizationId = String(access.organizationId || '').trim();
+  if (!organizationId) throw new Error('Department organization not found.');
   const currentEmail = sessionUser.email.trim().toLowerCase();
   const cleanNewEmail = String(newEmail || '').trim().toLowerCase();
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanNewEmail)) {
