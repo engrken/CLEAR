@@ -112,7 +112,7 @@ export async function GET(req: Request) {
         version: '1.0',
         exportedAt: exportedAtInstant.toISOString(),
         exportedAtManila: formatManilaDateTime24(exportedAtInstant),
-        organization: org,
+        organization,
         metrics: {
           studentsCount: students.length,
           collectionsCount: collections.length,
