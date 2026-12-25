@@ -126,6 +126,21 @@ test('transaction-local organization context enforces synthetic RLS and clears o
         "CREATE POLICY public_mobile_directory_probe_policy ON pg_temp.public_mobile_directory_probe USING (current_setting('app.current_public_organization_directory_purpose', true) = 'mobile-public-directory' AND status = 'Active')"
       );
 
+      await transaction.$executeRawUnsafe(
+        'CREATE TEMP TABLE global_mobile_session_schema_probe (id text NOT NULL, private_payload text NOT NULL) ON COMMIT PRESERVE ROWS'
+      );
+      await transaction.$executeRawUnsafe(
+        "INSERT INTO pg_temp.global_mobile_session_schema_probe (id, private_payload) VALUES ('__clear_diag_never_exists__', 'private session material')"
+      );
+      await transaction.$executeRawUnsafe(
+        'GRANT SELECT (id) ON global_mobile_session_schema_probe TO clear_tenant_context_runtime_test'
+      );
+      await transaction.$executeRawUnsafe('ALTER TABLE pg_temp.global_mobile_session_schema_probe ENABLE ROW LEVEL SECURITY');
+      await transaction.$executeRawUnsafe('ALTER TABLE pg_temp.global_mobile_session_schema_probe FORCE ROW LEVEL SECURITY');
+      await transaction.$executeRawUnsafe(
+        "CREATE POLICY global_mobile_session_schema_probe_policy ON pg_temp.global_mobile_session_schema_probe USING (current_setting('app.current_schema_probe_purpose', true) = 'global-mobile-session-schema-probe' AND id = current_setting('app.current_schema_probe_global_mobile_session_id', true))"
+      );
+
       await transaction.$executeRawUnsafe('DROP TABLE IF EXISTS public.organization_group_context_probe');
       await transaction.$executeRawUnsafe(
         'CREATE TABLE public.organization_group_context_probe (group_id text NOT NULL, organization_id text NOT NULL, label text NOT NULL)'
@@ -447,6 +462,58 @@ test('transaction-local organization context enforces synthetic RLS and clears o
     }, { maxWait: 10_000, timeout: 15_000 });
     assert.deepEqual(unscopedDirectory, [],
       'Missing directory purpose must expose no public organization rows.');
+
+    const schemaProbe = await prisma.$transaction(async transaction => {
+      await transaction.$executeRawUnsafe('SET TRANSACTION READ ONLY');
+      return withTransactionLocalTenantContext(
+        async work => work(transaction),
+        'global-mobile-session-schema-probe',
+        'app.current_schema_probe_purpose',
+        async purposeTransaction => withTransactionLocalTenantContext(
+          async work => work(purposeTransaction),
+          '__clear_diag_never_exists__',
+          'app.current_schema_probe_global_mobile_session_id',
+          async scopedTransaction => {
+            await scopedTransaction.$executeRawUnsafe('SET LOCAL ROLE clear_tenant_context_runtime_test');
+            return scopedTransaction.$queryRawUnsafe(
+              "SELECT id FROM pg_temp.global_mobile_session_schema_probe WHERE id = '__clear_diag_never_exists__'"
+            );
+          }
+        )
+      );
+    }, { maxWait: 10_000, timeout: 15_000 });
+    assert.deepEqual(schemaProbe, [{ id: '__clear_diag_never_exists__' }]);
+
+    await assert.rejects(prisma.$transaction(async transaction => {
+      await transaction.$executeRawUnsafe('SET TRANSACTION READ ONLY');
+      return withTransactionLocalTenantContext(
+        async work => work(transaction),
+        'global-mobile-session-schema-probe',
+        'app.current_schema_probe_purpose',
+        async purposeTransaction => withTransactionLocalTenantContext(
+          async work => work(purposeTransaction),
+          '__clear_diag_never_exists__',
+          'app.current_schema_probe_global_mobile_session_id',
+          async scopedTransaction => {
+            await scopedTransaction.$executeRawUnsafe('SET LOCAL ROLE clear_tenant_context_runtime_test');
+            return scopedTransaction.$queryRawUnsafe(
+              'SELECT private_payload FROM pg_temp.global_mobile_session_schema_probe'
+            );
+          }
+        )
+      );
+    }, { maxWait: 10_000, timeout: 15_000 }), /permission denied/i,
+    'Schema diagnostic must not read GlobalMobileSession payload columns.');
+
+    const unscopedSchemaProbe = await prisma.$transaction(async transaction => {
+      await transaction.$executeRawUnsafe('SET TRANSACTION READ ONLY');
+      await transaction.$executeRawUnsafe('SET LOCAL ROLE clear_tenant_context_runtime_test');
+      return transaction.$queryRawUnsafe(
+        "SELECT id FROM pg_temp.global_mobile_session_schema_probe WHERE id = '__clear_diag_never_exists__'"
+      );
+    }, { maxWait: 10_000, timeout: 15_000 });
+    assert.deepEqual(unscopedSchemaProbe, [],
+      'Missing schema-probe purpose and ID must expose no session rows.');
 
     const parentOrganizationId = '11111111-1111-4111-8111-111111111111';
     const childOrganizationId = '22222222-2222-4222-8222-222222222222';
