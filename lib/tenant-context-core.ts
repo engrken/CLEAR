@@ -184,9 +184,10 @@ export async function setTransactionLocalOrganizationGroupProvisioningContext(
   const schoolGroup = String(input.schoolGroup || "").trim();
   const childOrganizationId = String(input.childOrganizationId || "").trim();
   const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
-  if (!uuidPattern.test(parentOrganizationId) || !uuidPattern.test(childOrganizationId) ||
+  if (!uuidPattern.test(parentOrganizationId) ||
+      (childOrganizationId && !uuidPattern.test(childOrganizationId)) ||
       !schoolGroup || schoolGroup.length > 255) {
-    throw new Error("A valid parent organization, child organization UUID and school group are required.");
+    throw new Error("A valid parent organization, optional child organization UUID and school group are required.");
   }
 
   const [activeParent] = await transaction.$queryRawUnsafe<Array<{ parent_organization_id: string | null }>>(
