@@ -1041,3 +1041,25 @@ test('CLEAR Global Mobile maintenance and cross-tenant read APIs use explicit gl
   assert.ok(remittances.includes('tx.onlineRemittance.findMany'));
   assert.ok(!remittances.includes('prisma.'));
 });
+
+
+test('CLEAR child-entity provisioning uses purpose-bound parent/group/child context within the parent tenant transaction', async () => {
+  const { readFileSync } = await import('node:fs');
+  const core = readFileSync(new URL('../../lib/tenant-context-core.ts', import.meta.url), 'utf8');
+  const wrapper = readFileSync(new URL('../../lib/tenant-context.ts', import.meta.url), 'utf8');
+  const action = readFileSync(new URL('../../app/dashboard/entity/actions.ts', import.meta.url), 'utf8');
+  assert.ok(core.includes('ORGANIZATION_GROUP_PROVISIONING_INTENT = "child-entity-provisioning"'));
+  assert.ok(core.includes('setTransactionLocalOrganizationGroupProvisioningContext'));
+  assert.ok(core.includes('app.current_organization_group_parent_id'));
+  assert.ok(core.includes('app.current_organization_group_child_id'));
+  assert.ok(core.includes('app.current_organization_group_write_intent'));
+  assert.ok(core.includes('activeParent?.parent_organization_id !== parentOrganizationId'));
+  assert.ok(core.includes('(childOrganizationId && !uuidPattern.test(childOrganizationId))'));
+  assert.ok(wrapper.includes('setOrganizationGroupProvisioningContextInTransaction'));
+  assert.ok(action.includes('financialTenantContextForMember(session.organizationId, { id: session.tenantUserId })'));
+  assert.ok((action.match(/setOrganizationGroupProvisioningContextInTransaction\(tx,/g) || []).length === 2);
+  assert.ok(action.indexOf('setOrganizationGroupProvisioningContextInTransaction(tx') < action.indexOf('const groupAlreadyExists'));
+  assert.ok(action.indexOf('const newOrganization = await tx.organization.create') < action.indexOf('childOrganizationId: newOrganization.id'));
+  assert.ok(action.indexOf('childOrganizationId: newOrganization.id') < action.indexOf('await tx.tenantUser.create'));
+  assert.ok(!action.includes('prisma.'));
+});
