@@ -799,6 +799,47 @@ test('CLEAR global-admin transaction context is distinct, row-locked, and sessio
   assert.ok(wrapper.includes('GlobalAdminPrincipalContextError'));
 });
 
+test('CLEAR global-admin control-plane read pages and mobile overview use verified global context', async () => {
+  const { readFileSync } = await import('node:fs');
+  const read = path => readFileSync(new URL('../../' + path, import.meta.url), 'utf8');
+  const context = read('lib/tenant-context.ts');
+  const maintenanceService = read('lib/maintenance/service.ts');
+  const provisions = read('app/dashboard/provisions/page.tsx');
+  const admins = read('app/dashboard/provisions/administrators/page.tsx');
+  const audit = read('app/dashboard/provisions/security-audit/page.tsx');
+  const maintenance = read('app/dashboard/provisions/maintenance/page.tsx');
+  const mobileOverview = read('app/api/mobile/global/overview/route.ts');
+
+  assert.ok(context.includes('globalAdminPrincipalFromSession'));
+  assert.ok(context.includes('session?.globalAdminId'));
+  assert.ok(context.includes('session?.globalAdminVersion'));
+  assert.ok(!context.includes('session?.id ||'));
+  assert.ok(!context.includes('globalAdminVersion ?? 1'));
+
+  for (const [name, source] of [
+    ['provisioning dashboard', provisions],
+    ['global administrator directory', admins],
+    ['security audit page', audit],
+    ['maintenance control page', maintenance],
+  ]) {
+    assert.ok(source.includes('globalAdminPrincipalFromSession'), name);
+    assert.ok(source.includes('withGlobalAdminContextTransaction(principal'), name);
+    assert.ok(!source.includes('prisma.'), name + ' must not bypass the global context wrapper');
+  }
+  assert.ok(maintenance.includes('maintenanceForTenant(null, tx)'));
+  assert.ok(maintenanceService.includes('tx?: Prisma.TransactionClient'));
+  assert.ok(maintenanceService.includes('const client = tx ?? prisma'));
+  assert.ok(maintenanceService.includes('client.maintenancePolicy.findMany'));
+  assert.ok(maintenanceService.includes('client.maintenanceNotice.findMany'));
+
+  assert.ok(mobileOverview.includes('requireGlobalMobileAdmin(req)'));
+  assert.ok(mobileOverview.includes('withGlobalAdminContextTransaction(principal'));
+  assert.ok(!mobileOverview.includes('prisma.'));
+  assert.ok(mobileOverview.includes('tx.organization.findMany'));
+  assert.ok(mobileOverview.includes('tx.globalSuperAdmin.groupBy'));
+  assert.ok(mobileOverview.includes('tx.tenantUser.groupBy'));
+});
+
 test('CLEAR global admin lifecycle, provisioning and maintenance mutations use global context not root Prisma', async () => {
   const { readFileSync } = await import('node:fs');
   const lifecycle = readFileSync(new URL('../../app/dashboard/provisions/super-admin-actions.ts', import.meta.url), 'utf8');
