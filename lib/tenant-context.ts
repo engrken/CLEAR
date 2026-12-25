@@ -90,6 +90,45 @@ export async function findPublicActiveOrganizationAccessCandidate(
 }
 
 
+export function listPublicMobileOrganizationDirectory(excludeSubdomain?: string | null) {
+  const excluded = typeof excludeSubdomain === 'string' ? excludeSubdomain.trim().toLowerCase() : '';
+  if (excluded && !/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(excluded)) {
+    throw new Error('Invalid public directory exclusion selector.');
+  }
+
+  return prisma.$transaction(async transaction => {
+    await transaction.$executeRawUnsafe('SET TRANSACTION READ ONLY');
+    return withTransactionLocalTenantContext<Prisma.TransactionClient, Array<{
+      subdomain: string;
+      name: string;
+      type: string;
+      logo: string | null;
+      activeAy: string;
+      activeTerm: string;
+    }>>(
+      async callback => callback(transaction),
+      'mobile-public-directory',
+      TENANT_CONTEXT_SETTING_NAMES.publicOrganizationDirectoryPurpose,
+      scopedTransaction => scopedTransaction.organization.findMany({
+        where: {
+          status: 'Active',
+          ...(excluded ? { subdomain: { not: excluded } } : {}),
+        },
+        select: {
+          subdomain: true,
+          name: true,
+          type: true,
+          logo: true,
+          activeAy: true,
+          activeTerm: true,
+        },
+        orderBy: { name: 'asc' },
+      })
+    );
+  }, TENANT_TRANSACTION_OPTIONS);
+}
+
+
 export type PublicMobileOrganization = {
   id: string;
   subdomain: string;
