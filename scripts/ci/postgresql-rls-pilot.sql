@@ -118,6 +118,23 @@ BEGIN
   GET DIAGNOSTICS changed_rows = ROW_COUNT;
   IF changed_rows <> 1 THEN RAISE EXCEPTION 'Tenant A could not update its own row'; END IF;
 
+  BEGIN
+    UPDATE public."OfficerPagePresence"
+    SET "organizationId" = 'tenant-b'
+    WHERE "id" = '00000000-0000-4000-8000-000000000001';
+    RAISE EXCEPTION 'Tenant A unexpectedly moved its row to Tenant B';
+  EXCEPTION WHEN insufficient_privilege THEN
+    NULL;
+  END;
+
+  BEGIN
+    INSERT INTO public."OfficerPagePresence" ("id", "organizationId", "tenantUserId", "pageKey")
+    VALUES ('00000000-0000-4000-8000-000000000006', 'tenant-a', 'user-b', 'foreign-user');
+    RAISE EXCEPTION 'A presence row unexpectedly linked to a foreign-tenant user';
+  EXCEPTION WHEN foreign_key_violation THEN
+    NULL;
+  END;
+
   INSERT INTO public."OfficerPagePresence" ("id", "organizationId", "tenantUserId", "pageKey")
   VALUES ('00000000-0000-4000-8000-000000000003', 'tenant-a', 'user-a', 'collections');
 

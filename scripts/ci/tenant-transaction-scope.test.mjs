@@ -37,8 +37,8 @@ test("web and mobile presence routes derive tenant identity from server authenti
   assert.ok(web.includes("organizationId: actor.organizationId"));
   assert.ok(mobile.indexOf("const { officer, org } = await requireMobileOfficer") < mobile.indexOf("return updatePagePresence("));
   assert.ok(mobile.includes("organizationId: org.id"));
-  assert.ok(web.indexOf("const actor = await requireTenantMember") < web.indexOf("leavePagePresence("));
-  assert.ok(mobile.indexOf("const { officer, org } = await requireMobileOfficer") < mobile.indexOf("leavePagePresence("));
+  assert.ok(web.indexOf("const actor = await requireTenantMember") < web.indexOf("await leavePagePresence("));
+  assert.ok(mobile.indexOf("const { officer, org } = await requireMobileOfficer") < mobile.indexOf("await leavePagePresence("));
   assert.ok(!web.includes("organizationId: body."));
   assert.ok(!mobile.includes("organizationId: body."));
 });

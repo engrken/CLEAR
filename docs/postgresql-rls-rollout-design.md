@@ -127,7 +127,7 @@ RLS policy rollout is fail-closed. If an endpoint fails after a policy is enable
 A manual-only workflow, `.github/workflows/postgresql-rls-pilot.yml`, runs `scripts/ci/postgresql-rls-pilot.sql` on a disposable PostgreSQL 16 service. The harness creates the CLEAR `Organization`, `TenantUser`, and `OfficerPagePresence` table shapes, applies the exact application migration, and tests through a separate non-owner, `NOBYPASSRLS`, non-superuser runtime role. It checks:
 
 - Tenant A and Tenant B see only their own rows.
-- A tenant cannot update/delete another tenant's row or insert a forged row for the other tenant.
+- A tenant cannot update/delete another tenant's row, move its own row to another organization, insert a forged tenant row, or link its presence row to another tenant's user.
 - Missing context returns no rows and rejects writes.
 - `set_config(..., true)` does not leak context into the next transaction on the same connection.
 - The tested runtime role is neither superuser nor `BYPASSRLS`.
