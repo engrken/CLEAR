@@ -105,14 +105,14 @@ test("every Global Admin OTP HTTP entry point applies a streaming byte cap", asy
   const mobileOtp = source("../../app/api/mobile/global/auth/request-code/route.ts");
   const departmentOtp = source("../../app/api/department/[department]/auth/request-code/route.ts");
 
-  assert.match(dedicated, /readJsonBodyLimited\\(request, MAX_REQUEST_BYTES\\)/);
-  assert.match(entityAdmin, /readJsonBodyLimited\\(req, MAX_REQUEST_BYTES\\)/);
+  assert.match(dedicated, /readJsonBodyLimited\(request, MAX_REQUEST_BYTES\)/);
+  assert.match(entityAdmin, /readJsonBodyLimited\(req, MAX_REQUEST_BYTES\)/);
   assert.match(entityAdmin, /RequestBodyTooLargeError/);
-  assert.doesNotMatch(entityAdmin, /req\\.json\\(\\)/);
+  assert.doesNotMatch(entityAdmin, /req\.json\(\)/);
   assert.match(mobileHttp, /maxBytes = MAX_JSON_BYTES/);
-  assert.match(mobileHttp, /readUtf8BodyLimited\\(req, maxBytes\\)/);
-  assert.match(mobileOtp, /readJson<\\{\\s*email:\\s*string\\s*\\}>\\(req,\\s*2048\\)/);
-  assert.match(departmentOtp, /readJsonBodyLimited\\(request, MAX_REQUEST_BYTES\\)/);
+  assert.match(mobileHttp, /readUtf8BodyLimited\(req, maxBytes\)/);
+  assert.match(mobileOtp, /readJson<\{\s*email:\s*string\s*\}>\(req,\s*2048\)/);
+  assert.match(departmentOtp, /readJsonBodyLimited\(request, MAX_REQUEST_BYTES\)/);
   assert.match(departmentOtp, /RequestBodyTooLargeError/);
-  assert.doesNotMatch(departmentOtp, /request\\.text\\(\\)/);
+  assert.doesNotMatch(departmentOtp, /request\.text\(\)/);
 });
