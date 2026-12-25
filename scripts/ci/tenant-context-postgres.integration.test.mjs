@@ -111,6 +111,21 @@ test('transaction-local organization context enforces synthetic RLS and clears o
         "CREATE POLICY backup_worker_inventory_probe_policy ON pg_temp.backup_worker_inventory_probe USING (current_setting('app.current_worker_scope', true) = 'automated-backup-organization-inventory')"
       );
 
+      await transaction.$executeRawUnsafe(
+        'CREATE TEMP TABLE public_mobile_directory_probe (subdomain text NOT NULL, name text NOT NULL, type text NOT NULL, logo text, active_ay text NOT NULL, active_term text NOT NULL, status text NOT NULL, private_payload text NOT NULL) ON COMMIT PRESERVE ROWS'
+      );
+      await transaction.$executeRawUnsafe(
+        "INSERT INTO pg_temp.public_mobile_directory_probe (subdomain, name, type, logo, active_ay, active_term, status, private_payload) VALUES ('alpha', 'Alpha School', 'Organization', NULL, 'AY1', 'Term1', 'Active', 'private-a'), ('bravo', 'Bravo School', 'Department', 'https://example.invalid/logo.png', 'AY2', 'Term2', 'Active', 'private-b'), ('closed', 'Closed School', 'Department', NULL, 'AY3', 'Term3', 'Inactive', 'private-c')"
+      );
+      await transaction.$executeRawUnsafe(
+        'GRANT SELECT (subdomain, name, type, logo, active_ay, active_term, status) ON public_mobile_directory_probe TO clear_tenant_context_runtime_test'
+      );
+      await transaction.$executeRawUnsafe('ALTER TABLE pg_temp.public_mobile_directory_probe ENABLE ROW LEVEL SECURITY');
+      await transaction.$executeRawUnsafe('ALTER TABLE pg_temp.public_mobile_directory_probe FORCE ROW LEVEL SECURITY');
+      await transaction.$executeRawUnsafe(
+        "CREATE POLICY public_mobile_directory_probe_policy ON pg_temp.public_mobile_directory_probe USING (current_setting('app.current_public_organization_directory_purpose', true) = 'mobile-public-directory' AND status = 'Active')"
+      );
+
       await transaction.$executeRawUnsafe('DROP TABLE IF EXISTS public.organization_group_context_probe');
       await transaction.$executeRawUnsafe(
         'CREATE TABLE public.organization_group_context_probe (group_id text NOT NULL, organization_id text NOT NULL, label text NOT NULL)'
@@ -373,6 +388,65 @@ test('transaction-local organization context enforces synthetic RLS and clears o
     }, { maxWait: 10_000, timeout: 15_000 });
     assert.deepEqual(receiptWorkerInventory, [],
       'A different worker capability must not read the backup organization inventory.');
+
+    const publicDirectory = await prisma.$transaction(async transaction => {
+      await transaction.$executeRawUnsafe('SET TRANSACTION READ ONLY');
+      return withTransactionLocalTenantContext(
+        async work => work(transaction),
+        'mobile-public-directory',
+        TENANT_CONTEXT_SETTING_NAMES.publicOrganizationDirectoryPurpose,
+        async scopedTransaction => {
+          await scopedTransaction.$executeRawUnsafe('SET LOCAL ROLE clear_tenant_context_runtime_test');
+          return scopedTransaction.$queryRawUnsafe(
+            'SELECT subdomain, name, type, logo, active_ay, active_term FROM pg_temp.public_mobile_directory_probe ORDER BY name'
+          );
+        }
+      );
+    }, { maxWait: 10_000, timeout: 15_000 });
+    assert.deepEqual(publicDirectory, [
+      {
+        subdomain: 'alpha',
+        name: 'Alpha School',
+        type: 'Organization',
+        logo: null,
+        active_ay: 'AY1',
+        active_term: 'Term1',
+      },
+      {
+        subdomain: 'bravo',
+        name: 'Bravo School',
+        type: 'Department',
+        logo: 'https://example.invalid/logo.png',
+        active_ay: 'AY2',
+        active_term: 'Term2',
+      },
+    ]);
+
+    await assert.rejects(prisma.$transaction(async transaction => {
+      await transaction.$executeRawUnsafe('SET TRANSACTION READ ONLY');
+      return withTransactionLocalTenantContext(
+        async work => work(transaction),
+        'mobile-public-directory',
+        TENANT_CONTEXT_SETTING_NAMES.publicOrganizationDirectoryPurpose,
+        async scopedTransaction => {
+          await scopedTransaction.$executeRawUnsafe('SET LOCAL ROLE clear_tenant_context_runtime_test');
+          return scopedTransaction.$queryRawUnsafe(
+            'SELECT private_payload FROM pg_temp.public_mobile_directory_probe'
+          );
+        }
+      );
+    }, { maxWait: 10_000, timeout: 15_000 }), /permission denied/i,
+    'The public mobile directory role must not read private organization columns.');
+
+    const unscopedDirectory = await prisma.$transaction(async transaction => {
+      await transaction.$executeRawUnsafe('SET TRANSACTION READ ONLY');
+      await transaction.$executeRawUnsafe('SET LOCAL ROLE clear_tenant_context_runtime_test');
+      return transaction.$queryRawUnsafe(
+        'SELECT subdomain FROM pg_temp.public_mobile_directory_probe ORDER BY subdomain'
+      );
+    }, { maxWait: 10_000, timeout: 15_000 });
+    assert.deepEqual(unscopedDirectory, [],
+      'Missing directory purpose must expose no public organization rows.');
 
     const parentOrganizationId = '11111111-1111-4111-8111-111111111111';
     const childOrganizationId = '22222222-2222-4222-8222-222222222222';
