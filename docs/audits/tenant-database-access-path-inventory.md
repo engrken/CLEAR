@@ -144,3 +144,63 @@ The 28 direct organization-key models are listed in the companion schema invento
 ## Explicit boundary
 
 This phase is static source inventory only. No CLEAR Neon endpoint, compute, branch, query, migration, Production data, RLS policy, role/grant, environment, merge, Preview, Production deployment, financial-row mutation, EAS build or release workflow was accessed or changed. The existing posture-audit PR #211 and transaction-context PR #213 remain Draft until reviewed.
+
+
+## 9. Second-pass transaction, action, and relationship review (2026-12-25)
+
+This pass inspected the mobile and web identity guards, selected Server Action modules, finance transaction wrappers, backup/restore and digital-receipt workers, maintenance, and Prisma relation definitions. It is a focused source review; it does not claim every statement in all 73 API routes and 26 action modules has received line-by-line review.
+
+### Identity bootstrap and separate authorities
+
+| Surface | Current source behavior | Required migration invariant |
+|---|---|---|
+| Web tenant guard | `lib/permissions.ts::loadAccess()` verifies NextAuth session and any Global Super Admin identity, resolves Organization by normalized department slug, then reloads active TenantUser membership via root Prisma. | Treat the slug as a selector only. Use a narrow identity/control-plane bootstrap, then revalidate Organization and active TenantUser plus current role/tabs in the transaction carrying tenant context. |
+| Mobile officer | `lib/mobile/session.ts::requireMobileOfficer()` resolves a hashed bearer token through MobileSession → TenantUser → Organization, checks their ID relationship, account/org state, URL slug, and tabs; it may revoke/touch the session through root Prisma. | Bootstrap only enough to identify the candidate organization, then revalidate session, officer, organization, status, role, and tabs inside the same organization-context transaction as the protected read/write. Preserve revocation/touch semantics. |
+| Global administrator | Web/mobile Global Super Admin paths validate a distinct global-admin record and session version; global mobile sessions live in GlobalMobileSession. | Keep global identity/session checks in a separate control-plane capability. Never synthesize a TenantUser or grant tenant-wide visibility because tenant context is absent. |
+| Web handoff | MobileWebHandoff has nullable organizationId plus scalar principalType/principalId/mobileSessionId and is consumed once before separate officer/global session checks. | Preserve one-time burn, revocation and expiry semantics. Explicitly branch officer handoff and global handoff; validate target org, principal, and source session within the chosen trusted scope. |
+
+### Finance and action migration units
+
+The 26 action-named modules are not just UI wrappers: they contain independent database units of work. The second-pass scan identified these high-risk migration groups:
+
+- **Core payment posting:** `lib/financial/authorized-payment.ts` calls `withFinancialTransaction` for receipt allocation, idempotency, student/fund/penalty validation, collections, settlement events, and audit/system-log writes. Install organization context inside this existing Serializable transaction. Preserve payment request idempotency, integer-centavo/peso precision, receipt allocation locks, ledger checks, penalty settlement atomicity, and post-commit receipt dispatch.
+- **Other shared financial transactions:** remittances and void actions are the other application callers of `withFinancialTransaction`; adapt them without nesting or moving email/blob/network calls into the retryable transaction.
+- **Local Serializable transactions:** penalties and fund realignment/academic-period carry-over have their own local transaction helpers. Preserve bounded retry/isolation, locks, period transitions, ledger invariants, and all audit rows while setting context first.
+- **Other finance actions:** advances, cashier remittances, collectibles, arrears/historical payment, liquidations/audit, collection setup/history, and receipt retry paths each use direct Prisma operations or their own transactions. Migrate the whole action unit, not merely the final write.
+- **Roster and users:** mobile roster writes and the web Students, Users, and auth/status actions revalidate records and conditionally update rows. Preserve expected-state/optimistic concurrency checks and verify all scalar student references belong to the same organization.
+- **Setup/reporting:** academic-period configuration, signatories, report settings, logos/blob operations, and email preferences include mixed DB and external storage/email work. Keep external side effects outside retried DB transactions and retain actor/tenant audit data.
+- **Platform actions:** entity and organization provisioning, Global Super Admin invitations/status, and maintenance policy actions are control-plane operations. Keep their global permission checks explicit and audit target organizations separately from ordinary tenant work.
+
+### Existing helper coverage is not enforcement
+
+The unused `lib/tenant.ts::withTenant()` allowlist covers 19 model delegates, while the current schema has 28 models with a direct `organizationId`. Its nine omitted direct-tenant models are:
+
+`AcademicPeriodConfig`, `AcademicPeriodTransition`, `ArrearPaymentLink`, `DigitalReceiptDelivery`, `MobileWebHandoff`, `OfficerPagePresence`, `PaymentRequest`, `PenaltySettlementEvent`, and `TransactionEmailPreference`.
+
+The extension also does not cover raw SQL or nested relation writes, and its presence does not activate isolation. Do not expand or rely on it as a substitute for transaction context and PostgreSQL RLS.
+
+### Cross-parent and polymorphic relationships
+
+- Composite tenant foreign keys already protect important Student/Enrollment, Student/Collection, Audit/ExpenseItem, Penalty/SettlementEvent, and Collection/SettlementEvent or ArrearPaymentLink relationships. Retain them and include cross-org negative tests.
+- `Penalty.studentId` and `OnlineRemittance.studentId` are scalar references, not relational foreign keys in the current schema. Validate the student belongs to the same organization before posting or reconciling.
+- `ArrearPaymentLink.obligationType/obligationId` is polymorphic. Validate the referenced obligation against the expected tenant-owned model and organization inside the same transaction.
+- `MobileWebHandoff.principalId/mobileSessionId` are scalar references with tenant/global branches. Preserve branch-specific principal/session validation; a simple organizationId policy is insufficient.
+- Receipt queues, system logs, payment idempotency keys, period transitions, and financial audit records must be scoped and tested together with their owning organization.
+
+### Cross-organization workers and maintenance
+
+- The backup cron enumerates all Organizations, exports tenant datasets, writes per-tenant SystemLog rows, encrypts the snapshot, and uploads it to Blob storage. Keep enumeration in a narrow system scope, then read/export each organization in its own context-bearing read transaction; write its audit record with the tenant transaction. Upload only after DB work completes.
+- Digital receipt dispatch can scan all organizations when no organizationId is supplied, claims deliveries, rechecks preferences/receipt validity, sends email, and updates delivery status. Separate minimal queue claim authority from per-organization DB validation/update; send email outside the tenant transaction and preserve retry/at-least-once semantics.
+- User-triggered backup/restore has both tenant-admin and Global Super Admin paths. Keep target-org selection server-validated, revalidate tenant admin membership inside the same transaction, and preserve a distinct audited target-org operation for global admin restore/export.
+- MaintenancePolicy/Notice/Audit use GLOBAL and tenant scope keys and participate in authentication/proxy write gates. Treat them as a control-plane/mixed-scope domain with a trusted scope parser; do not fold them blindly into ordinary tenant-table policies.
+
+### Remaining work before enforcement
+
+1. Complete exact call-site inventory for all API routes, all action exports, inline actions, mobile helper functions, raw SQL, nested writes, and callbacks.
+2. Implement the bootstrap contracts for web, mobile officer, and global identity without granting broader authority than the caller has.
+3. Adapt every tenant finance and non-finance transaction in place; context must be the first database statement inside the existing transaction.
+4. Make scalar/polymorphic parent links safe through composite constraints where possible and in-transaction validation otherwise.
+5. Implement explicit least-privilege system-worker and platform-control-plane scopes for backups, receipts, maintenance, provisioning, and global administration.
+6. Expand disposable PostgreSQL tests to cover all these cases under restricted runtime roles while preserving financial regression/concurrency guarantees.
+
+**Deployment status:** no action, route, mobile helper, finance transaction, backup/receipt worker, or RLS policy has been migrated by this addendum. PR #213 remains foundation-only and is not production-ready for tenant isolation.
