@@ -148,6 +148,7 @@ test('Global Super Admin identity registry and session guards use exact read-onl
   assert.ok(context.includes('findPublicGlobalAdminSessionCandidate'));
   assert.ok(context.includes('findPublicReservedGlobalAdminEmails'));
   assert.ok(context.includes('TENANT_CONTEXT_SETTING_NAMES.publicGlobalAdminIdentityEmail'));
+  assert.ok(context.includes('TENANT_CONTEXT_SETTING_NAMES.publicGlobalAdminIdentityEmailList'));
   assert.ok(context.includes('TENANT_CONTEXT_SETTING_NAMES.publicGlobalAdminSessionId'));
   assert.ok(context.includes('TENANT_CONTEXT_SETTING_NAMES.publicGlobalAdminSessionVersion'));
 
