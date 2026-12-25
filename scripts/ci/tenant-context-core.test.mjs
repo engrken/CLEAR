@@ -25,6 +25,52 @@ function createFakeTransaction(configuredValue = 'org-a') {
   return { transaction, calls };
 }
 
+test('binds public organization registration context as a separate transaction-local setting', async () => {
+  const fake = createFakeTransaction('registration-123');
+  let receivedTransaction;
+  const result = await withTransactionLocalTenantContext(
+    async work => work(fake.transaction),
+    ' registration-123 ',
+    TENANT_CONTEXT_SETTING_NAMES.publicOrganizationRegistration,
+    async transaction => {
+      receivedTransaction = transaction;
+      return 'verified-registration';
+    }
+  );
+  assert.equal(result, 'verified-registration');
+  assert.equal(receivedTransaction, fake.transaction);
+  assert.deepEqual(fake.calls, [
+    {
+      sql: 'SELECT set_config($1, $2, true) AS tenant_id',
+      values: ['app.current_public_organization_registration_id', 'registration-123']
+    },
+    {
+      sql: 'SELECT current_setting($1, true) AS tenant_id',
+      values: ['app.current_public_organization_registration_id']
+    }
+  ]);
+});
+
+test('public registration provisioning compares all submitted tenant fields to its locked registration row', async () => {
+  const { readFileSync } = await import('node:fs');
+  const helper = readFileSync(new URL('../../lib/tenant-context.ts', import.meta.url), 'utf8');
+  const core = readFileSync(new URL('../../lib/provisioning/core.ts', import.meta.url), 'utf8');
+  const route = readFileSync(new URL('../../app/api/public/organization-registration/verify/route.ts', import.meta.url), 'utf8');
+  assert.ok(helper.includes('withVerifiedPublicOrganizationRegistrationTransaction'));
+  assert.ok(helper.includes('FOR SHARE'));
+  assert.ok(helper.includes('verifiedAt.getTime()'));
+  assert.ok(helper.includes('registration.attempts > 5'));
+  assert.ok(core.includes("if ('registrationId' in authority)"));
+  assert.ok(core.includes("actor !== 'PUBLIC_VERIFIED_REGISTRATION'"));
+  for (const field of ['organizationName', 'subdomain', 'type', 'adminName', 'adminEmail', 'academicYear', 'calendarMode']) {
+    assert.ok(core.includes('registration.' + field), 'Verified public registration must match ' + field);
+  }
+  assert.ok(core.includes('withGlobalAdminContextTransaction(authority, provisionInTransaction'));
+  assert.ok(route.includes('registrationId: id'));
+  assert.ok(route.includes('verifiedAt: lockTime'));
+  assert.ok(!route.includes('withGlobalAdminContextTransaction'));
+});
+
 test('binds organization group context as a separate transaction-local setting', async () => {
   const fake = createFakeTransaction('group-a');
   let receivedTransaction;
