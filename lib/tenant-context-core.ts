@@ -9,7 +9,13 @@ export const TENANT_CONTEXT_SETTING_NAMES = Object.freeze({
   publicMobileWebHandoffTicketHash: "app.current_public_mobile_web_handoff_ticket_hash",
   publicGlobalMobileSessionTokenHash: "app.current_public_global_mobile_session_token_hash",
   publicMobileSessionTokenHash: "app.current_public_mobile_session_token_hash",
-  publicMobileOrganizationSlug: "app.current_public_mobile_organization_slug"
+  publicMobileOrganizationSlug: "app.current_public_mobile_organization_slug",
+  publicStudentClearancePurpose: "app.current_public_student_clearance_purpose",
+  publicStudentClearanceOrganizationId: "app.current_public_student_clearance_organization_id",
+  publicStudentClearanceStudentId: "app.current_public_student_clearance_student_id",
+  publicStudentClearanceIdentityHash: "app.current_public_student_clearance_identity_hash",
+  publicStudentClearanceTokenIdentifier: "app.current_public_student_clearance_token_identifier",
+  publicStudentClearanceThrottleKey: "app.current_public_student_clearance_throttle_key"
 } as const);
 
 export type TenantContextSettingName =
