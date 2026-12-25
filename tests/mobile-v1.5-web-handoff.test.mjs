@@ -271,3 +271,33 @@ test('public mobile organization bootstrap exposes only one active slug and keep
   assert.ok(fees.includes('tx.collectionSetup.findMany'));
   assert.doesNotMatch(fees, /\bprisma\.collectionSetup/);
 });
+
+
+test('student clearance OTP, throttle and bearer-session operations use exact purpose-bound contexts', () => {
+  const core = source('lib/tenant-context-core.ts');
+  const context = source('lib/tenant-context.ts');
+  const auth = source('lib/mobile/student-clearance-auth.ts');
+  assert.doesNotMatch(auth, /\bprisma\./);
+  for (const setting of [
+    'app.current_public_student_clearance_purpose',
+    'app.current_public_student_clearance_organization_id',
+    'app.current_public_student_clearance_student_id',
+    'app.current_public_student_clearance_identity_hash',
+    'app.current_public_student_clearance_token_identifier',
+    'app.current_public_student_clearance_throttle_key',
+  ]) assert.ok(core.includes(setting), setting);
+  assert.ok(context.includes('withPublicStudentClearanceContextTransaction'));
+  assert.ok(context.includes('withPublicStudentClearanceReadOnlyContextTransaction'));
+  assert.ok(context.includes('withPublicStudentClearanceTokenContextInTransaction'));
+  assert.ok(context.includes('withPublicStudentClearanceThrottleContextTransaction'));
+  assert.ok(context.includes('findPublicStudentClearanceSessionCandidate'));
+  assert.ok(context.includes('SET TRANSACTION READ ONLY'));
+  assert.ok(auth.includes("purpose: 'send'"));
+  assert.ok(auth.includes("purpose: 'verify'"));
+  assert.ok(auth.includes("purpose: 'session-read'"));
+  assert.ok(auth.includes("purpose: 'revoke'"));
+  assert.ok(auth.includes("current.token !== candidate.token"));
+  assert.ok(auth.includes("tx.student.findFirst"));
+  assert.ok(auth.includes("tokenTx.verificationToken.deleteMany"));
+  assert.ok(auth.includes("throttleTx.authThrottle.updateMany"));
+});
