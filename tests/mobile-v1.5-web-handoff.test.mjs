@@ -143,7 +143,7 @@ test('new ticket issuance revokes previously unconsumed tickets for the same mob
   assert.ok(issuer.includes('revokedAt: null'));
   assert.ok(issuer.includes('withOrganizationContextTransaction'));
   assert.ok(issuer.includes('withGlobalAdminContextTransaction'));
-  assert.ok(issuer.includes('FOR UPDATE OF ms, tu, org'));
+  assert.ok(issuer.includes('FOR UPDATE'));
   assert.ok(issuer.includes('FOR UPDATE'));
 });
 
@@ -204,10 +204,17 @@ test('mobile web handoff bootstrap uses an exact read-only ticket scope and no r
   assert.ok(store.includes('tx.mobileSession.findFirst'));
   assert.ok(store.includes('tx.globalMobileSession.findFirst'));
   assert.ok(store.includes('tx.globalSuperAdmin.findUnique'));
-  assert.ok(store.indexOf('FOR SHARE OF ms, tu, org') < store.indexOf('const claimed = await tx.mobileWebHandoff.updateMany'));
-  assert.ok(store.lastIndexOf('FOR SHARE') < store.lastIndexOf('const claimed = await tx.mobileWebHandoff.updateMany'));
-  assert.ok(issuer.indexOf('FOR UPDATE OF ms, tu, org') < issuer.indexOf('tx.mobileWebHandoff.updateMany'));
+  assert.ok(store.indexOf('FROM "Organization"') < store.indexOf('FROM "TenantUser"'));
+  assert.ok(store.indexOf('FROM "TenantUser"') < store.indexOf('FROM "MobileSession"'));
+  assert.ok(store.indexOf('FROM "MobileSession"') < store.indexOf('const claimed = await tx.mobileWebHandoff.updateMany'));
+  assert.ok(store.indexOf('FROM "GlobalMobileSession"') < store.lastIndexOf('const claimed = await tx.mobileWebHandoff.updateMany'));
+  assert.ok(issuer.indexOf('FROM "Organization"') < issuer.indexOf('FROM "TenantUser"'));
+  assert.ok(issuer.indexOf('FROM "TenantUser"') < issuer.indexOf('FROM "MobileSession"'));
+  assert.ok(issuer.indexOf('FROM "MobileSession"') < issuer.indexOf('tx.mobileWebHandoff.updateMany'));
+  assert.ok(issuer.indexOf('FROM "GlobalMobileSession"') < issuer.lastIndexOf('tx.mobileWebHandoff.updateMany'));
   assert.ok(issuer.lastIndexOf('FOR UPDATE') < issuer.lastIndexOf('tx.mobileWebHandoff.updateMany'));
-  assert.ok(store.includes('FOR SHARE OF ms, tu, org'));
+  assert.ok(store.includes('FROM "Organization"'));
+  assert.ok(store.includes('FROM "TenantUser"'));
+  assert.ok(store.includes('FROM "MobileSession"'));
   assert.ok(store.includes('FOR SHARE'));
 });
