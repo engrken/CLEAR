@@ -413,8 +413,8 @@ export async function submitOnlineRemittance(
   // The unique-reference check and insert must share the same serializable
   // transaction. Parallel requests for one channel/reference can no longer
   // both pass the check and write duplicate Pending submissions.
-  await withFinancialTransaction(async (publicTx) =>
-    withPublicRemittanceContextInTransaction(publicTx, orgId, 'submit', async publicTx => {
+  await withFinancialTransaction(async tx =>
+    withPublicRemittanceContextInTransaction(tx, orgId, 'submit', async publicTx => {
     const student = await publicTx.student.findFirst({
       where: {
         organizationId: orgId,
