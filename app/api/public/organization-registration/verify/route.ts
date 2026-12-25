@@ -46,6 +46,9 @@ export async function POST(req:NextRequest) {
        adminName:record.adminName,adminEmail:record.adminEmail,
        initialAcademicYear:record.academicYear,calendarMode:record.calendarMode,
        includeSummer:false
+     }, {
+       registrationId: id,
+       verifiedAt: lockTime,
      });
      return NextResponse.json({success:true,department:created.department,message:'Your Freemium workspace is ready.'});
    } catch(error) {
