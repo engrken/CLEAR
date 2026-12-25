@@ -4,6 +4,7 @@ import { parseClearAccountingDate } from '@/lib/clear-timezone';
 import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { requireTabAccess } from "@/lib/permissions";
+import { financialTenantContextForOfficer, withFinancialContextTransaction } from "@/lib/financial-transaction";
 import { revalidatePath } from "next/cache";
 import { getPeriodLedger, toCents, fromCents } from "../realign/ledger";
 import { randomUUID } from "node:crypto";
@@ -110,7 +111,7 @@ export async function recordAudit(department: string, data: AuditInput) {
   for (let attempt = 0; attempt < 3; attempt++) {
     try {
       auditId = `AUD-${randomUUID().slice(0, 8).toUpperCase()}`;
-      await prisma.$transaction(async tx => {
+      await withFinancialContextTransaction(async tx => {
         await assertOpenCollectionPeriod(tx, org.id, ay, term);
         const ledger = await getPeriodLedger(tx, org.id, ay, term);
         if (ledger.activeRollover) {
@@ -204,7 +205,11 @@ export async function recordAudit(department: string, data: AuditInput) {
             {label:"Cash Advance",value:advanceId || "Direct expense"},
             {label:"Audit result",value:"Audited — not proof of a cash disbursement"}],
         });
-      }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable, timeout: 20000 });
+      }, financialTenantContextForOfficer(org.id, actor, "tab-audit"), {
+        isolationLevel: Prisma.TransactionIsolationLevel.Serializable,
+        timeoutMs: 20000,
+        maxWaitMs: 2000
+      });
       break;
     } catch (error: any) {
       if ((error?.code === "P2034" || error?.code === "P2002") && attempt < 2) continue;
