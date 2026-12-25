@@ -3,7 +3,7 @@ import type { Organization, TenantUser } from '@prisma/client';
 import { prisma } from '@/lib/prisma';
 import { revalidatePath } from 'next/cache';
 import { ApiFailure } from '@/lib/mobile/http';
-import { withOrganizationPrincipalContextInTransaction } from '@/lib/tenant-context';
+import { OrganizationPrincipalContextError, withOrganizationPrincipalContextInTransaction } from '@/lib/tenant-context';
 
 export type RosterAction = 'create' | 'update' | 'enrollment';
 export type RosterInput = {
@@ -217,6 +217,9 @@ export async function applyMobileRosterChange(org: Organization, actor: TenantUs
     { isolationLevel: Prisma.TransactionIsolationLevel.Serializable, timeout: 15000 }
   );
   } catch (error) {
+    if (error instanceof OrganizationPrincipalContextError) {
+      fail(403, 'forbidden', 'Your organization membership or Students permission changed. Refresh and sign in again.');
+    }
     if (error instanceof Prisma.PrismaClientKnownRequestError && ['P2002', 'P2034'].includes(error.code)) {
       fail(409, 'conflict', 'The roster changed during editing. Refresh the roster and retry.');
     }
