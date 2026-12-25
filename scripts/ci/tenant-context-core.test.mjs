@@ -939,9 +939,10 @@ test('automated backup cron authenticates first and lists only minimal organizat
   const core = readFileSync(new URL('../../lib/tenant-context-core.ts', import.meta.url), 'utf8');
 
   assert.ok(route.includes('timingSafeEqual'));
-  assert.ok(route.indexOf('CRON_SECRET') < route.indexOf('listAutomatedBackupOrganizationCandidates'));
+  assert.ok(route.indexOf('if (!cronSecret') < route.indexOf('await listAutomatedBackupOrganizationCandidates'));
   assert.ok(route.includes('listAutomatedBackupOrganizationCandidates()'));
-  assert.doesNotMatch(route, /\\bprisma\\s*\\./);
+  assert.ok(!route.includes('import { prisma'));
+  assert.ok(!route.includes('prisma.organization.findMany'));
   assert.ok(core.includes('automated-backup-organization-inventory'));
   assert.ok(context.includes("SET TRANSACTION READ ONLY"));
   assert.ok(context.includes('withTransactionLocalAutomatedBackupOrganizationInventoryContext'));
