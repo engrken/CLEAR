@@ -23,11 +23,18 @@ const TENANT_TRANSACTION_OPTIONS = {
  */
 export function withOrganizationContextTransaction<TResult>(
   organizationId: string,
-  operation: (transaction: Prisma.TransactionClient) => Promise<TResult>
+  operation: (transaction: Prisma.TransactionClient) => Promise<TResult>,
+  options: { timeoutMs?: number; maxWaitMs?: number } = {}
 ): Promise<TResult> {
+  const timeout = options.timeoutMs ?? TENANT_TRANSACTION_OPTIONS.timeout;
+  const maxWait = options.maxWaitMs ?? TENANT_TRANSACTION_OPTIONS.maxWait;
+  if (!Number.isInteger(timeout) || timeout < 1_000 || timeout > 90_000 ||
+      !Number.isInteger(maxWait) || maxWait < 1_000 || maxWait > 30_000) {
+    throw new Error('Invalid organization transaction timing options.');
+  }
   const runTransaction = <T>(
     callback: (transaction: Prisma.TransactionClient) => Promise<T>
-  ) => prisma.$transaction(callback, TENANT_TRANSACTION_OPTIONS);
+  ) => prisma.$transaction(callback, { timeout, maxWait });
 
   return withTransactionLocalTenantContext(
     runTransaction,
