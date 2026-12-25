@@ -1,6 +1,6 @@
 import 'server-only';
-import { prisma } from '@/lib/prisma';
 import { requireTenantMember } from '@/lib/permissions';
+import { financialTenantContextForOfficer, withFinancialReadOnlyContextTransaction } from '@/lib/financial-transaction';
 import { PRESET_ROLE_TABS } from '@/lib/role-permissions';
 import { canUseAiAsTenantOfficer, canUseAiRollout, isAiPaidTier } from '@/lib/ai/policy';
 
@@ -13,10 +13,15 @@ export async function requireAiAccess(department: string) {
   if (!canUseAiAsTenantOfficer(officer.isSuper)) {
     throw new Error('403: Only tenant officer accounts may access CLEAR AI.');
   }
-  const organization = await prisma.organization.findUnique({
-    where: { id: officer.organizationId },
-    select: { id: true, name: true, subdomain: true, tier: true, status: true, activeAy: true, activeTerm: true },
-  });
+
+  const tenantContext = financialTenantContextForOfficer(officer.organizationId, officer, '');
+  const organization = await withFinancialReadOnlyContextTransaction(
+    tx => tx.organization.findUnique({
+      where: { id: officer.organizationId },
+      select: { id: true, name: true, subdomain: true, tier: true, status: true, activeAy: true, activeTerm: true },
+    }),
+    tenantContext
+  );
   if (!organization || organization.status !== 'Active') {
     throw new Error('403: The organization is not active.');
   }
@@ -44,40 +49,43 @@ export async function requireAiAccess(department: string) {
 export async function authorizedAiSnapshot(access: AiAccess) {
   const { organization: org, permissions } = access;
   const where = { organizationId: org.id, academicYear: org.activeAy, term: org.activeTerm };
-  const snapshot: Record<string, unknown> = {
-    organization: 'Current organization',
-    academicYear: org.activeAy,
-    term: org.activeTerm,
-  };
-  if (REPORT_TABS.some(tab => permissions.includes(tab))) {
-    const result = await prisma.collection.aggregate({
-      where: { ...where, status: 'Valid' },
-      _sum: { amountPaid: true },
-      _count: { id: true },
-    });
-    snapshot.validCollectionAllocationRows = result._count.id;
-    snapshot.sumOfValidCollectionRowsPhp = result._sum.amountPaid?.toFixed(2) || '0.00';
-    snapshot.collectionMeaning = 'Sum of valid Collection.amountPaid allocation rows, not a bank or fund balance; verify with the official collections report.';
-  }
-  if (permissions.includes('tab-audit')) {
-    const result = await prisma.audit.aggregate({
-      where,
-      _count: { id: true },
-      _sum: { totalExpense: true },
-    });
-    snapshot.liquidationRecords = result._count.id;
-    snapshot.liquidationExpensesPhp = result._sum.totalExpense?.toFixed(2) || '0.00';
-    snapshot.auditMeaning = 'Sum of Audit.totalExpense across recorded audits; does not certify or approve an audit.';
-  }
-  if (permissions.includes('tab-advances')) {
-    const result = await prisma.cashAdvance.aggregate({
-      where,
-      _count: { id: true },
-      _sum: { amountApproved: true },
-    });
-    snapshot.cashAdvanceRecords = result._count.id;
-    snapshot.cashAdvanceApprovedPhp = result._sum.amountApproved?.toFixed(2) || '0.00';
-    snapshot.cashAdvanceMeaning = 'Sum of CashAdvance.amountApproved over records of all statuses; not an outstanding balance.';
-  }
-  return snapshot;
+
+  return withFinancialReadOnlyContextTransaction(async tx => {
+    const snapshot: Record<string, unknown> = {
+      organization: 'Current organization',
+      academicYear: org.activeAy,
+      term: org.activeTerm,
+    };
+    if (REPORT_TABS.some(tab => permissions.includes(tab))) {
+      const result = await tx.collection.aggregate({
+        where: { ...where, status: 'Valid' },
+        _sum: { amountPaid: true },
+        _count: { id: true },
+      });
+      snapshot.validCollectionAllocationRows = result._count.id;
+      snapshot.sumOfValidCollectionRowsPhp = result._sum.amountPaid?.toFixed(2) || '0.00';
+      snapshot.collectionMeaning = 'Sum of valid Collection.amountPaid allocation rows, not a bank or fund balance; verify with the official collections report.';
+    }
+    if (permissions.includes('tab-audit')) {
+      const result = await tx.audit.aggregate({
+        where,
+        _count: { id: true },
+        _sum: { totalExpense: true },
+      });
+      snapshot.liquidationRecords = result._count.id;
+      snapshot.liquidationExpensesPhp = result._sum.totalExpense?.toFixed(2) || '0.00';
+      snapshot.auditMeaning = 'Sum of Audit.totalExpense across recorded audits; does not certify or approve an audit.';
+    }
+    if (permissions.includes('tab-advances')) {
+      const result = await tx.cashAdvance.aggregate({
+        where,
+        _count: { id: true },
+        _sum: { amountApproved: true },
+      });
+      snapshot.cashAdvanceRecords = result._count.id;
+      snapshot.cashAdvanceApprovedPhp = result._sum.amountApproved?.toFixed(2) || '0.00';
+      snapshot.cashAdvanceMeaning = 'Sum of CashAdvance.amountApproved over records of all statuses; not an outstanding balance.';
+    }
+    return snapshot;
+  }, financialTenantContextForOfficer(org.id, access.officer, ''));
 }
