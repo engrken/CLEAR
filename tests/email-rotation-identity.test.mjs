@@ -161,3 +161,10 @@ test('email rotation revalidates its live source session and current-email marke
   assert.ok(engine.includes('verified.token !== digest(\'approved\', basis(scope))'));
   assert.ok(engine.includes('Prisma.TransactionIsolationLevel.Serializable'));
 });
+
+
+test('email rotation revalidates active organization status inside its scoped transaction', () => {
+  const engine = source('lib/email-rotation.ts');
+  assert.ok(engine.includes('transaction.organization.findUnique'));
+  assert.ok(engine.includes("String(organization.status || '').toLowerCase() !== 'active'"));
+});
