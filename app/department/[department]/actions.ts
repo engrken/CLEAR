@@ -134,17 +134,6 @@ async function getOrgId(department: string) {
   return orgId;
 }
 
-// Read NextAuth's name property first so audit logs display the officer's name.
-async function getActionUser(): Promise<string> {
-  const user = (await auth())?.user as {
-    name?: string | null;
-    fullName?: string | null;
-    email?: string | null;
-  } | undefined;
-
-  return user?.name || user?.fullName || user?.email || 'System';
-}
-
 // =========================================================================
 // SIGNATORIES CONFIGURATION
 // =========================================================================
