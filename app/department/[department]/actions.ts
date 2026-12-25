@@ -364,7 +364,7 @@ export async function updateMyEmail(department: string, newEmail: string) {
     await tx.tenantUser.update({ where: { id: user.id }, data: { email: cleanNewEmail } });
     await tx.systemLog.create({ data: {
       organizationId,
-      user: access.fullName || access.name || access.email || 'Officer',
+      user: access.fullName || access.email || 'Officer',
       action: 'UPDATE_PROFILE_EMAIL',
       details: `Updated officer email from ${currentEmail} to ${cleanNewEmail}.`,
     } });
@@ -945,6 +945,7 @@ export async function saveReportSettings(
   const cleanDept = normalizeDepartment(department);
 
   // Resolve the report officer once; the transaction revalidates the same authority.
+  const officer = await requireTabAccess('tab-report', cleanDept);
   const orgId = String(officer.organizationId || '').trim();
   if (!orgId) throw new Error('Department not found.');
   const officerName = String(officer.fullName || officer.name || officer.email || 'Authorized Officer');
