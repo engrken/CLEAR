@@ -730,7 +730,7 @@ export async function executeVoidTransaction(formData: {
       },
     });
     return { referenceId: voidReference, count: affectedRecordIds.length, amount };
-  }, { tenantContext: financialTenantContextForOfficer(organization.id, officer, "tab-void") });;
+  }, { tenantContext: financialTenantContextForOfficer(organization.id, officer, "tab-void") });
 
   const root = `/department/${encodeURIComponent(department)}`;
   for (const route of [
