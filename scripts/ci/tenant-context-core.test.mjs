@@ -1205,3 +1205,47 @@ test('binds the public mobile handoff ticket digest to an exact transaction-loca
     },
   ]);
 });
+
+
+test('binds a public Global Mobile Session token digest to an exact transaction-local setting', async () => {
+  const digest = 'c'.repeat(64);
+  assert.equal(
+    TENANT_CONTEXT_SETTING_NAMES.publicGlobalMobileSessionTokenHash,
+    'app.current_public_global_mobile_session_token_hash'
+  );
+  const fake = createFakeTransaction(digest);
+  let received;
+  await withTransactionLocalTenantContext(
+    async work => work(fake.transaction),
+    digest,
+    TENANT_CONTEXT_SETTING_NAMES.publicGlobalMobileSessionTokenHash,
+    async transaction => { received = transaction; }
+  );
+  assert.equal(received, fake.transaction);
+  assert.deepEqual(fake.calls, [
+    {
+      sql: 'SELECT set_config($1, $2, true) AS tenant_id',
+      values: ['app.current_public_global_mobile_session_token_hash', digest],
+    },
+    {
+      sql: 'SELECT current_setting($1, true) AS tenant_id',
+      values: ['app.current_public_global_mobile_session_token_hash'],
+    },
+  ]);
+});
+
+test('Global Mobile Session bootstrap is read-only and revalidates the bearer session inside global principal context', () => {
+  const context = source('../../lib/tenant-context.ts');
+  const session = source('../../lib/mobile/global-session.ts');
+  assert.ok(context.includes('findPublicGlobalMobileSessionCandidate'));
+  assert.ok(context.includes("SET TRANSACTION READ ONLY"));
+  assert.ok(context.includes('TENANT_CONTEXT_SETTING_NAMES.publicGlobalMobileSessionTokenHash'));
+  assert.doesNotMatch(session, /\\bprisma\\./);
+  assert.ok(session.includes('findPublicGlobalMobileSessionCandidate(hashToken(token))'));
+  assert.ok(session.includes('withGlobalAdminContextTransaction'));
+  assert.ok(session.includes('FROM "GlobalMobileSession"'));
+  assert.ok(session.includes('FOR SHARE'));
+  assert.ok(session.includes('tx.globalSuperAdmin.findUnique'));
+  assert.ok(session.includes('tx.globalMobileSession.updateMany'));
+  assert.ok(session.indexOf('withGlobalAdminContextTransaction') < session.indexOf('FROM "GlobalMobileSession"'));
+});
