@@ -332,3 +332,63 @@ test('CLEAR penalty settlement history accepts the existing organization transac
   assert.ok(route.includes('loadPenaltyClearanceHistory(org.id, result.student.id, result.student.studentId, tx)'));
   assert.ok(route.includes('isAcademicPeriodClosed(tx, org.id, org.activeAy, org.activeTerm)'));
 });
+
+
+test('CLEAR finance actions install organization context inside their existing transactions', async () => {
+  const { readFileSync } = await import('node:fs');
+  const base = new URL('../../app/department/[department]/(protected)/', import.meta.url);
+  const read = (path) => readFileSync(new URL(path, base), 'utf8');
+  const penalties = read('penalties/actions.ts');
+  const realign = read('realign/actions.ts');
+  const cashier = read('cashier-remittance/actions.ts');
+  const advances = read('advances/actions.ts');
+  const collectibles = read('collectibles/actions.ts');
+  const liquidations = read('liquidations/actions.ts');
+  const arrears = read('collections/arrears/actions.ts');
+  for (const source of [penalties, realign, cashier]) {
+    assert.ok(source.includes('withFinancialTransaction'));
+    assert.ok(source.includes('financialTenantContextForOfficer'));
+    assert.ok(!source.includes('prisma.$transaction'));
+  }
+  assert.ok((penalties.match(/financialTenantContextForOfficer\(/g) || []).length >= 4);
+  assert.ok((realign.match(/financialTenantContextForOfficer\(/g) || []).length >= 3);
+  assert.ok((cashier.match(/financialTenantContextForOfficer\(/g) || []).length >= 2);
+  assert.ok(advances.includes('withFinancialContextTransaction'));
+  assert.ok(advances.includes('financialTenantContextForOfficer(organization.id, officer, "tab-advances")'));
+  assert.ok(collectibles.includes('withFinancialContextTransaction'));
+  assert.ok((collectibles.match(/financialTenantContextForOfficer\(/g) || []).length >= 3);
+  assert.ok(!collectibles.includes('prisma.$transaction'));
+  assert.ok(liquidations.includes('withFinancialContextTransaction'));
+  assert.ok(liquidations.includes('financialTenantContextForOfficer(org.id, actor, "tab-audit")'));
+  assert.ok(!liquidations.includes('prisma.$transaction'));
+  assert.ok(arrears.includes('withFinancialContextTransaction'));
+  assert.ok(arrears.includes('financialTenantContextForOfficer(org.id, user, "tab-payment")'));
+  assert.ok(!arrears.includes('prisma.$transaction'));
+});
+
+test('CLEAR financial context wrapper preserves explicit authority and optional transaction semantics', async () => {
+  const { readFileSync } = await import('node:fs');
+  const source = readFileSync(new URL('../../lib/financial-transaction.ts', import.meta.url), 'utf8');
+  assert.ok(source.includes('export function financialTenantContextForOfficer'));
+  assert.ok(source.includes('kind: "tenant-user"'));
+  assert.ok(source.includes('kind: "global-admin"'));
+  assert.ok(source.includes('export async function withFinancialTransaction'));
+  assert.ok(source.includes('export function withFinancialContextTransaction'));
+  assert.ok(source.includes('withTransactionLocalTenantContext'));
+  assert.ok(source.includes('revalidateFinancialAuthority(contextualTx, tenantContext)'));
+  assert.ok(source.includes('TransactionIsolationLevel.Serializable'));
+});
+
+test('CLEAR receipt history uses the transaction client for receipt and student reads and mutations', async () => {
+  const { readFileSync } = await import('node:fs');
+  const history = readFileSync(new URL('../../app/department/[department]/(protected)/collections/history/actions.ts', import.meta.url), 'utf8');
+  const data = readFileSync(new URL('../../app/department/[department]/(protected)/collections/history/receipt-data.ts', import.meta.url), 'utf8');
+  assert.ok(history.includes('financialTenantContextForOfficer(organizationId, officer, "tab-payment")'));
+  assert.ok(history.includes('withFinancialContextTransaction'));
+  assert.ok(history.includes('getReceiptLines(organizationId, baseOr, tx)'));
+  assert.ok(history.includes('tx.student.findFirst'));
+  assert.ok(history.includes('tx.digitalReceiptDelivery'));
+  assert.ok(!history.includes('prisma.'));
+  assert.ok(data.includes('db: Pick<Prisma.TransactionClient, "collection">'));
+  assert.ok(data.includes('db.collection.findMany'));
+});
