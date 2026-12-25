@@ -11,7 +11,7 @@ test('registration defaults to Freemium through the dedicated verified-registrat
  assert.match(verify,/tier:'Freemium'/);
  assert.match(verify,/schoolGroup:record.subdomain/);
  assert.match(verify,/timingSafeEqual/);
- assert.match(verify,/attempts:\{lt:5\}/);
+ assert.ok(verify.includes('attempts:{lt:5}'));
  assert.match(verify,/registrationId: id/);
  assert.match(verify,/verifiedAt: lockTime/);
  assert.doesNotMatch(verify,/withGlobalAdminContextTransaction/);
@@ -20,8 +20,8 @@ test('registration defaults to Freemium through the dedicated verified-registrat
  assert.match(core,/registration\.adminEmail/);
  assert.match(context,/app\.current_public_organization_registration_id/);
  assert.match(context,/FOR SHARE/);
- assert.match(context,/verifiedAt: true/);
- assert.match(context,/registration\.expiresAt <= new Date\(\)/);
+ assert.ok(context.includes('verifiedAt: true'));
+ assert.ok(context.includes('registration.expiresAt <= new Date()'));
 });
 
 test('public registration is opt-in and never creates tenant before OTP',()=>{
