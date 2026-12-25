@@ -74,3 +74,18 @@ test('department OTP candidate, issue, verify and demo reviewer writes use exact
     'app.current_public_department_otp_throttle_key',
   ]) assert.ok(core.includes(setting), setting);
 });
+
+
+test('department OTP reactivation clears only its exact scoped lock key', () => {
+  const action = read('app/department/[department]/auth-actions.ts');
+  const service = read('lib/department-otp.ts');
+  const context = read('lib/tenant-context.ts');
+  assert.ok(action.includes('withPublicDepartmentOtpThrottleContextInTransaction'));
+  assert.ok(action.includes('const throttleKey = `dept-otp-lock:${target.id}`'));
+  assert.ok(action.includes('scopedTx.authThrottle.deleteMany({ where: { key: throttleKey } })'));
+  assert.doesNotMatch(service, /\bprisma\./);
+  assert.doesNotMatch(read('lib/mobile/otp.ts'), /\bprisma\./);
+  assert.ok(service.includes('findPublicDepartmentOtpUserCandidate'));
+  assert.ok(service.includes('withPublicDepartmentOtpThrottleContextInTransaction'));
+  assert.ok(context.includes('TENANT_CONTEXT_SETTING_NAMES.publicDepartmentOtpThrottleKey'));
+});
