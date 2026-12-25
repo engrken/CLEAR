@@ -120,3 +120,34 @@ test('Android officer profile is authenticated and allows own email changes but 
   assert.match(api, /profile\/email\/confirm/);
   assert.doesNotMatch(profile, /updateRole|grantTab|api\.recordPayment/);
 });
+
+
+test('email rotation reads and writes use exact organization, account, token and throttle contexts', () => {
+  const engine = source('lib/email-rotation.ts');
+  const context = source('lib/email-rotation-db-context.ts');
+  const selectors = source('lib/tenant-context-core.ts');
+
+  assert.doesNotMatch(engine, /\bprisma\./);
+  assert.ok(engine.includes('withEmailRotationContextTransaction'));
+  assert.ok(engine.includes('withEmailRotationTokenContextInTransaction'));
+  assert.ok(engine.includes('withEmailRotationThrottleContextInTransaction'));
+  assert.ok(context.includes('SET TRANSACTION READ ONLY'));
+  assert.ok(context.includes('TENANT_CONTEXT_SETTING_NAMES.organization'));
+  assert.ok(context.includes('publicEmailRotationAccountId'));
+  assert.ok(context.includes('publicEmailRotationCurrentEmail'));
+  assert.ok(context.includes('publicEmailRotationSessionKey'));
+  assert.ok(context.includes('clear-student:session:'));
+  assert.ok(engine.includes('Prisma.TransactionIsolationLevel.Serializable'));
+
+  for (const setting of [
+    'app.current_public_email_rotation_purpose',
+    'app.current_public_email_rotation_actor',
+    'app.current_public_email_rotation_organization_id',
+    'app.current_public_email_rotation_account_id',
+    'app.current_public_email_rotation_current_email',
+    'app.current_public_email_rotation_target_email',
+    'app.current_public_email_rotation_session_key',
+    'app.current_public_email_rotation_token_identifier',
+    'app.current_public_email_rotation_throttle_key',
+  ]) assert.ok(selectors.includes(setting), setting);
+});
