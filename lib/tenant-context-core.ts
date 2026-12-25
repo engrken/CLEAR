@@ -15,7 +15,12 @@ export const TENANT_CONTEXT_SETTING_NAMES = Object.freeze({
   publicStudentClearanceStudentId: "app.current_public_student_clearance_student_id",
   publicStudentClearanceIdentityHash: "app.current_public_student_clearance_identity_hash",
   publicStudentClearanceTokenIdentifier: "app.current_public_student_clearance_token_identifier",
-  publicStudentClearanceThrottleKey: "app.current_public_student_clearance_throttle_key"
+  publicStudentClearanceThrottleKey: "app.current_public_student_clearance_throttle_key",
+  publicDepartmentOtpPurpose: "app.current_public_department_otp_purpose",
+  publicDepartmentOtpOrganizationId: "app.current_public_department_otp_organization_id",
+  publicDepartmentOtpUserId: "app.current_public_department_otp_user_id",
+  publicDepartmentOtpEmailHash: "app.current_public_department_otp_email_hash",
+  publicDepartmentOtpThrottleKey: "app.current_public_department_otp_throttle_key"
 } as const);
 
 export type TenantContextSettingName =
