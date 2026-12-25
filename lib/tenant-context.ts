@@ -310,6 +310,53 @@ export function withVerifiedPublicOrganizationRegistrationTransaction<TResult>(
   );
 }
 
+
+export type PublicGlobalMobileSessionCandidate = {
+  id: string;
+  adminEmail: string;
+  globalAdminId: string;
+  globalAdminVersion: number;
+  expiresAt: Date;
+  lastUsedAt: Date;
+  revokedAt: Date | null;
+};
+
+/**
+ * Read-only exact bearer-token bootstrap for Global Super Admin mobile auth.
+ * The token itself is never returned or persisted here; only its SHA-256 digest
+ * selects the candidate. All authorization and later session mutations must
+ * be repeated inside withGlobalAdminContextTransaction.
+ */
+export async function findPublicGlobalMobileSessionCandidate(
+  tokenHash: string
+): Promise<PublicGlobalMobileSessionCandidate | null> {
+  const normalizedHash = typeof tokenHash === 'string' ? tokenHash.trim().toLowerCase() : '';
+  if (!/^[a-f0-9]{64}$/.test(normalizedHash)) {
+    throw new Error('A valid global mobile session token digest is required.');
+  }
+
+  return prisma.$transaction(async transaction => {
+    await transaction.$executeRawUnsafe('SET TRANSACTION READ ONLY');
+    return withTransactionLocalTenantContext<Prisma.TransactionClient, PublicGlobalMobileSessionCandidate | null>(
+      async callback => callback(transaction),
+      normalizedHash,
+      TENANT_CONTEXT_SETTING_NAMES.publicGlobalMobileSessionTokenHash,
+      scopedTransaction => scopedTransaction.globalMobileSession.findUnique({
+        where: { tokenHash: normalizedHash },
+        select: {
+          id: true,
+          adminEmail: true,
+          globalAdminId: true,
+          globalAdminVersion: true,
+          expiresAt: true,
+          lastUsedAt: true,
+          revokedAt: true,
+        },
+      })
+    );
+  }, TENANT_TRANSACTION_OPTIONS);
+}
+
 export type GlobalAdminTransactionPrincipal = {
   id: string;
   email: string;
