@@ -127,6 +127,21 @@ export type GlobalAdminTransactionPrincipal = {
   sessionVersion: number;
 };
 
+export function globalAdminPrincipalFromSession(session: {
+  globalAdminId?: string | null;
+  globalAdminVersion?: number | null;
+  email?: string | null;
+}): GlobalAdminTransactionPrincipal {
+  const id = String(session?.globalAdminId || '').trim();
+  const email = String(session?.email || '').trim().toLowerCase();
+  const sessionVersion = session?.globalAdminVersion;
+  if (!id || !email || typeof sessionVersion !== 'number' ||
+      !Number.isSafeInteger(sessionVersion) || sessionVersion < 1) {
+    throw new GlobalAdminPrincipalContextError();
+  }
+  return { id, email, sessionVersion };
+}
+
 export class GlobalAdminPrincipalContextError extends Error {
   constructor() {
     super('The authenticated Global Super Admin identity or session version is no longer valid.');
