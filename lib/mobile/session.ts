@@ -94,33 +94,36 @@ export async function requireMobileOfficer(
       // Keep the same lock hierarchy for authorization: Organization -> TenantUser
       // -> MobileSession. This serializes authentication against those changes
       // without upgrading a shared session lock when lastUsedAt is refreshed.
-      const [organizationLock, officerLock, sessionLock] = await Promise.all([
-        tx.$queryRaw<Array<{ id: string }>>`
-          SELECT "id" FROM "Organization"
-          WHERE "id" = ${bootstrap.organizationId} AND "status" = 'Active'
-          FOR SHARE
-        `,
-        tx.$queryRaw<Array<{ id: string }>>`
-          SELECT "id" FROM "TenantUser"
-          WHERE "id" = ${bootstrap.tenantUserId}
-            AND "organizationId" = ${bootstrap.organizationId}
-            AND "status" = 'Active'
-          FOR SHARE
-        `,
-        tx.$queryRaw<Array<{ id: string }>>`
-          SELECT "id" FROM "MobileSession"
-          WHERE "id" = ${bootstrap.id}
-            AND "tokenHash" = ${tokenHash}
-            AND "organizationId" = ${bootstrap.organizationId}
-            AND "tenantUserId" = ${bootstrap.tenantUserId}
-            AND "revokedAt" IS NULL AND "expiresAt" > ${now}
-          FOR NO KEY UPDATE
-        `,
-      ]);
-      if (organizationLock.length !== 1 || officerLock.length !== 1 || sessionLock.length !== 1) {
+      const organizationLock = await tx.$queryRaw<Array<{ id: string }>>`
+        SELECT "id" FROM "Organization"
+        WHERE "id" = ${bootstrap.organizationId} AND "status" = 'Active'
+        FOR SHARE
+      `;
+      if (organizationLock.length !== 1) {
+        return { ok: false, status: 403, code: 'forbidden', message: 'The department is no longer active.' };
+      }
+      const officerLock = await tx.$queryRaw<Array<{ id: string }>>`
+        SELECT "id" FROM "TenantUser"
+        WHERE "id" = ${bootstrap.tenantUserId}
+          AND "organizationId" = ${bootstrap.organizationId}
+          AND "status" = 'Active'
+        FOR SHARE
+      `;
+      if (officerLock.length !== 1) {
+        return { ok: false, status: 401, code: 'unauthorized', message: 'This officer account is no longer active.' };
+      }
+      const sessionLock = await tx.$queryRaw<Array<{ id: string }>>`
+        SELECT "id" FROM "MobileSession"
+        WHERE "id" = ${bootstrap.id}
+          AND "tokenHash" = ${tokenHash}
+          AND "organizationId" = ${bootstrap.organizationId}
+          AND "tenantUserId" = ${bootstrap.tenantUserId}
+          AND "revokedAt" IS NULL AND "expiresAt" > ${now}
+        FOR NO KEY UPDATE
+      `;
+      if (sessionLock.length !== 1) {
         return { ok: false, status: 401, code: 'unauthorized', message: SESSION_ENDED };
       }
-
       const session = await tx.mobileSession.findFirst({
         where: {
           id: bootstrap.id,
