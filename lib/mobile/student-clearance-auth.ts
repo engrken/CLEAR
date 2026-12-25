@@ -1,11 +1,19 @@
 // Student-only OTP and short-lived clearance sessions.
-// Uses namespaced VerificationToken and AuthThrottle rows rather than student,
-// collection or tenant business tables. All business data access remains GET-only.
+// Student, VerificationToken and AuthThrottle access is limited to explicit
+// purpose + organization + identity/token/throttle selectors. All business
+// data access remains GET-only.
 import 'server-only';
 import crypto from 'node:crypto';
 import { isIP } from 'node:net';
 import type { Organization, Student } from '@prisma/client';
-import { prisma } from '@/lib/prisma';
+import {
+  findPublicStudentClearanceSessionCandidate,
+  withPublicStudentClearanceContextTransaction,
+  withPublicStudentClearanceReadOnlyContextTransaction,
+  withPublicStudentClearanceThrottleContextInTransaction,
+  withPublicStudentClearanceThrottleContextTransaction,
+  withPublicStudentClearanceTokenContextInTransaction,
+} from '@/lib/tenant-context';
 import { sendEmail } from '@/lib/mailer';
 import { ApiFailure } from '@/lib/mobile/http';
 
@@ -53,25 +61,27 @@ function validInputs(studentId: string, email: string) {
     /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email);
 }
 
-/** Transactionally consumes a fixed issuance budget with an optional cooldown. */
+/** Transactionally consumes one opaque source/account issuance budget. */
 async function spendBudget(key: string, maximum: number, cooldown: number, now: Date) {
-  await prisma.authThrottle.upsert({
-    where: { key },
-    create: { key, failedCount: 0, lastSentAt: now, updatedAt: new Date(0) },
-    update: {},
+  return withPublicStudentClearanceThrottleContextTransaction(key, async tx => {
+    await tx.authThrottle.upsert({
+      where: { key },
+      create: { key, failedCount: 0, lastSentAt: now, updatedAt: new Date(0) },
+      update: {},
+    });
+    await tx.authThrottle.updateMany({
+      where: { key, OR: [{ lastSentAt: null }, { lastSentAt: { lte: new Date(now.getTime() - WINDOW_MS) } }] },
+      data: { failedCount: 0, lastSentAt: now, updatedAt: new Date(0) },
+    });
+    const updated = await tx.authThrottle.updateMany({
+      where: {
+        key, failedCount: { lt: maximum },
+        updatedAt: { lte: new Date(now.getTime() - cooldown) },
+      },
+      data: { failedCount: { increment: 1 }, updatedAt: now },
+    });
+    return updated.count === 1;
   });
-  await prisma.authThrottle.updateMany({
-    where: { key, OR: [{ lastSentAt: null }, { lastSentAt: { lte: new Date(now.getTime() - WINDOW_MS) } }] },
-    data: { failedCount: 0, lastSentAt: now, updatedAt: new Date(0) },
-  });
-  const updated = await prisma.authThrottle.updateMany({
-    where: {
-      key, failedCount: { lt: maximum },
-      updatedAt: { lte: new Date(now.getTime() - cooldown) },
-    },
-    data: { failedCount: { increment: 1 }, updatedAt: now },
-  });
-  return updated.count === 1;
 }
 
 /** Only a matching student and registered email receive a message. Always reply generically. */
@@ -93,33 +103,47 @@ export async function requestStudentClearanceCode(
   const sourceAllowed = await spendBudget('clear-student:send-source:' + sourceFingerprint(req), 30, 0, now);
   const accountAllowed = await spendBudget('clear-student:send-account:' + identity, 5, 60_000, now);
   if (!sourceAllowed || !accountAllowed) return { message: GENERIC_SENT };
-  const guessLock = await prisma.authThrottle.findUnique({
-    where: { key: guessKey(identity) }, select: { lockedUntil: true },
-  });
-  if (guessLock?.lockedUntil && guessLock.lockedUntil > now) return { message: GENERIC_SENT };
 
-  const student = await prisma.student.findFirst({
-    where: {
-      organizationId: org.id,
-      studentId: { equals: studentId, mode: 'insensitive' },
-      email: { equals: email, mode: 'insensitive' },
-    },
-    select: { id: true, email: true },
-  });
-  if (!student?.email) return { message: GENERIC_SENT };
+  const lockKey = guessKey(identity);
+  const guessLock = await withPublicStudentClearanceThrottleContextTransaction(
+    lockKey,
+    tx => tx.authThrottle.findUnique({ where: { key: lockKey }, select: { lockedUntil: true } })
+  );
+  if (guessLock?.lockedUntil && guessLock.lockedUntil > now) return { message: GENERIC_SENT };
 
   const code = crypto.randomInt(100000, 1000000).toString();
   const identifier = otpIdentifier(identity);
   const token = digest('otp', identity + ':' + code);
-  await prisma.verificationToken.upsert({
-    where: { identifier },
-    create: { identifier, token, expires: new Date(now.getTime() + OTP_TTL_MS) },
-    update: { token, expires: new Date(now.getTime() + OTP_TTL_MS) },
+  const recipient = await withPublicStudentClearanceContextTransaction({
+    purpose: 'send',
+    organizationId: org.id,
+    studentId,
+    identityHash: identity,
+  }, async tx => {
+    const student = await tx.student.findFirst({
+      where: {
+        organizationId: org.id,
+        studentId: { equals: studentId, mode: 'insensitive' },
+        email: { equals: email, mode: 'insensitive' },
+      },
+      select: { id: true, email: true },
+    });
+    if (!student?.email) return null;
+
+    await withPublicStudentClearanceTokenContextInTransaction(tx, identifier, tokenTx =>
+      tokenTx.verificationToken.upsert({
+        where: { identifier },
+        create: { identifier, token, expires: new Date(now.getTime() + OTP_TTL_MS) },
+        update: { token, expires: new Date(now.getTime() + OTP_TTL_MS) },
+      })
+    );
+    return student.email;
   });
+  if (!recipient) return { message: GENERIC_SENT };
 
   try {
     await sendEmail({
-      to: student.email,
+      to: recipient,
       subject: 'CLEAR System: Student Clearance Verification Code',
       html: '<div style="font-family:Arial,sans-serif;max-width:500px;padding:24px">' +
         '<h2>CLEAR Student Clearance</h2><p>Your verification code is:</p>' +
@@ -129,8 +153,17 @@ export async function requestStudentClearanceCode(
         '. It expires in five minutes. If you did not request it, ignore this email.',
     });
   } catch {
-    // Suppress account-existence leaks from different SMTP outcomes.
-    await prisma.verificationToken.deleteMany({ where: { identifier, token } });
+    // Delete only this request's challenge, never a newer OTP for the identity.
+    await withPublicStudentClearanceContextTransaction({
+      purpose: 'send-cleanup',
+      organizationId: org.id,
+      studentId,
+      identityHash: identity,
+    }, async tx => withPublicStudentClearanceTokenContextInTransaction(
+      tx,
+      identifier,
+      scopedTx => scopedTx.verificationToken.deleteMany({ where: { identifier, token } })
+    ));
     console.error('[student-clearance] code delivery unavailable');
   }
   return { message: GENERIC_SENT };
@@ -138,30 +171,32 @@ export async function requestStudentClearanceCode(
 
 /** Every guess, even for nonexistent accounts, is subject to a durable account lock. */
 async function spendGuess(key: string, now: Date) {
-  await prisma.authThrottle.upsert({
-    where: { key },
-    create: { key, failedCount: 0, lastSentAt: now, updatedAt: new Date(0) },
-    update: {},
+  return withPublicStudentClearanceThrottleContextTransaction(key, async tx => {
+    await tx.authThrottle.upsert({
+      where: { key },
+      create: { key, failedCount: 0, lastSentAt: now, updatedAt: new Date(0) },
+      update: {},
+    });
+    await tx.authThrottle.updateMany({
+      where: {
+        key, lastSentAt: { lte: new Date(now.getTime() - LOCK_MS) },
+        OR: [{ lockedUntil: null }, { lockedUntil: { lte: now } }],
+      },
+      data: { failedCount: 0, lastSentAt: now, lockedUntil: null },
+    });
+    const admitted = await tx.authThrottle.updateMany({
+      where: {
+        key, failedCount: { lt: MAX_GUESSES },
+        OR: [{ lockedUntil: null }, { lockedUntil: { lte: now } }],
+      },
+      data: { failedCount: { increment: 1 }, updatedAt: now },
+    });
+    if (admitted.count !== 1) {
+      throw new ApiFailure(429, 'rate_limited', 'Verification attempts are temporarily limited. Try again later.');
+    }
+    const row = await tx.authThrottle.findUnique({ where: { key }, select: { failedCount: true } });
+    return row?.failedCount ?? MAX_GUESSES;
   });
-  await prisma.authThrottle.updateMany({
-    where: {
-      key, lastSentAt: { lte: new Date(now.getTime() - LOCK_MS) },
-      OR: [{ lockedUntil: null }, { lockedUntil: { lte: now } }],
-    },
-    data: { failedCount: 0, lastSentAt: now, lockedUntil: null },
-  });
-  const admitted = await prisma.authThrottle.updateMany({
-    where: {
-      key, failedCount: { lt: MAX_GUESSES },
-      OR: [{ lockedUntil: null }, { lockedUntil: { lte: now } }],
-    },
-    data: { failedCount: { increment: 1 }, updatedAt: now },
-  });
-  if (admitted.count !== 1) {
-    throw new ApiFailure(429, 'rate_limited', 'Verification attempts are temporarily limited. Try again later.');
-  }
-  const row = await prisma.authThrottle.findUnique({ where: { key }, select: { failedCount: true } });
-  return row?.failedCount ?? MAX_GUESSES;
 }
 
 /** Single-use verified email OTP becomes one revocable, random 10-minute session. */
@@ -185,49 +220,77 @@ export async function verifyStudentClearanceCode(
   const guesses = await spendGuess(guessKey(identity), now);
   const identifier = otpIdentifier(identity);
   const expected = digest('otp', identity + ':' + code);
-  // Only exact six-digit values and unused, unexpired server-generated hashes count.
-  const consumed = /^\d{6}$/.test(code) ? await prisma.verificationToken.deleteMany({
-    where: { identifier, token: expected, expires: { gt: now } },
-  }) : { count: 0 };
-  if (consumed.count !== 1) {
-    if (guesses >= MAX_GUESSES) {
-      await prisma.authThrottle.updateMany({
-        where: { key: guessKey(identity), failedCount: { gte: MAX_GUESSES } },
-        data: { lockedUntil: new Date(now.getTime() + LOCK_MS) },
-      });
-      await prisma.verificationToken.deleteMany({ where: { identifier } });
-    }
-    throw new ApiFailure(400, 'invalid_code', GENERIC_INVALID);
-  }
 
-  // Always recheck the actual tenant roster after consuming the code.
-  const student = await prisma.student.findFirst({
-    where: {
-      organizationId: org.id,
-      studentId: { equals: studentId, mode: 'insensitive' },
-      email: { equals: email, mode: 'insensitive' },
-    },
-    select: { id: true, email: true },
+  const result = await withPublicStudentClearanceContextTransaction({
+    purpose: 'verify',
+    organizationId: org.id,
+    studentId,
+    identityHash: identity,
+  }, async tx => {
+    const consumed = /^\d{6}$/.test(code)
+      ? await withPublicStudentClearanceTokenContextInTransaction(
+          tx,
+          identifier,
+          tokenTx => tokenTx.verificationToken.deleteMany({
+            where: { identifier, token: expected, expires: { gt: now } },
+          })
+        )
+      : { count: 0 };
+
+    if (consumed.count !== 1) {
+      if (guesses >= MAX_GUESSES) {
+        await withPublicStudentClearanceThrottleContextInTransaction(tx, guessKey(identity), throttleTx =>
+          throttleTx.authThrottle.updateMany({
+            where: { key: guessKey(identity), failedCount: { gte: MAX_GUESSES } },
+            data: { lockedUntil: new Date(now.getTime() + LOCK_MS) },
+          })
+        );
+        await withPublicStudentClearanceTokenContextInTransaction(tx, identifier, tokenTx =>
+          tokenTx.verificationToken.deleteMany({ where: { identifier } })
+        );
+      }
+      return null;
+    }
+
+    // Recheck the exact live student row after OTP consumption, in the same transaction.
+    const student = await tx.student.findFirst({
+      where: {
+        organizationId: org.id,
+        studentId: { equals: studentId, mode: 'insensitive' },
+        email: { equals: email, mode: 'insensitive' },
+      },
+      select: { id: true, email: true },
+    });
+    if (!student?.email) return null;
+
+    const token = 'clrs_' + crypto.randomBytes(32).toString('base64url');
+    const expiresAt = new Date(now.getTime() + SESSION_TTL_MS);
+    const sessionId = sessionIdentifier(token);
+    await withPublicStudentClearanceTokenContextInTransaction(tx, sessionId, tokenTx =>
+      tokenTx.verificationToken.create({
+        data: {
+          identifier: sessionId,
+          token: JSON.stringify({
+            orgId: org.id,
+            studentId: student.id,
+            emailHash: digest('email', norm(student.email)),
+            ay: org.activeAy,
+            term: org.activeTerm,
+          }),
+          expires: expiresAt,
+        },
+      })
+    );
+    await withPublicStudentClearanceThrottleContextInTransaction(tx, guessKey(identity), throttleTx =>
+      throttleTx.authThrottle.updateMany({
+        where: { key: guessKey(identity) },
+        data: { failedCount: 0, lockedUntil: null, lastSentAt: new Date() },
+      })
+    );
+    return { token, expiresAt };
   });
-  if (!student?.email) throw new ApiFailure(400, 'invalid_code', GENERIC_INVALID);
-  const token = 'clrs_' + crypto.randomBytes(32).toString('base64url');
-  const expiresAt = new Date(Date.now() + SESSION_TTL_MS);
-  await prisma.verificationToken.create({
-    data: {
-      identifier: sessionIdentifier(token),
-      token: JSON.stringify({
-        orgId: org.id, studentId: student.id,
-        emailHash: digest('email', norm(student.email)),
-        ay: org.activeAy, term: org.activeTerm,
-      }),
-      expires: expiresAt,
-    },
-  });
-  await prisma.authThrottle.updateMany({
-    where: { key: guessKey(identity) },
-    data: { failedCount: 0, lockedUntil: null, lastSentAt: new Date() },
-  });
-  return { token, expiresAt: expiresAt.toISOString() };
+  if (!result) throw new ApiFailure(400, 'invalid_code', GENERIC_INVALID);
+  return { token: result.token, expiresAt: result.expiresAt.toISOString() };
 }
 
 function readToken(req: Request) {
@@ -236,39 +299,77 @@ function readToken(req: Request) {
   if (!match) throw new ApiFailure(401, 'unauthorized', 'Verify your registered email to view clearance.');
   return match[1];
 }
+
+/** Read-only exact session candidate, followed by same-transaction token and Student revalidation. */
+async function resolveStudentClearanceSession(
+  token: string,
+  org: Pick<Organization, 'id' | 'activeAy' | 'activeTerm'>
+) {
+  const identifier = sessionIdentifier(token);
+  const candidate = await findPublicStudentClearanceSessionCandidate(org.id, identifier);
+  const now = new Date();
+  if (!candidate || candidate.expires <= now) return null;
+
+  let payload: unknown;
+  try { payload = JSON.parse(candidate.token); } catch { /* Reject malformed session. */ }
+  if (!payload || typeof payload !== 'object') return null;
+  const p = payload as Record<string, unknown>;
+  if (p.orgId !== org.id || p.ay !== org.activeAy || p.term !== org.activeTerm ||
+      typeof p.studentId !== 'string' || typeof p.emailHash !== 'string' ||
+      !/^[a-f0-9]{64}$/.test(p.emailHash)) return null;
+
+  return withPublicStudentClearanceReadOnlyContextTransaction({
+    purpose: 'session-read',
+    organizationId: org.id,
+    studentId: p.studentId,
+    identityHash: p.emailHash,
+  }, async tx => {
+    const current = await withPublicStudentClearanceTokenContextInTransaction(
+      tx,
+      identifier,
+      scopedTx => scopedTx.verificationToken.findUnique({
+        where: { identifier },
+        select: { token: true, expires: true },
+      })
+    );
+    if (!current || current.token !== candidate.token || current.expires <= now) return null;
+
+    const student = await tx.student.findFirst({
+      where: { id: p.studentId as string, organizationId: org.id },
+      select: { id: true, studentId: true, fullName: true, email: true },
+    });
+    if (!student?.email || p.emailHash !== digest('email', norm(student.email))) return null;
+    return student;
+  });
+}
+
 export async function requireStudentClearanceSession(
   req: Request,
   org: Pick<Organization, 'id' | 'activeAy' | 'activeTerm'>
 ): Promise<Pick<Student, 'id' | 'studentId' | 'fullName'>> {
   const token = readToken(req);
-  const row = await prisma.verificationToken.findUnique({
-    where: { identifier: sessionIdentifier(token) },
-  });
-  if (!row || row.expires <= new Date()) {
-    throw new ApiFailure(401, 'unauthorized', 'Clearance verification expired. Request a new code.');
-  }
-  let payload: unknown;
-  try { payload = JSON.parse(row.token); } catch { /* Reject malformed session. */ }
-  if (!payload || typeof payload !== 'object') throw new ApiFailure(401, 'unauthorized', 'Invalid clearance session.');
-  const p = payload as Record<string, unknown>;
-  if (p.orgId !== org.id || p.ay !== org.activeAy || p.term !== org.activeTerm || typeof p.studentId !== 'string') {
-    throw new ApiFailure(401, 'unauthorized', 'Clearance session is not valid for this tenant or period.');
-  }
-  const student = await prisma.student.findFirst({
-    where: { id: p.studentId, organizationId: org.id },
-    select: { id: true, studentId: true, fullName: true, email: true },
-  });
-  if (!student?.email || p.emailHash !== digest('email', norm(student.email))) {
-    throw new ApiFailure(401, 'unauthorized', 'Student authorization has changed. Verify again.');
+  const student = await resolveStudentClearanceSession(token, org);
+  if (!student) {
+    throw new ApiFailure(401, 'unauthorized', 'Clearance verification expired or authorization changed. Request a new code.');
   }
   return { id: student.id, studentId: student.studentId, fullName: student.fullName };
 }
 
 export async function revokeStudentClearanceSession(
-  req: Request, org: Pick<Organization, 'id' | 'activeAy' | 'activeTerm'>
+  req: Request,
+  org: Pick<Organization, 'id' | 'activeAy' | 'activeTerm'>
 ) {
-  // Session must belong to this active tenant before revocation.
-  await requireStudentClearanceSession(req, org);
+  // Session must be valid for this tenant and academic period before revocation.
+  const student = await requireStudentClearanceSession(req, org);
   const token = readToken(req);
-  await prisma.verificationToken.deleteMany({ where: { identifier: sessionIdentifier(token) } });
+  const identifier = sessionIdentifier(token);
+  await withPublicStudentClearanceContextTransaction({
+    purpose: 'revoke',
+    organizationId: org.id,
+    studentId: student.id,
+  }, async tx => withPublicStudentClearanceTokenContextInTransaction(
+    tx,
+    identifier,
+    scopedTx => scopedTx.verificationToken.deleteMany({ where: { identifier } })
+  ));
 }
