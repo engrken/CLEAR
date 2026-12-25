@@ -1,4 +1,7 @@
 name: Prisma migration rehearsal
+
+permissions:
+  contents: read
 on: pull_request
 jobs:
   migrate:

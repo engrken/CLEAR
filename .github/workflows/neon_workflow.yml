@@ -1,5 +1,8 @@
 name: Create/Delete Branch for Pull Request
 
+permissions:
+  contents: read
+
 # A preview database is needed for schema and migration changes, not every
 # Android/web UI pull request. Keep the close event to tear down branches created
 # for schema PRs; Neon preview branches also have a 14-day expiry.
