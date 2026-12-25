@@ -288,3 +288,21 @@ test('mobile reports and receipt reference search keep tenant reads inside one c
   assert.ok(!search.includes('prisma.collection'));
   assert.ok(!search.includes('prisma.voidTransaction'));
 });
+
+
+test('mobile collaboration presence and onboarding state use the verified organization context', async () => {
+  const { readFileSync } = await import('node:fs');
+  const service = readFileSync(new URL('../../lib/collaboration-service.ts', import.meta.url), 'utf8');
+  const route = readFileSync(new URL('../../app/api/mobile/orgs/[org]/onboarding/route.ts', import.meta.url), 'utf8');
+  assert.ok(service.includes('withOrganizationContextTransaction(input.organizationId'));
+  assert.ok(service.includes('tx.officerPagePresence.updateMany'));
+  assert.ok(service.includes('tx.officerPagePresence.findMany'));
+  assert.ok(service.includes('tx.officerPagePresence.deleteMany'));
+  assert.ok(service.includes('withOrganizationContextTransaction(organizationId'));
+  assert.ok(service.includes('tx.tenantUser.findFirst'));
+  assert.ok(service.includes('tx.tenantUser.updateMany'));
+  assert.ok(route.includes('getOnboardingState(org.id, officer.id'));
+  assert.ok(route.includes('completeOnboarding(org.id, officer.id'));
+  assert.ok(!service.includes('prisma.officerPagePresence'));
+  assert.ok(!service.includes('prisma.tenantUser'));
+});
