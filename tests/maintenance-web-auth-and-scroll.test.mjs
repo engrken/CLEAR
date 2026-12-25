@@ -132,3 +132,28 @@ test('Global Super Admin OTP serializes guess admission before re-reading the ex
   assert.ok(otp.includes('Undo only its'));
   assert.ok(otp.includes('failedCount: { decrement: 1 }'));
 });
+
+
+test('Global Super Admin identity registry and session guards use exact read-only selectors', () => {
+  const admin = read('lib/super-admin.ts');
+  const context = read('lib/super-admin-identity-context.ts');
+  const core = read('lib/tenant-context-core.ts');
+
+  assert.doesNotMatch(admin, /\bprisma\./);
+  assert.ok(admin.includes('findPublicGlobalAdminIdentityCandidate'));
+  assert.ok(admin.includes('findPublicGlobalAdminSessionCandidate'));
+  assert.ok(admin.includes('findPublicReservedGlobalAdminEmails'));
+  assert.ok(context.includes('SET TRANSACTION READ ONLY'));
+  assert.ok(context.includes('findPublicGlobalAdminIdentityCandidate'));
+  assert.ok(context.includes('findPublicGlobalAdminSessionCandidate'));
+  assert.ok(context.includes('findPublicReservedGlobalAdminEmails'));
+  assert.ok(context.includes('TENANT_CONTEXT_SETTING_NAMES.publicGlobalAdminIdentityEmail'));
+  assert.ok(context.includes('TENANT_CONTEXT_SETTING_NAMES.publicGlobalAdminSessionId'));
+  assert.ok(context.includes('TENANT_CONTEXT_SETTING_NAMES.publicGlobalAdminSessionVersion'));
+
+  for (const setting of [
+    'app.current_public_global_admin_identity_email',
+    'app.current_public_global_admin_session_id',
+    'app.current_public_global_admin_session_version',
+  ]) assert.ok(core.includes(setting), setting);
+});
