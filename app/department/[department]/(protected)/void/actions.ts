@@ -3,7 +3,6 @@
 
 import { moneyNumber } from "@/lib/money-precision";
 import { Prisma } from "@prisma/client";
-import { prisma } from "@/lib/prisma";
 import { withFinancialTransaction, financialTenantContextForOfficer } from "@/lib/financial-transaction";
 import { revalidatePath } from "next/cache";
 import { requireTabAccess, requireOrgAdmin } from "@/lib/permissions";
@@ -158,11 +157,8 @@ export async function executeVoidTransaction(formData: {
     (officer as any)?.fullName || officer?.name || officer?.email
   ) || "Authorized Officer";
 
-  const organization = await prisma.organization.findUnique({
-    where: { subdomain: department },
-    select: { id: true },
-  });
-  if (!organization) throw new Error("Department not found.");
+  const organizationId = String(officer.organizationId || "").trim();
+  if (!organizationId) throw new Error("Department not found.");
 
   // All status mutations and audit entries are atomic. This also prevents
   // accepting a second void of the same record in concurrent requests.
@@ -181,7 +177,7 @@ export async function executeVoidTransaction(formData: {
       if (selectedTerm && selectedTerm !== periodTerm) {
         throw new Error("This transaction does not belong to the selected term.");
       }
-      const ledger = await getPeriodLedger(tx, organization.id, periodAY, periodTerm);
+      const ledger = await getPeriodLedger(tx, organizationId, periodAY, periodTerm);
       if (ledger.activeRollover) {
         throw new Error("This term has already been carried over. Reverse its rollover before voiding transactions.");
       }
@@ -197,7 +193,7 @@ export async function executeVoidTransaction(formData: {
       }
       const first = await tx.collection.findFirst({
         where: {
-          organizationId: organization.id,
+          organizationId: organizationId,
           academicYear: selectedAY,
           term: selectedTerm,
           orNumber: referenceId,
@@ -212,7 +208,7 @@ export async function executeVoidTransaction(formData: {
       const baseCandidate = referenceId.replace(receiptSuffix, "");
       const parent = baseCandidate !== referenceId
         ? await tx.collection.findFirst({ where: {
-            organizationId: organization.id,
+            organizationId: organizationId,
             academicYear: ay,
             term,
             orNumber: baseCandidate,
@@ -227,7 +223,7 @@ export async function executeVoidTransaction(formData: {
       const baseOR = parent && sameStudent(parent) ? baseCandidate : referenceId;
       const candidates = await tx.collection.findMany({
         where: {
-          organizationId: organization.id,
+          organizationId: organizationId,
           academicYear: ay,
           term,
           OR: [
@@ -251,7 +247,7 @@ export async function executeVoidTransaction(formData: {
       // Explicit cross-period receipt links are authoritative; a current-year OR
       // may settle a debt originating in a previously closed academic year.
       const arrearLinks = await tx.arrearPaymentLink.findMany({
-        where: { organizationId: organization.id, receiptId: { in: receiptRows.map(r => r.id) } },
+        where: { organizationId: organizationId, receiptId: { in: receiptRows.map(r => r.id) } },
       });
       if (arrearLinks.length && arrearLinks.length !== receiptRows.length) {
         throw new Error("This OR mixes linked historical and ordinary transactions. Accounting reconciliation required.");
@@ -307,7 +303,7 @@ export async function executeVoidTransaction(formData: {
           }
         }
         const penalty = await tx.penalty.findFirst({ where: {
-          organizationId: organization.id, academicYear: ay, term, penaltyId: penaltyRef,
+          organizationId: organizationId, academicYear: ay, term, penaltyId: penaltyRef,
         } });
         if (!penalty || isVoided(penalty.status)) {
           throw new Error("Linked penalty is missing or already voided. Nothing was changed.");
@@ -319,7 +315,7 @@ export async function executeVoidTransaction(formData: {
           throw new Error("Penalty lacks a student ID. Verify its identity through a manual accounting reconciliation.");
         }
         const student = await tx.student.findFirst({ where: {
-          organizationId: organization.id,
+          organizationId: organizationId,
           studentId: { equals: penalty.studentId, mode: "insensitive" },
         }, select: { id: true, fullName: true } });
         if (!student || receiptRows.some(row => row.studentId !== student.id)) {
@@ -328,7 +324,7 @@ export async function executeVoidTransaction(formData: {
         // Reject unexplained legacy cash-only settlements, which have no
         // receipt foreign key and could otherwise restore money twice.
         const oldCashOnly = await tx.systemLog.findFirst({ where: {
-          organizationId: organization.id,
+          organizationId: organizationId,
           action: "SETTLE_PENALTY_CASH",
           details: { contains: penaltyRef },
         }, select: { id: true } });
@@ -353,7 +349,7 @@ export async function executeVoidTransaction(formData: {
         }
         // Preserve evidence of any other still-valid penalty receipts.
         const potentialOtherReceipts = await tx.collection.findMany({ where: {
-          organizationId: organization.id, academicYear: ay, term,
+          organizationId: organizationId, academicYear: ay, term,
           studentId: student.id,
           OR: [
             { itemDescription: { startsWith: `Penalty Fine [${penaltyRef}]:` } },
@@ -365,7 +361,7 @@ export async function executeVoidTransaction(formData: {
           !currentIds.has(row.id) && !isVoided(row.status) && !isVoided(row.paymentType)
         );
         const serviceCredit = await tx.systemLog.findFirst({ where: {
-          organizationId: organization.id,
+          organizationId: organizationId,
           action: "SETTLE_PENALTY_SERVICE",
           details: { contains: penaltyRef },
         }, select: { id: true } });
@@ -385,7 +381,7 @@ export async function executeVoidTransaction(formData: {
       affectedRecordIds = receiptRows.map(row => row.id);
       voidReference = baseOR;
       const updated = await tx.collection.updateMany({
-        where: { organizationId: organization.id, id: { in: affectedRecordIds } },
+        where: { organizationId: organizationId, id: { in: affectedRecordIds } },
         data: { status: "VOID", paymentType: "VOID (Reversed)" },
       });
       if (updated.count !== receiptRows.length) {
@@ -394,13 +390,13 @@ export async function executeVoidTransaction(formData: {
       // Receivable restoration and OR void are a single atomic operation.
       // A failed restoration rolls back the receipt status and audit logs.
       const restoredCollectibles = penaltyRestoration || arrearLinks.length ? 0 : await restoreCollectiblePayments(
-        tx, organization.id, ay, term, receiptRows.map(row => ({ ...row, amountPaid: moneyNumber(row.amountPaid) })), officerName, baseOR
+        tx, organizationId, ay, term, receiptRows.map(row => ({ ...row, amountPaid: moneyNumber(row.amountPaid) })), officerName, baseOR
       );
       for (const link of arrearLinks) {
         const cash = Math.round(Number(link.amount) * 100);
         if (!Number.isSafeInteger(cash) || cash <= 0) throw new Error("Invalid historical receipt link amount.");
         if (link.obligationType === "penalty") {
-          const old = await tx.penalty.findFirst({ where: { id: link.obligationId, organizationId: organization.id,
+          const old = await tx.penalty.findFirst({ where: { id: link.obligationId, organizationId: organizationId,
             academicYear: link.originAY, term: link.originTerm } });
           if (!old || isVoided(old.status)) throw new Error("Original historical penalty missing or voided.");
           const ceiling = old.assessedAmount != null
@@ -411,43 +407,43 @@ export async function executeVoidTransaction(formData: {
             throw new Error("Restoring this penalty would exceed the recorded assessment; reconciliation required.");
           }
           const updated = await tx.penalty.updateMany({ where: {
-            id: old.id, organizationId: organization.id, fineAmount: old.fineAmount, status: old.status },
+            id: old.id, organizationId: organizationId, fineAmount: old.fineAmount, status: old.status },
             data: { fineAmount: (before + cash) / 100, status: "Unsettled (Arrear Receipt Reversed)" },
           });
           if (updated.count !== 1) throw new Error("Historical penalty changed concurrently.");
           await tx.penaltySettlementEvent.create({ data: {
-            organizationId: organization.id, penaltyRecordId: old.id,
+            organizationId: organizationId, penaltyRecordId: old.id,
             receiptId: link.receiptId, method: "CASH_REVERSAL", amount: -cash / 100,
             accountingAY: ay, accountingTerm: term,
             balanceBefore: before / 100, balanceAfter: (before + cash) / 100,
             recordedBy: officerName, note: `Voided historical receipt ${baseOR}: ${reason}`,
           } });
         } else if (link.obligationType === "collectible") {
-          const old = await tx.collectible.findFirst({ where: { id: link.obligationId, organizationId: organization.id,
+          const old = await tx.collectible.findFirst({ where: { id: link.obligationId, organizationId: organizationId,
             academicYear: link.originAY, term: link.originTerm } });
           if (!old || isVoided(old.status)) throw new Error("Original historical collectible missing or voided.");
           const identity = decodeStudentDue(old.status);
           if (!identity) throw new Error("Historical assessment lacks its student link.");
-          const fees = await tx.collectionSetup.findMany({ where: { organizationId: organization.id,
+          const fees = await tx.collectionSetup.findMany({ where: { organizationId: organizationId,
             academicYear: link.originAY, term: link.originTerm, category: old.category,
             name: identity.itemDescription, isPackage: false } });
           if (fees.length !== 1) throw new Error("Original historical fee setup is ambiguous.");
           const before = Math.round(Number(old.balanceDue) * 100);
           const cap = Math.round(Number(fees[0].amount) * 100);
           if (before + cash > cap || before < 0) throw new Error("Historical collectible restoration exceeds its original assessment.");
-          const updated = await tx.collectible.updateMany({ where: { id: old.id, organizationId: organization.id,
+          const updated = await tx.collectible.updateMany({ where: { id: old.id, organizationId: organizationId,
             balanceDue: old.balanceDue, status: old.status }, data: {
             balanceDue: (before + cash) / 100, status: String(old.status).replace(/^Paid/i, "Unpaid") } });
           if (updated.count !== 1) throw new Error("Historical collectible changed concurrently.");
         } else throw new Error("Unknown historical obligation link type.");
-        await tx.systemLog.create({ data: { organizationId: organization.id,
+        await tx.systemLog.create({ data: { organizationId: organizationId,
           user: officerName, action: "REVERSE_HISTORICAL_ARREAR_PAYMENT",
           details: `OR ${baseOR}; restored ₱${(cash / 100).toFixed(2)} to original ${link.obligationType} ${link.obligationId} (${link.originTerm}, ${link.originAY}); authorized reason: ${reason}` } });
       }
       if (penaltyRestoration) {
         const restored = await tx.penalty.updateMany({
           where: {
-            organizationId: organization.id, id: penaltyRestoration.id,
+            organizationId: organizationId, id: penaltyRestoration.id,
             fineAmount: penaltyRestoration.oldCents / 100,
             status: penaltyRestoration.originalStatus,
           },
@@ -463,7 +459,7 @@ export async function executeVoidTransaction(formData: {
         for (const reversedReceipt of penaltyRows) {
           const reversedCents = Math.round(Number(reversedReceipt.amountPaid) * 100);
           await tx.penaltySettlementEvent.create({ data: {
-            organizationId: organization.id, penaltyRecordId: penaltyRestoration.id,
+            organizationId: organizationId, penaltyRecordId: penaltyRestoration.id,
             receiptId: reversedReceipt.id, method: "CASH_REVERSAL",
             amount: -reversedCents / 100,
             accountingAY: ay, accountingTerm: term,
@@ -475,7 +471,7 @@ export async function executeVoidTransaction(formData: {
           reversingBalance += reversedCents;
         }
         await tx.systemLog.create({ data: {
-          organizationId: organization.id,
+          organizationId: organizationId,
           user: officerName,
           action: "REVERSE_PENALTY_PAYMENT",
           details: `Penalty ${penaltyRestoration.ref}; voided OR ${baseOR}; funds ${penaltyRestoration.fundNames.join(", ")}; outstanding before ₱${(penaltyRestoration.oldCents / 100).toFixed(2)}; outstanding after ₱${(penaltyRestoration.newCents / 100).toFixed(2)}; restored ₱${((penaltyRestoration.newCents - penaltyRestoration.oldCents) / 100).toFixed(2)}; ${ay} ${term}; reason: ${reason}.`,
@@ -485,7 +481,7 @@ export async function executeVoidTransaction(formData: {
       // A verified online remittance is inseparable from its corresponding OR.
       // Updating it here (not in another action) makes the reversal atomic.
       const linkedRemittances = await tx.onlineRemittance.findMany({ where: {
-        organizationId: organization.id, orNumber: baseOR,
+        organizationId: organizationId, orNumber: baseOR,
         academicYear: ay, term,
       } });
       if (linkedRemittances.length > 1) {
@@ -501,20 +497,20 @@ export async function executeVoidTransaction(formData: {
           throw new Error("Approved remittance and OR allocations disagree; reconcile before reversal.");
         }
         const linkedStudent = await tx.student.findFirst({ where: {
-          organizationId: organization.id, studentId: String(remit.studentId || "").trim(),
+          organizationId: organizationId, studentId: String(remit.studentId || "").trim(),
         }, select: { id: true } });
         if (!linkedStudent || receiptRows.some(row => row.studentId !== linkedStudent.id)) {
           throw new Error("Approved remittance and OR student do not match; reversal stopped.");
         }
         const changed = await tx.onlineRemittance.updateMany({ where: {
-          id: remit.id, organizationId: organization.id, status: "Verified", orNumber: baseOR,
+          id: remit.id, organizationId: organizationId, status: "Verified", orNumber: baseOR,
         }, data: {
           status: "Voided",
           reviewNotes: `Approved remittance reversed by ${officerName}. Reason: ${reason}`,
         } });
         if (changed.count !== 1) throw new Error("Remittance approval changed concurrently.");
         await tx.systemLog.create({ data: {
-          organizationId: organization.id, user: officerName,
+          organizationId: organizationId, user: officerName,
           action: "REVERSE_APPROVED_REMITTANCE",
           details: `Remittance ${remit.submissionId}; OR ${baseOR}; original proof ${remit.referenceNumber}; ₱${amount.toFixed(2)}; ${ay} ${term}; reason: ${reason}`,
         } });
@@ -524,7 +520,7 @@ export async function executeVoidTransaction(formData: {
       // A void cancels income; cashier deposits merely change its location.
       // Check treasury insolvency FIRST so a negative overall balance is not
       // misleadingly reported as a cashier-deposit problem.
-      const afterLedger = await getPeriodLedger(tx, organization.id, ay, term);
+      const afterLedger = await getPeriodLedger(tx, organizationId, ay, term);
       const php = (value: number) => `₱${money(value).toFixed(2)}`;
       const originalBalances = new Map(beforeLedger.funds.map(f => [f.name, f.balance]));
       const worsenedFunds = afterLedger.funds.filter(f =>
@@ -566,7 +562,7 @@ export async function executeVoidTransaction(formData: {
         : `Voided all ${receiptRows.length} allocation(s) of official receipt ${baseOR}; restored ${restoredCollectibles} linked collectible assessment(s)`;
     } else if (category === "penalties") {
       const record = await tx.penalty.findFirst({
-        where: { organizationId: organization.id, penaltyId: referenceId },
+        where: { organizationId: organizationId, penaltyId: referenceId },
       });
       if (!record) throw new Error("Penalty record not found.");
       if (isVoided(record.status)) throw new Error("Penalty is already voided.");
@@ -577,11 +573,11 @@ export async function executeVoidTransaction(formData: {
       // Do not allow the second entry point to remove a fine while cash
       // receipts are active. This branch is intentionally receipt-first.
       const penaltyStudent = record.studentId ? await tx.student.findFirst({ where: {
-        organizationId: organization.id,
+        organizationId: organizationId,
         studentId: { equals: record.studentId, mode: "insensitive" },
       }, select: { id: true } }) : null;
       const activePenaltyReceipts = penaltyStudent ? await tx.collection.findMany({ where: {
-        organizationId: organization.id,
+        organizationId: organizationId,
         academicYear: record.academicYear,
         term: record.term,
         studentId: penaltyStudent.id,
@@ -604,7 +600,7 @@ export async function executeVoidTransaction(formData: {
       details = `Voided penalty ${referenceId}`;
     } else if (category === "liquidations") {
       const audit = await tx.audit.findFirst({ where: {
-        organizationId: organization.id, auditId: referenceId,
+        organizationId: organizationId, auditId: referenceId,
       } });
       if (!audit) throw new Error("Audited liquidation not found.");
       if (isVoided(audit.status)) throw new Error("Liquidation is already voided.");
@@ -612,13 +608,13 @@ export async function executeVoidTransaction(formData: {
         throw new Error("Only verified liquidations may be reversed.");
       }
       const before = await checkOpenTerm(audit.academicYear, audit.term);
-      await assertAcademicPeriod(tx, organization.id, audit.academicYear, audit.term);
+      await assertAcademicPeriod(tx, organizationId, audit.academicYear, audit.term);
       const linkedCa = clean(audit.referenceCaId);
       const hasCa = linkedCa !== "" && linkedCa !== "Direct Expense (No CA)";
       let advance: Awaited<ReturnType<typeof tx.cashAdvance.findFirst>> = null;
       if (hasCa) {
         advance = await tx.cashAdvance.findFirst({ where: {
-          organizationId: organization.id, advanceId: linkedCa,
+          organizationId: organizationId, advanceId: linkedCa,
           academicYear: audit.academicYear, term: audit.term,
         } });
         if (!advance || clean(advance.status).toUpperCase() !== "LIQUIDATED") {
@@ -630,16 +626,16 @@ export async function executeVoidTransaction(formData: {
         }
       }
       const marked = await tx.audit.updateMany({ where: {
-        id: audit.id, organizationId: organization.id, status: audit.status,
+        id: audit.id, organizationId: organizationId, status: audit.status,
       }, data: { status: `Voided: ${reason}` } });
       if (marked.count !== 1) throw new Error("Liquidation changed concurrently; no reversal posted.");
       if (advance) {
         const reopened = await tx.cashAdvance.updateMany({ where: {
-          id: advance.id, organizationId: organization.id, status: "Liquidated",
+          id: advance.id, organizationId: organizationId, status: "Liquidated",
         }, data: { status: "Pending Liquidation" } });
         if (reopened.count !== 1) throw new Error("Cash advance changed concurrently; no reversal posted.");
       }
-      const after = await getPeriodLedger(tx, organization.id, audit.academicYear, audit.term);
+      const after = await getPeriodLedger(tx, organizationId, audit.academicYear, audit.term);
       const beforeFunds = new Map(before.funds.map(f => [f.name, Math.round(f.balance * 100)]));
       const worsening = after.funds.filter(f => {
         const newCents = Math.round(f.balance * 100);
@@ -658,12 +654,12 @@ export async function executeVoidTransaction(formData: {
         (advance ? `reopened CA ${advance.advanceId}` : "direct expense restored to its original fund") +
         `; source fund ${audit.fundSource}`;
       await tx.systemLog.create({ data: {
-        organizationId: organization.id, user: officerName, action: "REVERSE_AUDITED_LIQUIDATION",
+        organizationId: organizationId, user: officerName, action: "REVERSE_AUDITED_LIQUIDATION",
         details: `${details}; balance ${before.totalRemaining.toFixed(2)} → ${after.totalRemaining.toFixed(2)}; reason: ${reason}`,
       } });
     } else if (category === "advances") {
       const record = await tx.cashAdvance.findFirst({
-        where: { organizationId: organization.id, advanceId: referenceId },
+        where: { organizationId: organizationId, advanceId: referenceId },
       });
       if (!record) throw new Error("Cash advance record not found.");
       if (isVoided(record.status)) throw new Error("Advance is already voided or cancelled.");
@@ -672,7 +668,7 @@ export async function executeVoidTransaction(formData: {
       }
       await checkOpenTerm(record.academicYear, record.term);
       const activeAudit = await tx.audit.findFirst({ where: {
-        organizationId: organization.id, referenceCaId: referenceId,
+        organizationId: organizationId, referenceCaId: referenceId,
         NOT: { OR: [
           { status: { contains: "VOID", mode: "insensitive" } },
           { status: { contains: "CANCEL", mode: "insensitive" } },
@@ -692,13 +688,13 @@ export async function executeVoidTransaction(formData: {
       details = `Cancelled cash advance ${referenceId}`;
     } else if (category === "collectibles") {
       const record = await tx.collectible.findFirst({
-        where: { organizationId: organization.id, id: referenceId },
+        where: { organizationId: organizationId, id: referenceId },
       });
       if (!record) throw new Error("Collectible assessment not found.");
       await checkOpenTerm(record.academicYear, record.term);
-      await assertAcademicPeriod(tx, organization.id, record.academicYear, record.term);
+      await assertAcademicPeriod(tx, organizationId, record.academicYear, record.term);
       const outcome = await voidStudentCollectibleAssessment(tx, {
-        organizationId: organization.id, collectibleId: record.id, reason,
+        organizationId: organizationId, collectibleId: record.id, reason,
       });
       affectedRecordIds = [outcome.id];
       ay = outcome.ay;
@@ -712,7 +708,7 @@ export async function executeVoidTransaction(formData: {
     // The original DB record IDs are preserved in SystemLog.details instead.
     await tx.voidTransaction.create({
       data: {
-        organizationId: organization.id,
+        organizationId: organizationId,
         transactionType: category.toUpperCase(),
         referenceId: voidReference,
         amount,
@@ -723,14 +719,14 @@ export async function executeVoidTransaction(formData: {
 
     await tx.systemLog.create({
       data: {
-        organizationId: organization.id,
+        organizationId: organizationId,
         user: officerName,
         action: "VOID_TRANSACTION",
         details: `${details} (${ay}, ${term}); ₱${amount.toFixed(2)}; IDs: ${affectedRecordIds.join(", ")}. Reason: ${reason}`,
       },
     });
     return { referenceId: voidReference, count: affectedRecordIds.length, amount };
-  }, { tenantContext: financialTenantContextForOfficer(organization.id, officer, "tab-void") });
+  }, { tenantContext: financialTenantContextForOfficer(organizationId, officer, "tab-void") });
 
   const root = `/department/${encodeURIComponent(department)}`;
   for (const route of [
