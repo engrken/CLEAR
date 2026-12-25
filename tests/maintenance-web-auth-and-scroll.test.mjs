@@ -157,3 +157,31 @@ test('Global Super Admin identity registry and session guards use exact read-onl
     'app.current_public_global_admin_session_version',
   ]) assert.ok(core.includes(setting), setting);
 });
+
+
+test('Entity Admin public login uses exact email, account, token and throttle scopes', () => {
+  const route = read('app/api/entity-admin/login/route.ts');
+  const context = read('lib/entity-admin-login-context.ts');
+  const core = read('lib/tenant-context-core.ts');
+
+  assert.doesNotMatch(route, /\bprisma\./);
+  assert.ok(route.includes('findPublicEntityAdminCandidates'));
+  assert.ok(route.includes('findPublicEntityAdminOtpTokenCandidate'));
+  assert.ok(route.includes('withPublicEntityAdminContextTransaction'));
+  assert.ok(route.includes('withPublicEntityAdminTokenContextInTransaction'));
+  assert.ok(route.includes('withPublicEntityAdminThrottleContextInTransaction'));
+  assert.ok(route.includes('FOR SHARE OF tu, org'));
+  assert.ok(route.includes('createHmac'));
+  assert.ok(context.includes('SET TRANSACTION READ ONLY'));
+  assert.ok(context.includes('findPublicEntityAdminCandidates'));
+  assert.ok(context.includes('findPublicEntityAdminOtpTokenCandidate'));
+
+  for (const setting of [
+    'app.current_public_entity_admin_purpose',
+    'app.current_public_entity_admin_email',
+    'app.current_public_entity_admin_organization_id',
+    'app.current_public_entity_admin_account_id',
+    'app.current_public_entity_admin_token_identifier',
+    'app.current_public_entity_admin_throttle_key',
+  ]) assert.ok(core.includes(setting), setting);
+});
