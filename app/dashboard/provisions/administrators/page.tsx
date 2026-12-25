@@ -7,7 +7,7 @@ import { GlobalAdminManager } from '../GlobalAdminManager';
 export const dynamic = 'force-dynamic';
 
 export default async function GlobalAdministratorsPage() {
-  let principal;
+  let principal: ReturnType<typeof globalAdminPrincipalFromSession>;
   try {
     const admin = await requireSuperAdmin();
     principal = globalAdminPrincipalFromSession(admin);
