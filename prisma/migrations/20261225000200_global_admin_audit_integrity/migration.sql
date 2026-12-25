@@ -72,9 +72,60 @@ SET
 FROM chain
 WHERE audit."id" = chain."id";
 
-DROP FUNCTION "_clear_global_admin_audit_hash"(
-  TEXT, BIGINT, TEXT, TEXT, TEXT, TEXT, TEXT, TIMESTAMPTZ
-);
+CREATE FUNCTION "assign_global_admin_audit_chain"()
+RETURNS TRIGGER
+LANGUAGE plpgsql
+AS $
+DECLARE
+  latest_sequence BIGINT;
+  latest_hash TEXT;
+  next_sequence BIGINT;
+  calculated_hash TEXT;
+BEGIN
+  PERFORM pg_advisory_xact_lock(202612250001::bigint);
+
+  SELECT "sequenceNumber", "entryHash"
+  INTO latest_sequence, latest_hash
+  FROM "GlobalAdminAudit"
+  ORDER BY "sequenceNumber" DESC
+  LIMIT 1;
+
+  IF NOT FOUND THEN
+    latest_sequence := 0;
+    latest_hash := NULL;
+  END IF;
+
+  next_sequence := latest_sequence + 1;
+  IF NEW."createdAt" IS NULL THEN
+    NEW."createdAt" := CURRENT_TIMESTAMP;
+  END IF;
+  calculated_hash := "_clear_global_admin_audit_hash"(
+    NEW."id", next_sequence, latest_hash, NEW."actorEmail",
+    NEW."targetEmail", NEW."action", NEW."details", NEW."createdAt"
+  );
+
+  -- Older application instances omit these new columns during a rolling deploy.
+  -- Fill omitted values, but reject conflicting values from the new app.
+  IF NEW."sequenceNumber" IS NOT NULL AND NEW."sequenceNumber" <> next_sequence THEN
+    RAISE EXCEPTION 'GlobalAdminAudit sequence conflict';
+  END IF;
+  IF NEW."previousHash" IS NOT NULL AND NEW."previousHash" IS DISTINCT FROM latest_hash THEN
+    RAISE EXCEPTION 'GlobalAdminAudit previous hash conflict';
+  END IF;
+  IF NEW."entryHash" IS NOT NULL AND NEW."entryHash" <> calculated_hash THEN
+    RAISE EXCEPTION 'GlobalAdminAudit entry hash conflict';
+  END IF;
+
+  NEW."sequenceNumber" := next_sequence;
+  NEW."previousHash" := latest_hash;
+  NEW."entryHash" := calculated_hash;
+  RETURN NEW;
+END;
+$;
+
+CREATE TRIGGER "GlobalAdminAudit_assign_chain"
+  BEFORE INSERT ON "GlobalAdminAudit"
+  FOR EACH ROW EXECUTE FUNCTION "assign_global_admin_audit_chain"();
 
 ALTER TABLE "GlobalAdminAudit"
   ALTER COLUMN "sequenceNumber" SET NOT NULL,

@@ -48,6 +48,9 @@ test('audit storage has a backfilled sequence, immutable database triggers and v
   assert.match(schema, /sequenceNumber\s+BigInt\s+@unique/);
   assert.match(schema, /entryHash\s+String\s+@unique/);
   assert.match(migration, /WITH RECURSIVE ordered AS/);
+  assert.match(migration, /BEFORE INSERT ON "GlobalAdminAudit"/);
+  assert.match(migration, /pg_advisory_xact_lock\(202612250001::bigint\)/);
+  assert.match(migration, /Older application instances omit these new columns/);
   assert.match(migration, /BEFORE UPDATE OR DELETE ON "GlobalAdminAudit"/);
   assert.match(migration, /BEFORE TRUNCATE ON "GlobalAdminAudit"/);
   assert.match(migration, /REVOKE UPDATE, DELETE, TRUNCATE/);
