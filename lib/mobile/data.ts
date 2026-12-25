@@ -407,7 +407,9 @@ export async function dashboardSummary(org: Organization) {
 
 export async function remittanceDetail(org: Organization, id: string) {
   const r = await withOrganizationContextTransaction(org.id, tx =>
-    tx.onlineRemittance.findFirst({ where: { id, organizationId: org.id } })
+    tx.onlineRemittance.findFirst({
+      where: { id, organizationId: org.id, academicYear: org.activeAy, term: org.activeTerm }
+    })
   );
   if (!r) throw new ApiFailure(404, 'not_found', 'Online remittance record not found.');
   return {

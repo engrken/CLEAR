@@ -184,3 +184,21 @@ test('mobile remittance detail delegates tenant reads to the shared context-scop
   assert.ok(route.includes('remittanceDetail(org, id)'));
   assert.ok(!route.includes('prisma.onlineRemittance'));
 });
+
+
+test('shared payment engine requires server-verified organization scope and has no root organization lookup', async () => {
+  const { readFileSync } = await import('node:fs');
+  const source = readFileSync(new URL('../../lib/financial/authorized-payment.ts', import.meta.url), 'utf8');
+  assert.ok(source.includes('trustedOrganization: { id: string; subdomain: string }'));
+  assert.ok(source.includes('trustedOrganization.subdomain !== cleanDepartment'));
+  assert.ok(source.includes('const org = { id: trustedOrganization.id }'));
+  assert.ok(!source.includes('prisma.organization'));
+});
+
+test('mobile remittance detail remains limited to the current active accounting period', async () => {
+  const { readFileSync } = await import('node:fs');
+  const source = readFileSync(new URL('../../lib/mobile/data.ts', import.meta.url), 'utf8');
+  const block = source.slice(source.indexOf('export async function remittanceDetail'));
+  assert.ok(block.includes('academicYear: org.activeAy'));
+  assert.ok(block.includes('term: org.activeTerm'));
+});

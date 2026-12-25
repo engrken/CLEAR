@@ -3,7 +3,6 @@ import { moneyNumber } from "@/lib/money-precision";
 import { createHash } from "node:crypto";
 import { parseClearAccountingDate } from '@/lib/clear-timezone';
 
-import { prisma } from "@/lib/prisma";
 
 import { enqueuePaymentReceipt, scheduleDigitalReceiptDispatch } from "@/lib/digital-receipts";
 import { revalidatePath } from "next/cache";
@@ -52,13 +51,10 @@ export async function postAuthorizedPayment(
   // When supplied by a server-side permission guard, this tenant identity
   // is already resolved and must match the selected department. The database
   // transaction revalidates active organization state before any ledger read.
-  if (trustedOrganization && (!trustedOrganization.id || trustedOrganization.subdomain !== cleanDepartment)) {
+  if (!trustedOrganization.id || trustedOrganization.subdomain !== cleanDepartment) {
     throw new Error("Verified organization context does not match the department.");
   }
-  const org = trustedOrganization
-    ? { id: trustedOrganization.id }
-    : await prisma.organization.findUnique({ where: { subdomain: cleanDepartment }, select: { id: true } });
-  if (!org) throw new Error("Department not found.");
+  const org = { id: trustedOrganization.id };
 
   const ay = String(data.ay || "").trim();
   const term = String(data.term || "").trim();
