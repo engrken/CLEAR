@@ -113,9 +113,10 @@ test('Global Super Admin OTP uses exact bootstrap, token and throttle contexts w
   assert.ok(context.includes('withPublicGlobalAdminOtpContextInTransaction'));
 
   for (const setting of [
-    'app.current_public_global_admin_identity_email_hash',
+    'app.current_public_global_admin_identity_email',
     'app.current_public_global_admin_otp_purpose',
     'app.current_public_global_admin_otp_email_hash',
+    'app.current_public_global_admin_otp_email',
     'app.current_public_global_admin_otp_admin_id',
     'app.current_public_global_admin_otp_token_identifier',
     'app.current_public_global_admin_otp_throttle_key',
