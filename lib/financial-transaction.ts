@@ -164,6 +164,52 @@ export async function withFinancialTransaction<T>(
   throw new Error("Financial transaction retry limit reached.");
 }
 
+
+/**
+ * Context-bearing transaction for tenant-scoped database work that already
+ * has its own transaction semantics. Unlike withFinancialTransaction(), this
+ * helper does not impose Serializable isolation or retry; callers preserve
+ * their existing isolation/locking policy and keep external side effects
+ * outside the callback.
+ */
+export function withFinancialContextTransaction<T>(
+  work: (tx: Prisma.TransactionClient) => Promise<T>,
+  tenantContext: FinancialTenantContext,
+  options: {
+    timeoutMs?: number;
+    maxWaitMs?: number;
+    isolationLevel?: Prisma.TransactionIsolationLevel;
+  } = {},
+): Promise<T> {
+  if (!tenantContext || !tenantContext.organizationId?.trim()) {
+    throw new Error("A verified organization context is required for this transaction.");
+  }
+  const timeout = options.timeoutMs ?? 30_000;
+  const maxWait = options.maxWaitMs ?? 10_000;
+  if (!Number.isInteger(timeout) || timeout < 1_000 || timeout > 90_000) {
+    throw new Error("Invalid transaction timeout.");
+  }
+  if (!Number.isInteger(maxWait) || maxWait < 1_000 || maxWait > 30_000) {
+    throw new Error("Invalid transaction max-wait.");
+  }
+  return prisma.$transaction(async tx =>
+    withTransactionLocalTenantContext<Prisma.TransactionClient, T>(
+      async callback => callback(tx),
+      tenantContext.organizationId,
+      TENANT_CONTEXT_SETTING_NAMES.organization,
+      async contextualTx => {
+        await revalidateFinancialAuthority(contextualTx, tenantContext);
+        return work(contextualTx);
+      }
+    ),
+    {
+      timeout,
+      maxWait,
+      ...(options.isolationLevel ? { isolationLevel: options.isolationLevel } : {}),
+    }
+  );
+}
+
 /** Validate peso amounts without allowing sub-cent rounding or unsafe integers. */
 export function positiveMoneyCents(value: unknown, label = "Amount"): number {
   if (typeof value !== "number" && typeof value !== "string") {
