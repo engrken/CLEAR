@@ -1193,6 +1193,6 @@ test('mobile finance review revalidates bearer session, officer, organization, t
   assert.ok(session.includes('current.organizationActiveTerm !== context.org.activeTerm'));
 
   assert.ok(route.includes('withMobileOfficerContextTransaction(mobileContext, PERMISSION[mode]'));
-  assert.equal((route.match(/tx\\.(?:penalty|cashAdvance|audit|collection)\\.findMany/g) || []).length, 4);
-  assert.doesNotMatch(route, /\\bprisma\\./);
+  assert.equal((route.match(/tx\.(?:penalty|cashAdvance|audit|collection)\.findMany/g) || []).length, 4);
+  assert.doesNotMatch(route, /\bprisma\./);
 });
