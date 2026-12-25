@@ -954,7 +954,7 @@ test('native mobile financial review reads use only the authenticated organizati
   const route = readFileSync(new URL('../../app/api/mobile/orgs/[org]/finance-review/route.ts', import.meta.url), 'utf8');
   assert.ok(route.includes('requireMobileOfficer(req, slug, PERMISSION[mode])'));
   assert.ok(!route.includes("import { prisma }"));
-  assert.doesNotMatch(route, /\\bprisma\\s*\\./);
+  assert.ok(!route.includes('prisma.'));
   for (const model of ['penalty', 'cashAdvance', 'audit', 'collection']) {
     assert.ok(route.includes(`withOrganizationContextTransaction(org.id, tx => tx.${model}.findMany({`),
       `The ${model} review query must use the verified organization transaction.`);
@@ -1075,6 +1075,50 @@ test('arrears reconciliation and shared department access remain in scoped trans
   assert.ok(legacyAuth.includes('issueDepartmentOtp'));
 });
 
+test('public mobile organization directory exposes only Active public fields through a read-only purpose context', async () => {
+  const entries = [
+    ['publicOrganizationDirectoryPurpose', 'mobile-public-directory'],
+  ];
+  const expected = {
+    publicOrganizationDirectoryPurpose: 'app.current_public_organization_directory_purpose',
+  };
+  for (const [setting, value] of entries) {
+    assert.equal(TENANT_CONTEXT_SETTING_NAMES[setting], expected[setting]);
+    const fake = createFakeTransaction(value);
+    await withTransactionLocalTenantContext(
+      async work => work(fake.transaction),
+      value,
+      TENANT_CONTEXT_SETTING_NAMES[setting],
+      async transaction => assert.equal(transaction, fake.transaction)
+    );
+    assert.equal(fake.calls.length, 2);
+    assert.equal(fake.calls[0].values[0], expected[setting]);
+    assert.equal(fake.calls[0].values[1], value);
+    assert.equal(fake.calls[1].values[0], expected[setting]);
+  }
+
+  const route = readFileSync(new URL('../../app/api/mobile/orgs/route.ts', import.meta.url), 'utf8');
+  const context = readFileSync(new URL('../../lib/tenant-context.ts', import.meta.url), 'utf8');
+  const serializer = readFileSync(new URL('../../lib/mobile/serialize.ts', import.meta.url), 'utf8');
+  const helperStart = context.indexOf('export function listPublicMobileOrganizationDirectory');
+  const helperEnd = context.indexOf('\n}', helperStart) + 2;
+  assert.ok(helperStart >= 0 && helperEnd > helperStart);
+  const helper = context.slice(helperStart, helperEnd);
+  assert.ok(route.includes('listPublicMobileOrganizationDirectory('));
+  assert.ok(route.includes('isDemoReviewerEnabled() ? null : DEMO_ORG_SLUG'));
+  assert.ok(!route.includes('prisma.'));
+  assert.ok(helper.includes("SET TRANSACTION READ ONLY"));
+  assert.ok(helper.includes('TENANT_CONTEXT_SETTING_NAMES.publicOrganizationDirectoryPurpose'));
+  assert.ok(helper.includes("status: 'Active'"));
+  for (const field of ['subdomain', 'name', 'type', 'logo', 'activeAy', 'activeTerm']) {
+    assert.ok(helper.includes(field + ': true'), 'Expected public directory field ' + field);
+  }
+  for (const privateField of ['id: true', 'email: true', 'reportSchoolAddress: true', 'schoolGroup: true']) {
+    assert.ok(!helper.includes(privateField), 'Private organization field must not be selected: ' + privateField);
+  }
+  assert.ok(serializer.includes("'subdomain' | 'name' | 'type' | 'logo' | 'activeAy' | 'activeTerm'"));
+});
+
 test('receipt dispatch globally scans metadata only and processes content under organization context', async () => {
   const { readFileSync } = await import('node:fs');
   const source = readFileSync(new URL('../../lib/digital-receipts.ts', import.meta.url), 'utf8');
@@ -1100,12 +1144,13 @@ test('CLEAR web tenant permission guard revalidates active membership in organiz
   const { readFileSync } = await import('node:fs');
   const source = readFileSync(new URL('../../lib/permissions.ts', import.meta.url), 'utf8');
   const loadAccess = source.slice(source.indexOf('async function loadAccess'), source.indexOf('type Access ='));
-  assert.ok(loadAccess.includes('prisma.organization.findUnique'));
+  assert.ok(loadAccess.includes('tx.organization.findUnique'));
   assert.ok(loadAccess.includes('assertTenantSessionScope(sessionUser.organizationId, org.id)'));
   assert.ok(loadAccess.includes('financialTenantContextForMember(org.id, { id: tenantUserId })'));
   assert.ok(loadAccess.includes('withFinancialContextTransaction(tx => tx.tenantUser.findFirst'));
   assert.ok(loadAccess.includes('status: \'Active\''));
-  assert.ok(!loadAccess.includes('prisma.tenantUser'));
+  assert.ok(loadAccess.includes('withFinancialContextTransaction(tx => tx.tenantUser.findFirst'));
+  assert.ok(!loadAccess.includes('prisma.'));
   assert.ok(loadAccess.includes('if (isSuper)'));
 });
 
@@ -1113,12 +1158,17 @@ test('CLEAR web tenant permission guard revalidates active membership in organiz
 test('CLEAR automated backup enumerates registry IDs only and exports each tenant inside context', async () => {
   const { readFileSync } = await import('node:fs');
   const source = readFileSync(new URL('../../app/api/cron/backup/route.ts', import.meta.url), 'utf8');
-  assert.ok(source.includes('prisma.organization.findMany({ select: { id: true, subdomain: true } })'));
+  const context = readFileSync(new URL('../../lib/tenant-context.ts', import.meta.url), 'utf8');
+  assert.ok(!source.includes('prisma.'));
+  assert.ok(source.includes('listAutomatedBackupOrganizationCandidates()'));
+  assert.ok(context.includes('withTransactionLocalAutomatedBackupOrganizationInventoryContext'));
+  assert.ok(context.includes("SET TRANSACTION READ ONLY"));
+  assert.ok(context.includes('select: { id: true, subdomain: true }'));
   assert.ok(source.includes('withOrganizationContextTransaction(orgId, async tx =>'));
   for (const model of ['organization', 'student', 'enrollment', 'collection', 'collectionSetup', 'collectible', 'fund', 'fundTransfer', 'fundRealignment', 'penalty', 'cashAdvance', 'audit', 'expenseItem', 'onlineRemittance', 'cashierRemittance', 'voidTransaction', 'systemLog', 'signatory', 'tenantUser']) {
     assert.ok(source.includes('tx.' + model + '.'));
   }
-  assert.ok(!/prisma\.(student|enrollment|collection|collectionSetup|collectible|fund|fundTransfer|fundRealignment|penalty|cashAdvance|audit|expenseItem|onlineRemittance|cashierRemittance|voidTransaction|systemLog|signatory|tenantUser)\./.test(source));
+  assert.ok(!/prisma\\.(student|enrollment|collection|collectionSetup|collectible|fund|fundTransfer|fundRealignment|penalty|cashAdvance|audit|expenseItem|onlineRemittance|cashierRemittance|voidTransaction|systemLog|signatory|tenantUser)\\./.test(source));
   assert.ok(source.indexOf('await put(') > source.indexOf('withOrganizationContextTransaction(orgId, async tx =>'));
   assert.ok(source.includes('withOrganizationContextTransaction(orgId, tx => tx.systemLog.create'));
 });
