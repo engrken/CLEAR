@@ -20,6 +20,7 @@ export const TENANT_CONTEXT_SETTING_NAMES = Object.freeze({
   publicDepartmentOtpOrganizationId: "app.current_public_department_otp_organization_id",
   publicDepartmentOtpUserId: "app.current_public_department_otp_user_id",
   publicDepartmentOtpEmailHash: "app.current_public_department_otp_email_hash",
+  publicDepartmentOtpEmailHash: "app.current_public_department_otp_email_hash",
   publicDepartmentOtpThrottleKey: "app.current_public_department_otp_throttle_key"
 } as const);
 
