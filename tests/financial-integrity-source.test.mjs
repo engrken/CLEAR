@@ -155,3 +155,20 @@ test('financial posting, remittance decisions, public submissions, and voids sup
   assert.ok(remittances.includes('authority: { kind: "public" }'));
   assert.ok(voids.includes('financialTenantContextForOfficer(organization.id, officer, "tab-void")'));
 });
+
+
+test('public remittance submission revalidates scalar student ownership in the tenant write transaction', () => {
+  const source = read('app/department/[department]/(protected)/remittances/actions.ts');
+  const start = source.indexOf('export async function submitOnlineRemittance(');
+  const end = source.indexOf('export async function submitOnlineRemittanceDirect(', start);
+  assert.ok(start >= 0 && end > start, 'public submission function boundaries must be present');
+  const submit = source.slice(start, end);
+  const lookup = submit.indexOf('const student = await tx.student.findFirst(');
+  const insert = submit.indexOf('await tx.onlineRemittance.create(');
+  assert.ok(lookup >= 0 && insert > lookup, 'student lookup must precede the remittance insert in the same transaction');
+  assert.ok(!submit.includes('prisma.student.findFirst('), 'student ownership must not be trusted from a pre-transaction root query');
+  assert.match(submit, /where:\s*\{\s*organizationId: orgId,[\s\S]*?studentId:\s*\{ equals: targetStudentId, mode: 'insensitive' \}/);
+  assert.ok(submit.includes('studentId: student.studentId'));
+  assert.ok(submit.includes('studentName: student.fullName'));
+  assert.ok(submit.includes('registered student ${student.studentId}'));
+});
