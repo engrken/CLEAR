@@ -222,3 +222,39 @@ test('mobile pending remittance list uses the shared organization context wrappe
   assert.ok(source.includes('tx.onlineRemittance.findMany'));
   assert.ok(!source.includes('prisma.onlineRemittance'));
 });
+
+
+test('mobile academic calendar reads and serializable writes use verified organization context', async () => {
+  const { readFileSync } = await import('node:fs');
+  const source = readFileSync(new URL('../../app/api/mobile/orgs/[org]/academic-calendar/route.ts', import.meta.url), 'utf8');
+  assert.ok(source.includes('withOrganizationContextTransaction(org.id'));
+  assert.ok(source.includes('withOrganizationPrincipalContextInTransaction(transaction'));
+  assert.ok(source.includes("requiredTab: 'tab-setup'"));
+  assert.ok(source.includes('tx.academicPeriodConfig.upsert'));
+  assert.ok(source.includes('TransactionIsolationLevel.Serializable'));
+  assert.ok(!source.includes('prisma.academicPeriodConfig'));
+});
+
+test('mobile report signatory reads and writes use verified organization context', async () => {
+  const { readFileSync } = await import('node:fs');
+  const source = readFileSync(new URL('../../app/api/mobile/orgs/[org]/report-signatories/route.ts', import.meta.url), 'utf8');
+  assert.ok(source.includes('withOrganizationContextTransaction(org.id'));
+  assert.ok(source.includes('withOrganizationPrincipalContextInTransaction(transaction'));
+  assert.ok(source.includes("requiredTab:'tab-report'"));
+  assert.ok(source.includes('tx.signatory.deleteMany'));
+  assert.ok(source.includes('tx.signatory.createMany'));
+  assert.ok(source.includes('TransactionIsolationLevel.Serializable'));
+});
+
+test('mobile officer status and manage actions revalidate the administrator tab in transaction', async () => {
+  const { readFileSync } = await import('node:fs');
+  const status = readFileSync(new URL('../../app/api/mobile/orgs/[org]/users/route.ts', import.meta.url), 'utf8');
+  const manage = readFileSync(new URL('../../app/api/mobile/orgs/[org]/users/manage/route.ts', import.meta.url), 'utf8');
+  assert.ok(status.includes('withOrganizationContextTransaction(org.id'));
+  assert.ok(status.includes('withOrganizationPrincipalContextInTransaction(transaction'));
+  assert.ok(manage.includes('withOrganizationPrincipalContextInTransaction(transaction'));
+  assert.ok(status.includes("requiredTab:'tab-users'"));
+  assert.ok(manage.includes("requiredTab:'tab-users'"));
+  assert.ok(!status.includes('prisma.tenantUser'));
+  assert.ok(!manage.includes('await isReservedGlobalAdminEmail(current.email)'));
+});

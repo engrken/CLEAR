@@ -3,6 +3,7 @@
 // administrator, protected global accounts, self-lock and last-admin safeguards.
 import { Prisma } from '@prisma/client';
 import { prisma } from '@/lib/prisma';
+import { withOrganizationContextTransaction, withOrganizationPrincipalContextInTransaction } from '@/lib/tenant-context';
 import { ApiFailure, handler, preflight, readJson } from '@/lib/mobile/http';
 import { requireMobileOfficer } from '@/lib/mobile/session';
 import { isAdminRole } from '@/lib/roles';
@@ -33,9 +34,9 @@ export const GET = handler(async (req, { params }: Ctx) => {
   if (cursor && !/^[A-Za-z0-9_-]{1,120}$/.test(cursor)) {
     throw new ApiFailure(400, 'invalid_cursor', 'Officer list cursor is invalid.');
   }
-  if (cursor && !(await prisma.tenantUser.findFirst({
+  if (cursor && !(await withOrganizationContextTransaction(org.id, tx => tx.tenantUser.findFirst({
     where: { id: cursor, organizationId: org.id }, select: { id: true },
-  }))) throw new ApiFailure(400, 'invalid_cursor', 'Officer list cursor belongs to another scope.');
+  })))) throw new ApiFailure(400, 'invalid_cursor', 'Officer list cursor belongs to another scope.');
 
   const where: Prisma.TenantUserWhereInput = { organizationId: org.id,
     ...(q ? { OR: [
@@ -44,13 +45,13 @@ export const GET = handler(async (req, { params }: Ctx) => {
       { username: { contains: q, mode: 'insensitive' as const } },
     ] } : {}),
   };
-  const rows = await prisma.tenantUser.findMany({
+  const rows = await withOrganizationContextTransaction(org.id, tx => tx.tenantUser.findMany({
     where, orderBy: [{ fullName: 'asc' }, { id: 'asc' }],
     ...(cursor ? { cursor: { id: cursor }, skip: 1 } : {}),
     take: 51,
     select: { id: true, fullName: true, email: true, username: true,
       role: true, status: true, updatedAt: true, allowedTabs: true },
-  });
+  }));
   const page = rows.slice(0, 50);
   return {
     rolePresets: PRESET_ROLE_TABS,
@@ -78,10 +79,10 @@ export const POST = handler(async (req, { params }: Ctx) => {
       new Date(body.expectedUpdatedAt).toISOString() !== body.expectedUpdatedAt) {
     throw new ApiFailure(400, 'invalid', 'Choose a valid account, status and current version.');
   }
-  const target = await prisma.tenantUser.findFirst({
+  const target = await withOrganizationContextTransaction(org.id, tx => tx.tenantUser.findFirst({
     where: { id: body.id, organizationId: org.id },
     select: { id: true, email: true },
-  });
+  }));
   if (!target) throw new ApiFailure(404, 'not_found', 'Officer account not found in this department.');
   if (await isReservedGlobalAdminEmail(target.email)) {
     throw new ApiFailure(403, 'forbidden', 'Protected Global Administrator accounts cannot be edited.');
@@ -89,7 +90,9 @@ export const POST = handler(async (req, { params }: Ctx) => {
   const nextStatus = body.status as Status;
   const expected = new Date(body.expectedUpdatedAt);
   try {
-    return await prisma.$transaction(async tx => {
+    return await prisma.$transaction(async transaction => withOrganizationPrincipalContextInTransaction(transaction,{
+        organizationId:org.id,tenantUserId:officer.id,requiredTab:'tab-users'
+      },async tx=>{
       const current = await tx.tenantUser.findFirst({
         where: { id: target.id, organizationId: org.id },
         select: { id: true, status: true, role: true, email: true, updatedAt: true },
@@ -126,7 +129,7 @@ export const POST = handler(async (req, { params }: Ctx) => {
         details: `${current.id}: ${current.status} => ${nextStatus}`,
       } });
       return { success: true };
-    }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
+    }), { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
   } catch (error) {
     if ((error as { code?: string })?.code === 'P2034') {
       throw new ApiFailure(409, 'conflict', 'Account was updated concurrently. Refresh and retry.');
