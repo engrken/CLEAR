@@ -677,6 +677,124 @@ export class PublicOrganizationRegistrationContextError extends Error {
   }
 }
 
+export type PublicOrganizationRegistrationRequestPrincipal = {
+  adminEmail: string;
+  subdomain: string;
+};
+
+export type PublicOrganizationRegistrationIdPurpose = 'verify' | 'provision-reset';
+
+const PUBLIC_REGISTRATION_PURPOSES = Object.freeze({
+  request: 'request',
+  verify: 'verify',
+  provision: 'provision',
+  provisionReset: 'provision-reset',
+} as const);
+
+function withPublicOrganizationRegistrationPurpose<TResult>(
+  transaction: Prisma.TransactionClient,
+  purpose: typeof PUBLIC_REGISTRATION_PURPOSES[keyof typeof PUBLIC_REGISTRATION_PURPOSES],
+  operation: (scopedTransaction: Prisma.TransactionClient) => Promise<TResult>
+): Promise<TResult> {
+  return withTransactionLocalTenantContext<Prisma.TransactionClient, TResult>(
+    async callback => callback(transaction),
+    purpose,
+    TENANT_CONTEXT_SETTING_NAMES.publicOrganizationRegistrationPurpose,
+    operation
+  );
+}
+
+/**
+ * Context for a public OTP request. It binds both submitted identifiers so
+ * future RLS can restrict the one registration row by normalized admin email
+ * and any Organization duplicate-slug lookup by the exact subdomain.
+ * Callers must still validate inputs and enforce rate limits in the callback.
+ */
+export function withPublicOrganizationRegistrationRequestContextTransaction<TResult>(
+  principal: PublicOrganizationRegistrationRequestPrincipal,
+  operation: (transaction: Prisma.TransactionClient) => Promise<TResult>,
+  options: {
+    timeoutMs?: number;
+    maxWaitMs?: number;
+    isolationLevel?: Prisma.TransactionIsolationLevel;
+  } = {}
+): Promise<TResult> {
+  const adminEmail = String(principal?.adminEmail || '').trim().toLowerCase();
+  const subdomain = String(principal?.subdomain || '').trim().toLowerCase();
+  const timeout = options.timeoutMs ?? 20_000;
+  const maxWait = options.maxWaitMs ?? 5_000;
+  if (!['true', '1'].includes(String(process.env.PUBLIC_ORG_REGISTRATION_ENABLED || '').toLowerCase()) ||
+      !/^[^\\s@<>]+@[^\\s@<>]+\\.[^\\s@<>]+$/.test(adminEmail) || adminEmail.length > 254 ||
+      !/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(subdomain) ||
+      !Number.isInteger(timeout) || timeout < 1_000 || timeout > 90_000 ||
+      !Number.isInteger(maxWait) || maxWait < 1_000 || maxWait > 30_000) {
+    throw new PublicOrganizationRegistrationContextError();
+  }
+
+  return prisma.$transaction(async tx =>
+    withPublicOrganizationRegistrationPurpose(tx, PUBLIC_REGISTRATION_PURPOSES.request, purposeTx =>
+      withTransactionLocalTenantContext<Prisma.TransactionClient, TResult>(
+        async callback => callback(purposeTx),
+        adminEmail,
+        TENANT_CONTEXT_SETTING_NAMES.publicOrganizationRegistrationEmail,
+        emailTx => withTransactionLocalTenantContext<Prisma.TransactionClient, TResult>(
+          async callback => callback(emailTx),
+          subdomain,
+          TENANT_CONTEXT_SETTING_NAMES.publicOrganizationRegistrationSubdomain,
+          operation
+        )
+      )
+    ), {
+      timeout,
+      maxWait,
+      isolationLevel: options.isolationLevel ?? Prisma.TransactionIsolationLevel.Serializable,
+    }
+  );
+}
+
+/**
+ * Exact one-registration context for OTP verification and claim rollback.
+ * The purpose and UUID are both transaction-local; there is no directory read.
+ */
+export function withPublicOrganizationRegistrationIdContextTransaction<TResult>(
+  registrationIdInput: string,
+  purpose: PublicOrganizationRegistrationIdPurpose,
+  operation: (transaction: Prisma.TransactionClient) => Promise<TResult>,
+  options: {
+    timeoutMs?: number;
+    maxWaitMs?: number;
+    isolationLevel?: Prisma.TransactionIsolationLevel;
+  } = {}
+): Promise<TResult> {
+  const registrationId = String(registrationIdInput || '').trim();
+  const timeout = options.timeoutMs ?? 20_000;
+  const maxWait = options.maxWaitMs ?? 5_000;
+  const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+  if (!['true', '1'].includes(String(process.env.PUBLIC_ORG_REGISTRATION_ENABLED || '').toLowerCase()) ||
+      !uuidPattern.test(registrationId) ||
+      !['verify', 'provision-reset'].includes(purpose) ||
+      !Number.isInteger(timeout) || timeout < 1_000 || timeout > 90_000 ||
+      !Number.isInteger(maxWait) || maxWait < 1_000 || maxWait > 30_000) {
+    throw new PublicOrganizationRegistrationContextError();
+  }
+
+  return prisma.$transaction(async tx =>
+    withPublicOrganizationRegistrationPurpose(tx, purpose, purposeTx =>
+      withTransactionLocalTenantContext<Prisma.TransactionClient, TResult>(
+        async callback => callback(purposeTx),
+        registrationId,
+        TENANT_CONTEXT_SETTING_NAMES.publicOrganizationRegistration,
+        operation
+      )
+    ), {
+      timeout,
+      maxWait,
+      isolationLevel: options.isolationLevel ?? Prisma.TransactionIsolationLevel.Serializable,
+    }
+  );
+}
+
+
 /**
  * Dedicated one-use provisioning scope for a registration that has already
  * passed the public email-code challenge. This is not a Global Super Admin
@@ -712,11 +830,12 @@ export function withVerifiedPublicOrganizationRegistrationTransaction<TResult>(
   }
 
   return prisma.$transaction(async tx =>
-    withTransactionLocalTenantContext<Prisma.TransactionClient, TResult>(
-      async callback => callback(tx),
-      registrationId,
-      TENANT_CONTEXT_SETTING_NAMES.publicOrganizationRegistration,
-      async contextualTx => {
+    withPublicOrganizationRegistrationPurpose(tx, PUBLIC_REGISTRATION_PURPOSES.provision, purposeTx =>
+      withTransactionLocalTenantContext<Prisma.TransactionClient, TResult>(
+        async callback => callback(purposeTx),
+        registrationId,
+        TENANT_CONTEXT_SETTING_NAMES.publicOrganizationRegistration,
+        async contextualTx => {
         const locked = await contextualTx.$queryRawUnsafe<Array<{ id: string }>>(
           'SELECT "id" FROM "PublicOrganizationRegistration" WHERE "id" = $1 AND "verifiedAt" = $2 AND "expiresAt" > NOW() AND "attempts" <= 5 FOR SHARE',
           registrationId,
@@ -751,7 +870,8 @@ export function withVerifiedPublicOrganizationRegistrationTransaction<TResult>(
           throw new PublicOrganizationRegistrationContextError();
         }
         return operation(contextualTx, registration as VerifiedPublicOrganizationRegistration);
-      }
+        }
+      )
     ),
     {
       timeout,
