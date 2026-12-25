@@ -34,6 +34,20 @@ export async function consumeWebHandoffTicket(ticket: string, signingKey: string
   if (candidate.principalType === 'officer' && candidate.organizationId) {
     return withOrganizationContextTransaction(candidate.organizationId, async tx => {
       const now = new Date();
+      // Lock the source session and its current tenant identity before locking
+      // the handoff row. Issuance takes the same lock order, avoiding deadlocks.
+      const locked = await tx.$queryRaw<Array<{ id: string }>>`
+        SELECT ms."id"
+        FROM "MobileSession" AS ms
+        JOIN "TenantUser" AS tu
+          ON tu."organizationId" = ms."organizationId" AND tu."id" = ms."tenantUserId"
+        JOIN "Organization" AS org ON org."id" = ms."organizationId"
+        WHERE ms."id" = ${candidate.mobileSessionId}
+          AND ms."organizationId" = ${candidate.organizationId}
+          AND ms."tenantUserId" = ${candidate.principalId}
+        FOR SHARE OF ms, tu, org
+      `;
+
       const claimed = await tx.mobileWebHandoff.updateMany({
         where: {
           id: candidate.id,
@@ -48,22 +62,7 @@ export async function consumeWebHandoffTicket(ticket: string, signingKey: string
         },
         data: { consumedAt: now },
       });
-      if (claimed.count !== 1) return null;
-
-      const locked = await tx.$queryRaw<Array<{ id: string }>>`
-        SELECT ms."id"
-        FROM "MobileSession" AS ms
-        JOIN "TenantUser" AS tu
-          ON tu."organizationId" = ms."organizationId" AND tu."id" = ms."tenantUserId"
-        JOIN "Organization" AS org ON org."id" = ms."organizationId"
-        WHERE ms."id" = ${candidate.mobileSessionId}
-          AND ms."organizationId" = ${candidate.organizationId}
-          AND ms."tenantUserId" = ${candidate.principalId}
-          AND ms."revokedAt" IS NULL AND ms."expiresAt" > ${now}
-          AND tu."status" = 'Active' AND org."status" = 'Active'
-        FOR SHARE OF ms, tu, org
-      `;
-      if (locked.length !== 1) return null;
+      if (claimed.count !== 1 || locked.length !== 1) return null;
 
       const session = await tx.mobileSession.findFirst({
         where: {
@@ -117,6 +116,17 @@ export async function consumeWebHandoffTicket(ticket: string, signingKey: string
       sessionVersion: globalSession.globalAdminVersion,
     }, async tx => {
       const now = new Date();
+      // Match issuance lock order: lock the global mobile session before the
+      // one-time handoff row, then consume it atomically.
+      const locked = await tx.$queryRaw<Array<{ id: string }>>`
+        SELECT "id" FROM "GlobalMobileSession"
+        WHERE "id" = ${globalSession.id}
+          AND "globalAdminId" = ${globalSession.globalAdminId}
+          AND lower("adminEmail") = lower(${globalSession.adminEmail})
+          AND "globalAdminVersion" = ${globalSession.globalAdminVersion}
+        FOR SHARE
+      `;
+
       const claimed = await tx.mobileWebHandoff.updateMany({
         where: {
           id: candidate.id,
@@ -131,18 +141,7 @@ export async function consumeWebHandoffTicket(ticket: string, signingKey: string
         },
         data: { consumedAt: now },
       });
-      if (claimed.count !== 1) return null;
-
-      const locked = await tx.$queryRaw<Array<{ id: string }>>`
-        SELECT "id" FROM "GlobalMobileSession"
-        WHERE "id" = ${globalSession.id}
-          AND "globalAdminId" = ${globalSession.globalAdminId}
-          AND lower("adminEmail") = lower(${globalSession.adminEmail})
-          AND "globalAdminVersion" = ${globalSession.globalAdminVersion}
-          AND "revokedAt" IS NULL AND "expiresAt" > ${now}
-        FOR SHARE
-      `;
-      if (locked.length !== 1) return null;
+      if (claimed.count !== 1 || locked.length !== 1) return null;
 
       const session = await tx.globalMobileSession.findFirst({
         where: {
