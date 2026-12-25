@@ -301,6 +301,14 @@ export async function provisionSubEntityAction(formData: FormData) {
         'Another provisioning operation changed the group at the same time. Refresh and try again.'
       );
     }
+    if (
+      error instanceof Prisma.PrismaClientKnownRequestError &&
+      error.code === 'P2002'
+    ) {
+      throw new Error(
+        'The requested subdomain or child administrator identity is already in use. Choose a different subdomain and retry.'
+      );
+    }
 
     throw error;
   }
