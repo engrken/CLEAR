@@ -236,3 +236,15 @@ The static regression suite now includes transaction-context source assertions f
 - The unused `withTenant()` extension is still not database enforcement; nine direct-organization models remain outside its allowlist. Do not rely on it or expand it as a substitute for transaction context/RLS.
 
 **Current implementation status:** extensive web/mobile tenant transaction migration and focused source regression coverage are present, but this remains a partial source/CI tranche. No RLS policy has been enabled and no Production database has been touched. Do not merge or deploy until bootstrap, system-worker/control-plane exceptions, remaining access paths, full tests and the verified release plan are complete.
+
+
+### Additional inline and identity transaction tranche
+
+The following paths were migrated after the initial phase-2 table above:
+
+- The page-local inline actions in `app/department/[department]/(protected)/setup/collections/page.tsx` now run add/delete fee operations and the fee/fund/ledger/usage read model under one verified setup-tab context. Existing Serializable transaction semantics and rollover/deletion checks are preserved.
+- Department self-service email preferences use an active-member authority without requiring a broader module tab. Public email-preference links use a separately verified signed-token authority and an active-organization database transaction.
+- `app/department/[department]/auth-actions.ts::updateUserAccountStatus` now limits its pre-context bootstrap to the target organization/email selector, checks reserved global-admin identity before entering tenant context, then reselects the target, validates unchanged identity, preserves last-active-admin protection, updates status, clears the target OTP throttle, and writes the action audit inside the context-bearing transaction.
+- Static source regression assertions cover each of these boundaries.
+
+These additions still do not complete all 73 API routes, all 26 action modules, every raw query, web/mobile bootstrap, global control-plane path or the two cross-organization cron workers.
