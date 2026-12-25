@@ -223,6 +223,49 @@ export function withFinancialContextTransaction<T>(
   );
 }
 
+/**
+ * Read-only counterpart to withFinancialContextTransaction. It installs and
+ * verifies the same organization context and revalidates the current authority,
+ * but PostgreSQL rejects every write for the lifetime of this RepeatableRead
+ * transaction. Use for dashboards, assistant snapshots and other read-only
+ * multi-query projections.
+ */
+export function withFinancialReadOnlyContextTransaction<T>(
+  work: (tx: Prisma.TransactionClient) => Promise<T>,
+  tenantContext: FinancialTenantContext,
+  options: { timeoutMs?: number; maxWaitMs?: number } = {},
+): Promise<T> {
+  if (!tenantContext || !tenantContext.organizationId?.trim()) {
+    throw new Error("A verified organization context is required for this read-only transaction.");
+  }
+  const timeout = options.timeoutMs ?? 20_000;
+  const maxWait = options.maxWaitMs ?? 5_000;
+  if (!Number.isInteger(timeout) || timeout < 1_000 || timeout > 60_000) {
+    throw new Error("Invalid read-only transaction timeout.");
+  }
+  if (!Number.isInteger(maxWait) || maxWait < 1_000 || maxWait > 30_000) {
+    throw new Error("Invalid read-only transaction max-wait.");
+  }
+
+  return prisma.$transaction(async tx => {
+    await tx.$executeRawUnsafe('SET TRANSACTION READ ONLY');
+    return withTransactionLocalTenantContext<Prisma.TransactionClient, T>(
+      async callback => callback(tx),
+      tenantContext.organizationId,
+      TENANT_CONTEXT_SETTING_NAMES.organization,
+      async contextualTx => {
+        await revalidateFinancialAuthority(contextualTx, tenantContext);
+        return work(contextualTx);
+      }
+    );
+  }, {
+    timeout,
+    maxWait,
+    isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead,
+  });
+}
+
+
 /** Validate peso amounts without allowing sub-cent rounding or unsafe integers. */
 export function positiveMoneyCents(value: unknown, label = "Amount"): number {
   if (typeof value !== "number" && typeof value !== "string") {
