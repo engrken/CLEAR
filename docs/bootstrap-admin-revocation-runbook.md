@@ -13,6 +13,10 @@
 
 The current Vercel Production environment inventory did not contain `BOOTSTRAP_SUPER_ADMIN_ENABLED`. Because the code defaults to enabled, the bootstrap identity should be treated as active until a later Production environment change is made and verified.
 
+## Operator visibility
+
+The Global Administrator Accounts page now displays one of three bootstrap states from the environment loaded by the current deployment: **Enabled in this deployment**, **Disabled in this deployment**, or **Not configured**. The label is observational only; it does not modify Vercel variables, change the setting, or prove the state of another deployment. Verify the exact Production deployment and environment before recording revocation as complete.
+
 ## Planned revocation procedure
 
 1. Keep the bootstrap account active while preparing a replacement. Create/invite a separate database-backed Global Super Admin using that person's own verified email.

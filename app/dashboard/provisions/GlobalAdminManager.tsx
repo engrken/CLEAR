@@ -1,3 +1,4 @@
+import { isBootstrapAdminEnabled } from '@/lib/bootstrap-admin-policy';
 import { updateGlobalAdminStatus, renewGlobalAdminInvitation } from './super-admin-actions';
 import GlobalAdminInviteForm from './GlobalAdminInviteForm';
 
@@ -9,15 +10,37 @@ type Account = {
 export function GlobalAdminManager({ accounts, actorEmail }: {
   accounts: Account[]; actorEmail: string;
 }) {
+  const bootstrapEmail = process.env.SUPER_ADMIN_EMAIL?.trim().toLowerCase() || '';
+  const bootstrapConfigured = Boolean(bootstrapEmail);
+  const bootstrapEnabled = bootstrapConfigured &&
+    isBootstrapAdminEnabled(process.env.BOOTSTRAP_SUPER_ADMIN_ENABLED);
+  const bootstrapStatus = !bootstrapConfigured
+    ? 'Not configured'
+    : bootstrapEnabled
+      ? 'Enabled in this deployment'
+      : 'Disabled in this deployment';
+  const bootstrapStatusClass = !bootstrapConfigured
+    ? 'badge bg-secondary'
+    : bootstrapEnabled
+      ? 'badge bg-warning text-dark'
+      : 'badge bg-success';
+
   return <section className="card bg-dark border-info border-opacity-50 p-4 mt-4" aria-label="Global Administrator accounts">
     <h2 className="h5 text-info mb-2">Global Administrator Accounts</h2>
     <p className="small text-secondary">
-      The original SUPER_ADMIN_EMAIL remains the protected bootstrap administrator.
+      The original SUPER_ADMIN_EMAIL remains the protected bootstrap identity.
       Each additional administrator has an independent verified email, audit identity and revocable access.
     </p>
-    <div className="small border border-secondary rounded p-3 mb-3">
-      <strong>Bootstrap administrator:</strong> {process.env.SUPER_ADMIN_EMAIL?.trim().toLowerCase() || 'Not configured'}
-      <span className="badge bg-info text-dark ms-2">Protected</span>
+    <div className="small border border-secondary rounded p-3 mb-3" aria-label="Bootstrap administrator status">
+      <div className="d-flex align-items-center flex-wrap gap-2">
+        <strong>Bootstrap administrator:</strong>
+        <span>{bootstrapEmail || 'Not configured'}</span>
+        <span className={bootstrapStatusClass}>{bootstrapStatus}</span>
+      </div>
+      <p className="small text-secondary mb-0 mt-2">
+        This status reflects the environment setting loaded by this deployment. It does not change the
+        setting or verify another deployment. Database-backed Global Super Admin accounts remain independent.
+      </p>
     </div>
     <GlobalAdminInviteForm />
     <p className="small text-secondary">
