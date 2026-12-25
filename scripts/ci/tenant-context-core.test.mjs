@@ -13,7 +13,7 @@ function createFakeTransaction(configuredValue = 'org-a') {
   const calls = [];
   let currentValue = null;
   const transaction = {
-    async $queryRawUnsafe(sql, ...values) {
+    async $queryRawUnsafe(sql) {
       calls.push({ sql, values });
       if (sql.includes('set_config')) {
         currentValue = configuredValue;
