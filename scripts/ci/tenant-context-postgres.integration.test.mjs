@@ -88,6 +88,21 @@ test('transaction-local organization context enforces synthetic RLS and clears o
       await transaction.$executeRawUnsafe(
         "CREATE POLICY organization_group_context_probe_isolation ON public.organization_group_context_probe USING (group_id = NULLIF(current_setting('app.current_organization_group', true), '')) WITH CHECK (group_id = NULLIF(current_setting('app.current_organization_group', true), '') AND current_setting('app.current_organization_group_write_intent', true) = 'child-entity-provisioning' AND NULLIF(current_setting('app.current_organization_group_parent_id', true), '') = NULLIF(current_setting('app.current_organization_id', true), '') AND NULLIF(current_setting('app.current_organization_group_child_id', true), '') IS NOT NULL AND organization_id = NULLIF(current_setting('app.current_organization_group_child_id', true), ''))"
       );
+
+      await transaction.$executeRawUnsafe(
+        'CREATE TABLE public.organization_group_parent_write_probe (group_id text NOT NULL, organization_id text NOT NULL PRIMARY KEY, label text NOT NULL)'
+      );
+      await transaction.$executeRawUnsafe(
+        "INSERT INTO public.organization_group_parent_write_probe (group_id, organization_id, label) VALUES ('default-school', '11111111-1111-4111-8111-111111111111', 'parent'), ('group-a', '11111111-1111-4111-8111-111111111112', 'sibling')"
+      );
+      await transaction.$executeRawUnsafe(
+        'GRANT SELECT, INSERT, UPDATE ON public.organization_group_parent_write_probe TO clear_tenant_context_runtime_test'
+      );
+      await transaction.$executeRawUnsafe('ALTER TABLE public.organization_group_parent_write_probe ENABLE ROW LEVEL SECURITY');
+      await transaction.$executeRawUnsafe('ALTER TABLE public.organization_group_parent_write_probe FORCE ROW LEVEL SECURITY');
+      await transaction.$executeRawUnsafe(
+        "CREATE POLICY organization_group_parent_write_probe_policy ON public.organization_group_parent_write_probe USING ((organization_id = NULLIF(current_setting('app.current_organization_group_parent_id', true), '') AND organization_id = NULLIF(current_setting('app.current_organization_id', true), '')) OR (group_id = NULLIF(current_setting('app.current_organization_group', true), '') AND organization_id = NULLIF(current_setting('app.current_organization_group_child_id', true), ''))) WITH CHECK (group_id = NULLIF(current_setting('app.current_organization_group', true), '') AND current_setting('app.current_organization_group_write_intent', true) = 'child-entity-provisioning' AND NULLIF(current_setting('app.current_organization_group_parent_id', true), '') = NULLIF(current_setting('app.current_organization_id', true), '') AND NULLIF(current_setting('app.current_organization_group_child_id', true), '') IS NOT NULL AND organization_id IN (NULLIF(current_setting('app.current_organization_group_parent_id', true), ''), NULLIF(current_setting('app.current_organization_group_child_id', true), '')))"
+      );
     });
 
     const readForOrganization = async organizationId => withOrganization(organizationId, async transaction => {
@@ -235,6 +250,27 @@ test('transaction-local organization context enforces synthetic RLS and clears o
         childOrganizationId,
       });
       await transaction.$executeRawUnsafe('SET LOCAL ROLE clear_tenant_context_runtime_test');
+      // Organization rows have a separate, narrower policy: only this exact
+      // parent may receive the initial group assignment, and only the exact
+      // pre-generated child ID may be inserted.
+      const parentUpdate = await transaction.$executeRawUnsafe(
+        'UPDATE public.organization_group_parent_write_probe SET group_id = $1 WHERE organization_id = $2',
+        'group-a', parentOrganizationId
+      );
+      assert.equal(parentUpdate, 1, 'The current parent organization may receive its initial group assignment.');
+      await transaction.$executeRawUnsafe(
+        'INSERT INTO public.organization_group_parent_write_probe (group_id, organization_id, label) VALUES ($1, $2, $3)',
+        'group-a', childOrganizationId, 'child organization'
+      );
+      const siblingUpdate = await transaction.$executeRawUnsafe(
+        'UPDATE public.organization_group_parent_write_probe SET label = $1 WHERE organization_id = $2',
+        'unauthorized change', '11111111-1111-4111-8111-111111111112'
+      );
+      assert.equal(siblingUpdate, 0, 'A group admin cannot update a sibling Organization row.');
+      await assert.rejects(transaction.$executeRawUnsafe(
+        'INSERT INTO public.organization_group_parent_write_probe (group_id, organization_id, label) VALUES ($1, $2, $3)',
+        'group-a', '33333333-3333-4333-8333-333333333333', 'unapproved child'
+      ), /row-level security/i);
       // Only the pre-generated child ID is writable under this purpose-bound intent.
       await transaction.$executeRawUnsafe(
         'INSERT INTO public.organization_group_context_probe (group_id, organization_id, label) VALUES ($1, $2, $3)',
@@ -264,6 +300,7 @@ test('transaction-local organization context enforces synthetic RLS and clears o
     });
   } finally {
     await prisma.$executeRawUnsafe('DROP TABLE IF EXISTS public.organization_group_context_probe').catch(() => {});
+    await prisma.$executeRawUnsafe('DROP TABLE IF EXISTS public.organization_group_parent_write_probe').catch(() => {});
     await prisma.$disconnect();
   }
 });
