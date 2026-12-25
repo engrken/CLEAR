@@ -125,15 +125,20 @@ test('NextAuth and browser page exchange ticket without exposing mobile bearer t
   assert.ok(page.includes("signIn('mobile-handoff'"));
   assert.ok(page.includes('history.replaceState'));
   assert.ok(redemption.includes('consumeWebHandoffTicket'));
-  assert.ok(redemption.includes('verifyGlobalAdminSession'));
-  assert.ok(redemption.includes('maintenanceForTenant'));
+  const store = source('lib/mobile/web-handoff-store.ts');
+  assert.ok(store.includes('withGlobalAdminContextTransaction'));
+  assert.ok(store.includes('maintenanceForTenant'));
+  assert.ok(store.includes('withOrganizationContextTransaction'));
 });
 
 test('new ticket issuance revokes previously unconsumed tickets for the same mobile session', () => {
   const issuer = source('lib/mobile/web-handoff-issue.ts');
   assert.ok(issuer.includes('mobileWebHandoff.updateMany'));
   assert.ok(issuer.includes('mobileSessionId: input.mobileSessionId'));
-  assert.ok(issuer.includes('consumedAt: null, revokedAt: null'));
+  assert.ok(issuer.includes('consumedAt: null'));
+  assert.ok(issuer.includes('revokedAt: null'));
+  assert.ok(issuer.includes('withOrganizationContextTransaction'));
+  assert.ok(issuer.includes('withGlobalAdminContextTransaction'));
 });
 
 test('handoff browser response denies referrer leakage and indexing', () => {
@@ -175,4 +180,22 @@ test('global administration and maintenance web shortcuts use independently scop
   assert.match(client, /requestGlobalModuleWebHandoff\(session, destination\)/);
   assert.match(client, /openGlobalModule\('\/dashboard\/provisions\/maintenance'\)/);
   assert.match(page, /GLOBAL_WEB_PATHS\.has\(user.handoffDestination\)/);
+});
+
+
+test('mobile web handoff bootstrap uses an exact read-only ticket scope and no root Prisma client', () => {
+  const context = source('lib/tenant-context.ts');
+  const core = source('lib/tenant-context-core.ts');
+  const issuer = source('lib/mobile/web-handoff-issue.ts');
+  const store = source('lib/mobile/web-handoff-store.ts');
+  const redeem = source('lib/mobile/web-handoff-redeem.ts');
+  assert.ok(core.includes("app.current_public_mobile_web_handoff_ticket_hash"));
+  assert.ok(context.includes('findPublicMobileWebHandoffCandidate'));
+  assert.ok(context.includes("SET TRANSACTION READ ONLY"));
+  assert.ok(context.includes('withPublicMobileWebHandoffTicketContextInTransaction'));
+  for (const file of [issuer, store, redeem]) assert.doesNotMatch(file, /\\bprisma\\./);
+  assert.ok(store.includes('tx.mobileWebHandoff.updateMany'));
+  assert.ok(store.includes('tx.mobileSession.findFirst'));
+  assert.ok(store.includes('tx.globalMobileSession.findFirst'));
+  assert.ok(store.includes('tx.globalSuperAdmin.findUnique'));
 });
