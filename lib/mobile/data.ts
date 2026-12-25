@@ -9,7 +9,6 @@
 // Response shapes are additive only: app 1.0.0 reads the original fields.
 
 import type { Organization, Prisma } from '@prisma/client';
-import { prisma } from '@/lib/prisma';
 import { findPublicMobileOrganizationBySlug, withOrganizationContextTransaction } from '@/lib/tenant-context';
 import { computeDepartmentFinancials, isVoidedRecord } from '@/lib/financials';
 
