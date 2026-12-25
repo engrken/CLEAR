@@ -1,5 +1,5 @@
 import 'server-only';
-import { Prisma } from '@prisma/client';
+import { Prisma, type TenantUser } from '@prisma/client';
 import { prisma } from './prisma';
 import { hasTabAccess } from './roles';
 import {
@@ -273,6 +273,138 @@ export async function findPublicStudentClearanceSessionCandidate(
       scopedTransaction => scopedTransaction.verificationToken.findUnique({
         where: { identifier: normalizedIdentifier },
         select: { token: true, expires: true }
+      })
+    )
+  );
+}
+
+
+export type PublicDepartmentOtpPurpose = 'issue' | 'verify' | 'demo-reviewer' | 'delivery-cleanup' | 'lock';
+
+export type PublicDepartmentOtpScope = {
+  purpose: PublicDepartmentOtpPurpose;
+  organizationId: string;
+  userId?: string;
+  emailHash: string;
+};
+
+function normalizePublicDepartmentOtpScope(scope: PublicDepartmentOtpScope) {
+  const purpose = scope?.purpose;
+  const organizationId = typeof scope?.organizationId === 'string' ? scope.organizationId.trim() : '';
+  const userId = typeof scope?.userId === 'string' ? scope.userId.trim() : '';
+  const emailHash = typeof scope?.emailHash === 'string' ? scope.emailHash.trim().toLowerCase() : '';
+  const purposes: PublicDepartmentOtpPurpose[] = ['issue', 'verify', 'demo-reviewer', 'delivery-cleanup', 'lock'];
+  if (!purposes.includes(purpose) || !organizationId || organizationId.length > 255 ||
+      (scope.userId !== undefined && (!userId || userId.length > 255)) ||
+      !/^[a-f0-9]{64}$/.test(emailHash)) {
+    throw new Error('A valid public department OTP scope is required.');
+  }
+  return { purpose, organizationId, userId, emailHash };
+}
+
+/** Installs the exact department, purpose, email digest and optional officer row selectors. */
+export function withPublicDepartmentOtpContextInTransaction<TResult>(
+  transaction: Prisma.TransactionClient,
+  scope: PublicDepartmentOtpScope,
+  operation: (transaction: Prisma.TransactionClient) => Promise<TResult>
+): Promise<TResult> {
+  const normalized = normalizePublicDepartmentOtpScope(scope);
+  const withUser = (current: Prisma.TransactionClient) =>
+    scope.userId === undefined
+      ? operation(current)
+      : withTransactionLocalTenantContext<Prisma.TransactionClient, TResult>(
+          async callback => callback(current),
+          normalized.userId,
+          TENANT_CONTEXT_SETTING_NAMES.publicDepartmentOtpUserId,
+          operation
+        );
+  return withTransactionLocalTenantContext<Prisma.TransactionClient, TResult>(
+    async callback => callback(transaction),
+    normalized.purpose,
+    TENANT_CONTEXT_SETTING_NAMES.publicDepartmentOtpPurpose,
+    async purposeTx => withTransactionLocalTenantContext<Prisma.TransactionClient, TResult>(
+      async callback => callback(purposeTx),
+      normalized.organizationId,
+      TENANT_CONTEXT_SETTING_NAMES.publicDepartmentOtpOrganizationId,
+      async orgTx => withTransactionLocalTenantContext<Prisma.TransactionClient, TResult>(
+        async callback => callback(orgTx),
+        normalized.emailHash,
+        TENANT_CONTEXT_SETTING_NAMES.publicDepartmentOtpEmailHash,
+        withUser
+      )
+    )
+  );
+}
+
+export function withPublicDepartmentOtpContextTransaction<TResult>(
+  scope: PublicDepartmentOtpScope,
+  operation: (transaction: Prisma.TransactionClient) => Promise<TResult>
+): Promise<TResult> {
+  return prisma.$transaction(
+    transaction => withPublicDepartmentOtpContextInTransaction(transaction, scope, operation),
+    TENANT_TRANSACTION_OPTIONS
+  );
+}
+
+/** Exact HMAC-keyed throttle row access for the department OTP state machine. */
+export function withPublicDepartmentOtpThrottleContextInTransaction<TResult>(
+  transaction: Prisma.TransactionClient,
+  key: string,
+  operation: (transaction: Prisma.TransactionClient) => Promise<TResult>
+): Promise<TResult> {
+  const normalizedKey = typeof key === 'string' ? key.trim() : '';
+  if (!/^dept-otp-(?:lock|send):[A-Za-z0-9_-]{1,255}$/.test(normalizedKey)) {
+    throw new Error('A valid opaque department OTP throttle key is required.');
+  }
+  return withTransactionLocalTenantContext<Prisma.TransactionClient, TResult>(
+    async callback => callback(transaction),
+    normalizedKey,
+    TENANT_CONTEXT_SETTING_NAMES.publicDepartmentOtpThrottleKey,
+    operation
+  );
+}
+
+export function withPublicDepartmentOtpThrottleContextTransaction<TResult>(
+  key: string,
+  operation: (transaction: Prisma.TransactionClient) => Promise<TResult>
+): Promise<TResult> {
+  return prisma.$transaction(
+    transaction => withPublicDepartmentOtpThrottleContextInTransaction(transaction, key, operation),
+    TENANT_TRANSACTION_OPTIONS
+  );
+}
+
+export type PublicDepartmentOtpUserCandidate = {
+  organization: PublicMobileOrganization;
+  user: TenantUser | null;
+};
+
+/** Read-only exact department slug + keyed email candidate lookup for OTP flows. */
+export async function findPublicDepartmentOtpUserCandidate(
+  departmentSlug: string,
+  email: string,
+  emailHash: string
+): Promise<PublicDepartmentOtpUserCandidate | null> {
+  const normalizedEmail = typeof email === 'string' ? email.trim().toLowerCase() : '';
+  const normalizedEmailHash = typeof emailHash === 'string' ? emailHash.trim().toLowerCase() : '';
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalizedEmail) ||
+      !/^[a-f0-9]{64}$/.test(normalizedEmailHash)) {
+    throw new Error('A valid department OTP candidate scope is required.');
+  }
+  return withPublicMobileOrganizationContextTransaction(departmentSlug, async (organization, transaction) =>
+    withTransactionLocalTenantContext<Prisma.TransactionClient, PublicDepartmentOtpUserCandidate>(
+      async callback => callback(transaction),
+      normalizedEmailHash,
+      TENANT_CONTEXT_SETTING_NAMES.publicDepartmentOtpEmailHash,
+      async scopedTransaction => ({
+        organization,
+        user: await scopedTransaction.tenantUser.findFirst({
+          where: {
+            organizationId: organization.id,
+            email: { equals: normalizedEmail, mode: 'insensitive' },
+            status: 'Active',
+          },
+        }),
       })
     )
   );
