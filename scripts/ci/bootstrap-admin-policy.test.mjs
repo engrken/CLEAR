@@ -64,5 +64,6 @@ test("Global Administrator page shows the loaded deployment bootstrap status wit
   assert.ok(manager.includes("Enabled in this deployment"));
   assert.ok(manager.includes("Disabled in this deployment"));
   assert.ok(manager.includes("Not configured"));
-  assert.ok(manager.includes("It does not change the setting or verify another deployment."));
+  assert.ok(manager.includes("It does not change the"));
+  assert.ok(manager.includes("setting or verify another deployment."));
 });
