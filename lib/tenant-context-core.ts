@@ -14,6 +14,8 @@ export const TENANT_CONTEXT_SETTING_NAMES = Object.freeze({
   publicRemittanceThrottleKey: "app.current_public_remittance_throttle_key",
   publicOrganizationAccessSlug: "app.current_public_organization_access_slug",
   publicOrganizationDirectoryPurpose: "app.current_public_organization_directory_purpose",
+  schemaProbePurpose: "app.current_schema_probe_purpose",
+  schemaProbeGlobalMobileSessionId: "app.current_schema_probe_global_mobile_session_id",
   publicMobileWebHandoffTicketHash: "app.current_public_mobile_web_handoff_ticket_hash",
   publicGlobalMobileSessionTokenHash: "app.current_public_global_mobile_session_token_hash",
   publicMobileSessionTokenHash: "app.current_public_mobile_session_token_hash",
