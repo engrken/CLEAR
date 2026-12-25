@@ -5,6 +5,7 @@
 import type { Organization, Prisma } from '@prisma/client';
 import { prisma } from '@/lib/prisma';
 import { ApiFailure } from '@/lib/mobile/http';
+import { withOrganizationContextTransaction } from '@/lib/tenant-context';
 import { collectionEntry, remittanceEntry, penaltyEntry, type LedgerEntry } from '@/lib/mobile/data';
 import { LedgerReadIntegrityError, ledgerCentavos } from '@/lib/mobile/ledger-precision';
 
@@ -68,7 +69,7 @@ function candidate(kind: Kind, id: string, at: Date, convert: () => LedgerEntry)
 /** Tenant/term are never taken from cursor filters; role checks live in both routes. */
 export async function listLedgerPage(org: Organization, input: {
   cursor?: string | null; limit?: number; scope?: Scope;
-} = {}): Promise<LedgerPage> {
+} = {}, transaction?: Prisma.TransactionClient): Promise<LedgerPage> {
   const scope = input.scope ?? 'all';
   if (scope !== 'all' && scope !== 'active') throw new ApiFailure(400, 'invalid', 'Invalid Activity scope.');
   const pageSize = input.limit ?? 50;
@@ -83,18 +84,21 @@ export async function listLedgerPage(org: Organization, input: {
   // Each source returns at most pageSize+1 rows after the same keyset cursor.
   // A global page can contain at most pageSize rows from any individual source,
   // so merging these candidates yields the correct next combined page.
-  const [collections, remittances, penalties, advances, cashier] = await Promise.all([
-    prisma.collection.findMany({ where: { ...where, ...timeWhere('timestamp', 'collection', cursor) } as Prisma.CollectionWhereInput,
+  const load = (tx: Prisma.TransactionClient) => Promise.all([
+    tx.collection.findMany({ where: { ...where, ...timeWhere('timestamp', 'collection', cursor) } as Prisma.CollectionWhereInput,
       orderBy: [{ timestamp: 'desc' }, { id: 'desc' }], take }),
-    prisma.onlineRemittance.findMany({ where: { ...where, ...timeWhere('timestamp', 'online-remittance', cursor) } as Prisma.OnlineRemittanceWhereInput,
+    tx.onlineRemittance.findMany({ where: { ...where, ...timeWhere('timestamp', 'online-remittance', cursor) } as Prisma.OnlineRemittanceWhereInput,
       orderBy: [{ timestamp: 'desc' }, { id: 'desc' }], take }),
-    prisma.penalty.findMany({ where: { ...where, ...timeWhere('date', 'penalty', cursor) } as Prisma.PenaltyWhereInput,
+    tx.penalty.findMany({ where: { ...where, ...timeWhere('date', 'penalty', cursor) } as Prisma.PenaltyWhereInput,
       orderBy: [{ date: 'desc' }, { id: 'desc' }], take }),
-    prisma.cashAdvance.findMany({ where: { ...where, ...timeWhere('dateIssued', 'advance', cursor) } as Prisma.CashAdvanceWhereInput,
+    tx.cashAdvance.findMany({ where: { ...where, ...timeWhere('dateIssued', 'advance', cursor) } as Prisma.CashAdvanceWhereInput,
       orderBy: [{ dateIssued: 'desc' }, { id: 'desc' }], take }),
-    prisma.cashierRemittance.findMany({ where: { ...where, ...timeWhere('date', 'cashier-remittance', cursor) } as Prisma.CashierRemittanceWhereInput,
+    tx.cashierRemittance.findMany({ where: { ...where, ...timeWhere('date', 'cashier-remittance', cursor) } as Prisma.CashierRemittanceWhereInput,
       orderBy: [{ date: 'desc' }, { id: 'desc' }], take }),
   ]);
+  const [collections, remittances, penalties, advances, cashier] = transaction
+    ? await load(transaction)
+    : await withOrganizationContextTransaction(org.id, load);
   const candidates: Candidate[] = [
     ...collections.map(r => candidate('collection', r.id, r.timestamp, () => ({
       ...collectionEntry(r), academicYear: r.academicYear, term: r.term,
