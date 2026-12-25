@@ -352,7 +352,10 @@ test('CLEAR finance actions install organization context inside their existing t
   }
   assert.ok((penalties.match(/financialTenantContextForOfficer\(/g) || []).length >= 4);
   assert.ok((realign.match(/financialTenantContextForOfficer\(/g) || []).length >= 3);
-  assert.ok((cashier.match(/financialTenantContextForOfficer\(/g) || []).length >= 2);
+  assert.ok((cashier.match(/financialTenantContextForOfficer\(/g) || []).length >= 1);
+  assert.ok((cashier.match(/transaction\(async tx =>/g) || []).length >= 2);
+  assert.ok(cashier.includes('tenantContext: financialTenantContextForOfficer(organization.id, officerIdentity, tab)'));
+  assert.ok(cashier.includes('}, tenantContext);'));
   assert.ok(advances.includes('withFinancialContextTransaction'));
   assert.ok(advances.includes('financialTenantContextForOfficer(organization.id, officer, "tab-advances")'));
   assert.ok(collectibles.includes('withFinancialContextTransaction'));
@@ -485,7 +488,7 @@ test('CLEAR legacy department actions scope signatory, student, profile, and rep
   assert.ok(upsert.includes('tx.student.findFirst'));
   assert.ok(upsert.includes('tx.collection.updateMany'));
   assert.ok(upsert.includes('tx.enrollment.deleteMany'));
-  assert.ok(email.includes('financialTenantContextForOfficer(organizationId, access, "tab-overview")'));
+  assert.ok(email.includes("financialTenantContextForOfficer(organizationId, access, 'tab-overview')"));
   assert.ok(email.includes('tx.tenantUser.update'));
   assert.ok(financials.includes('withFinancialContextTransaction'));
   for (const model of ['collection', 'audit', 'cashAdvance', 'collectible', 'fund', 'student', 'enrollment', 'collectionSetup', 'cashierRemittance']) {
@@ -672,5 +675,5 @@ test('CLEAR digital receipt queue keeps global discovery metadata-only and uses 
   assert.ok(source.includes('await sendEmail('));
   assert.ok(source.indexOf('await sendEmail(') > source.indexOf('return {\n        kind: "send"'));
   assert.ok(context.includes('withTransactionLocalDigitalReceiptQueueContext'));
-  assert.ok(context.includes('candidate queue metadata'));
+  assert.ok(context.includes('candidate receipt queue metadata'));
 });
