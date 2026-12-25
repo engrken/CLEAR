@@ -10,6 +10,7 @@ import { redirect } from 'next/navigation';
 import { getAuthenticatedEntityAdmin } from '@/lib/entity-session';
 import { assertMaintenanceWritesAllowed } from '@/lib/maintenance/service';
 import { financialTenantContextForMember, withFinancialContextTransaction } from '@/lib/financial-transaction';
+import { setOrganizationGroupProvisioningContextInTransaction } from '@/lib/tenant-context';
 import { PRESET_ROLE_TABS } from '@/lib/role-permissions';
 
 const DEFAULT_GROUP = 'default-school';
@@ -135,17 +136,6 @@ export async function provisionSubEntityAction(formData: FormData) {
         const currentTier = owner.organization.tier || 'Freemium';
         const maxAllowed = getMaxEntities(currentTier);
 
-        const existingSlug = await tx.organization.findUnique({
-          where: { subdomain },
-          select: { id: true },
-        });
-
-        if (existingSlug) {
-          throw new Error(
-            `The subdomain '/department/${subdomain}' is already in use.`
-          );
-        }
-
         let targetGroup = currentGroup;
 
         // An ungrouped tenant must establish a new, unused institutional
@@ -168,30 +158,7 @@ export async function provisionSubEntityAction(formData: FormData) {
             );
           }
 
-          const groupAlreadyExists = await tx.organization.count({
-            where: {
-              schoolGroup: requestedGroup,
-            },
-          });
-
-          if (groupAlreadyExists > 0) {
-            throw new Error(
-              'That institutional group ID is already in use. You cannot join an existing group by entering its ID.'
-            );
-          }
-
           targetGroup = requestedGroup;
-
-          // This update is in the same transaction as child creation.
-          // If provisioning fails, the group assignment rolls back too.
-          await tx.organization.update({
-            where: {
-              id: owner.organizationId,
-            },
-            data: {
-              schoolGroup: targetGroup,
-            },
-          });
         } else if (
           suppliedGroup &&
           suppliedGroup !== currentGroup
@@ -199,6 +166,39 @@ export async function provisionSubEntityAction(formData: FormData) {
           throw new Error(
             'You cannot change an existing organizations group through child provisioning.'
           );
+        }
+
+        // This purpose-bound group context is derived only after the parent
+        // administrator has been revalidated inside the parent-organization
+        // transaction. It is not the read-only Entity Portal group-list scope.
+        await setOrganizationGroupProvisioningContextInTransaction(tx, {
+          parentOrganizationId: owner.organizationId,
+          schoolGroup: targetGroup,
+        });
+
+        if (currentGroup === DEFAULT_GROUP) {
+          const groupAlreadyExists = await tx.organization.count({
+            where: { schoolGroup: targetGroup },
+          });
+          if (groupAlreadyExists > 0) {
+            throw new Error(
+              'That institutional group ID is already in use. You cannot join an existing group by entering its ID.'
+            );
+          }
+          // Only the authenticated parent Organization is eligible for this
+          // initial schoolGroup assignment in the child-provisioning intent.
+          await tx.organization.update({
+            where: { id: owner.organizationId },
+            data: { schoolGroup: targetGroup },
+          });
+        }
+
+        const existingSlug = await tx.organization.findUnique({
+          where: { subdomain },
+          select: { id: true },
+        });
+        if (existingSlug) {
+          throw new Error(`The subdomain '/department/${subdomain}' is already in use.`);
         }
 
         if (currentGroup !== DEFAULT_GROUP) {
@@ -240,6 +240,14 @@ export async function provisionSubEntityAction(formData: FormData) {
             .toLowerCase()
             .replace(/[^a-z0-9_-]/g, '')
         ).slice(0, 30);
+
+        // Bind subsequent child-owned user/log inserts to the exact ID
+        // returned by the Organization insert, not any submitted identifier.
+        await setOrganizationGroupProvisioningContextInTransaction(tx, {
+          parentOrganizationId: owner.organizationId,
+          schoolGroup: targetGroup,
+          childOrganizationId: newOrganization.id,
+        });
 
         // Exactly one account is created: the owner of this new tenant.
         await tx.tenantUser.create({
