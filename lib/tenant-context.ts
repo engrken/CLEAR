@@ -765,25 +765,28 @@ export type PublicGlobalAdminOtpPurpose =
 
 export type PublicGlobalAdminOtpScope = {
   purpose: PublicGlobalAdminOtpPurpose;
+  email: string;
   emailHash: string;
   adminId: string;
 };
 
 function normalizePublicGlobalAdminOtpScope(scope: PublicGlobalAdminOtpScope) {
   const purpose = scope?.purpose;
+  const email = typeof scope?.email === 'string' ? scope.email.trim().toLowerCase() : '';
   const emailHash = typeof scope?.emailHash === 'string' ? scope.emailHash.trim().toLowerCase() : '';
   const adminId = typeof scope?.adminId === 'string' ? scope.adminId.trim() : '';
   const purposes: PublicGlobalAdminOtpPurpose[] = [
     'issue', 'verify', 'token-bootstrap', 'delivery-cleanup'
   ];
-  if (!purposes.includes(purpose) || !/^[a-f0-9]{64}$/.test(emailHash) ||
+  if (!purposes.includes(purpose) || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) ||
+      email.length > 254 || !/^[a-f0-9]{64}$/.test(emailHash) ||
       !/^[A-Za-z0-9_-]{1,255}$/.test(adminId)) {
     throw new Error('A valid public Global Super Admin OTP scope is required.');
   }
-  return { purpose, emailHash, adminId };
+  return { purpose, email, emailHash, adminId };
 }
 
-/** Adds exact purpose, email-digest and one-admin selectors to an existing transaction. */
+/** Adds exact purpose, email, digest and one-admin selectors to an existing transaction. */
 export function withPublicGlobalAdminOtpContextInTransaction<TResult>(
   transaction: Prisma.TransactionClient,
   scope: PublicGlobalAdminOtpScope,
@@ -796,13 +799,18 @@ export function withPublicGlobalAdminOtpContextInTransaction<TResult>(
     TENANT_CONTEXT_SETTING_NAMES.publicGlobalAdminOtpPurpose,
     purposeTx => withTransactionLocalTenantContext<Prisma.TransactionClient, TResult>(
       async callback => callback(purposeTx),
-      normalized.emailHash,
-      TENANT_CONTEXT_SETTING_NAMES.publicGlobalAdminOtpEmailHash,
+      normalized.email,
+      TENANT_CONTEXT_SETTING_NAMES.publicGlobalAdminOtpEmail,
       emailTx => withTransactionLocalTenantContext<Prisma.TransactionClient, TResult>(
         async callback => callback(emailTx),
-        normalized.adminId,
-        TENANT_CONTEXT_SETTING_NAMES.publicGlobalAdminOtpAdminId,
-        operation
+        normalized.emailHash,
+        TENANT_CONTEXT_SETTING_NAMES.publicGlobalAdminOtpEmailHash,
+        digestTx => withTransactionLocalTenantContext<Prisma.TransactionClient, TResult>(
+          async callback => callback(digestTx),
+          normalized.adminId,
+          TENANT_CONTEXT_SETTING_NAMES.publicGlobalAdminOtpAdminId,
+          operation
+        )
       )
     )
   );
@@ -863,15 +871,12 @@ export type PublicGlobalAdminOtpIdentityCandidate = {
   sessionVersion: number;
 };
 
-/** Read-only exact-email-digest bootstrap; only a live Active/Pending admin row is returned. */
+/** Read-only exact-email bootstrap; RLS can constrain GlobalSuperAdmin.email to the same email GUC. */
 export async function findPublicGlobalAdminOtpIdentityCandidate(
-  email: string,
-  emailHash: string
+  email: string
 ): Promise<PublicGlobalAdminOtpIdentityCandidate | null> {
   const normalizedEmail = typeof email === 'string' ? email.trim().toLowerCase() : '';
-  const normalizedHash = typeof emailHash === 'string' ? emailHash.trim().toLowerCase() : '';
-  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalizedEmail) ||
-      !/^[a-f0-9]{64}$/.test(normalizedHash)) {
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalizedEmail) || normalizedEmail.length > 254) {
     throw new Error('A valid Global Super Admin OTP identity selector is required.');
   }
 
@@ -879,8 +884,8 @@ export async function findPublicGlobalAdminOtpIdentityCandidate(
     await transaction.$executeRawUnsafe('SET TRANSACTION READ ONLY');
     return withTransactionLocalTenantContext<Prisma.TransactionClient, PublicGlobalAdminOtpIdentityCandidate | null>(
       async callback => callback(transaction),
-      normalizedHash,
-      TENANT_CONTEXT_SETTING_NAMES.publicGlobalAdminIdentityEmailHash,
+      normalizedEmail,
+      TENANT_CONTEXT_SETTING_NAMES.publicGlobalAdminIdentityEmail,
       async scopedTransaction => {
         const row = await scopedTransaction.globalSuperAdmin.findUnique({
           where: { email: normalizedEmail },
@@ -906,6 +911,7 @@ export async function findPublicGlobalAdminOtpIdentityCandidate(
 
 /** Read-only exact opaque-token bootstrap. The candidate is re-read before consume. */
 export async function findPublicGlobalAdminOtpTokenCandidate(input: {
+  email: string;
   emailHash: string;
   adminId: string;
   identifier: string;
@@ -916,6 +922,7 @@ export async function findPublicGlobalAdminOtpTokenCandidate(input: {
       transaction,
       {
         purpose: 'token-bootstrap',
+        email: input.email,
         emailHash: input.emailHash,
         adminId: input.adminId
       },
@@ -930,6 +937,7 @@ export async function findPublicGlobalAdminOtpTokenCandidate(input: {
     );
   }, TENANT_TRANSACTION_OPTIONS);
 }
+
 
 export type GlobalAdminTransactionPrincipal = {
   id: string;
