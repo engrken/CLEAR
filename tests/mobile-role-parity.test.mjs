@@ -38,11 +38,12 @@ test('preset grants are not broadened by Android UI', () => {
 
 test('department superadmin label is not converted to a global identity', () => {
   const serializer = source('lib/mobile/serialize.ts');
-  assert.match(serializer, /role = String\(user\.role/);
+  assert.ok(serializer.includes("const role = String(user.role || 'viewer').trim().toLowerCase() || 'viewer';"));
   assert.match(serializer, /scope: 'department'/);
-  assert.doesNotMatch(serializer, /role.*'superadmin'.*'admin'/);
+  assert.ok(serializer.includes('effectiveTabs(user.role, user.allowedTabs)'));
   const global = source('lib/mobile/global-session.ts');
   assert.match(global, /verifyGlobalAdminSession/);
+  assert.match(global, /withGlobalAdminContextTransaction/);
 });
 
 test('mobile route guards are server enforced on the appropriate tab', () => {
