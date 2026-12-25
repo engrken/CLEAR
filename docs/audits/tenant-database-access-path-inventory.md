@@ -249,3 +249,14 @@ The following paths were migrated after the initial phase-2 table above:
 - Static source regression assertions cover each of these boundaries.
 
 These additions still do not complete all 73 API routes, all 26 action modules, every raw query, web/mobile bootstrap, global control-plane path or the two cross-organization cron workers.
+
+
+### Bootstrap and worker findings refined (2026-12-25)
+
+- **Web tenant membership:** `lib/permissions.ts::loadAccess()` now keeps organization-slug resolution as a minimal registry bootstrap, verifies the signed session's organization claim, then reloads the active `TenantUser` by immutable session user ID + organization + email inside `withFinancialContextTransaction`. Global Super Admin session verification and maintenance policy remain separate control-plane checks. The requested tab check still runs from the DB-derived role/tabs.
+- **Mobile officer session:** `lib/mobile/session.ts::requireMobileOfficer()` already uses a narrow root token-hash bootstrap (session ID + candidate organization/user IDs only), then reloads the MobileSession, TenantUser and Organization, validates status, relation IDs, slug and allowed tabs, and applies last-used touch/revocation inside the same organization-context transaction.
+- **Digital receipt worker:** `lib/digital-receipts.ts` already separates cross-organization queue discovery from tenant content access. The global dispatcher may read limited candidate queue metadata in `withDigitalReceiptQueueContextTransaction`; it then loads message content, claims, rechecks preferences and receipt validity, and changes status under each candidate's organization context. SMTP is outside database transactions. Keep the worker GUC/DB capability limited to candidate metadata; do not broaden it to arbitrary tenant rows.
+- **Still outstanding workers:** automated backup sweep and user-triggered backup/restore still read/write tenant-owned rows via root Prisma. They need per-organization context-bearing read/write transactions, while Organization enumeration and verified Global Super Admin target selection remain explicit control-plane operations.
+- **Still outstanding web control plane:** the authenticated global-admin bootstrap/session checks, tenant provisioning, maintenance policy reads/writes, and selected-tenant global backup/restore need explicit least-privilege system/global authority. The routine tenant `TenantUser` lookup is no longer a root-Prisma access path in `loadAccess()`.
+
+The source regression suite now asserts the web permission bootstrap boundary in addition to finance, roster, setup and mobile path coverage.
