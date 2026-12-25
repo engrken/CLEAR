@@ -136,7 +136,10 @@ export function withPublicMaintenanceStateContextTransaction<TResult>(
   return prisma.$transaction(async transaction => {
     await transaction.$executeRawUnsafe('SET TRANSACTION READ ONLY');
     return withPublicMaintenanceStateContextInTransaction(transaction, tenantSlug, operation);
-  }, TENANT_TRANSACTION_OPTIONS);
+  }, {
+    ...TENANT_TRANSACTION_OPTIONS,
+    isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead,
+  });
 }
 
 
