@@ -5,6 +5,7 @@ import { prisma } from '@/lib/prisma';
 import { financialTenantContextForOfficer, withFinancialContextTransaction } from '@/lib/financial-transaction';
 import { issueDepartmentOtp } from '@/lib/department-otp';
 import { requireTabAccess, isReservedGlobalAdminEmail } from '@/lib/permissions';
+import { withPublicDepartmentOtpThrottleContextInTransaction } from '@/lib/tenant-context';
 
 // All OTP issuing rules (cooldown, daily cap, Super Admin routing) live in lib/department-otp.ts.
 // verifyOtp was removed on purpose: login is NextAuth signIn('credentials') only, so there is no
@@ -87,7 +88,12 @@ export async function updateUserAccountStatus(
 
     if (newStatus === 'Active') {
       // AuthThrottle is identity/bootstrap state; clear the target's OTP lock in the same transaction.
-      await tx.authThrottle.deleteMany({ where: { key: `dept-otp-lock:${target.id}` } });
+      const throttleKey = `dept-otp-lock:${target.id}`;
+      await withPublicDepartmentOtpThrottleContextInTransaction(
+        tx,
+        throttleKey,
+        scopedTx => scopedTx.authThrottle.deleteMany({ where: { key: throttleKey } })
+      );
     }
 
     try {
