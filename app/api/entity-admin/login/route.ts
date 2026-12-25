@@ -3,6 +3,7 @@
 import { NextResponse } from 'next/server';
 import { cookies } from 'next/headers';
 import crypto from 'node:crypto';
+import { Prisma } from '@prisma/client';
 import nodemailer from 'nodemailer';
 import {
   signEntityToken,
@@ -135,7 +136,7 @@ async function dispatchOtpEmail(
 }
 
 async function admitSendInTransaction(
-  transaction: Parameters<Parameters<typeof withPublicEntityAdminContextTransaction>[1]>[0],
+  transaction: Prisma.TransactionClient,
   email: string,
   now: Date
 ): Promise<boolean> {
@@ -170,7 +171,7 @@ async function admitSendInTransaction(
 }
 
 async function reserveGuessInTransaction(
-  transaction: Parameters<Parameters<typeof withPublicEntityAdminContextTransaction>[1]>[0],
+  transaction: Prisma.TransactionClient,
   email: string,
   now: Date
 ): Promise<boolean> {
@@ -306,7 +307,10 @@ export async function POST(req: Request) {
               organizationId: selected.organizationId,
               email: { equals: email, mode: 'insensitive' },
               status: 'Active',
-              role: { in: ['admin', 'administrator'] },
+              OR: [
+                { role: { equals: 'admin', mode: 'insensitive' } },
+                { role: { equals: 'administrator', mode: 'insensitive' } },
+              ],
               organization: { is: { status: 'Active' } },
             },
             select: {
