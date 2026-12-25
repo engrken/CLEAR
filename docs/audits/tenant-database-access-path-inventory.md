@@ -291,3 +291,13 @@ The branch now has a separate transaction scope for Global Super Admin. `withGlo
 - **Public directories:** `/dashboard` and `/api/mobile/orgs` deliberately list active organizations for public discovery. They are public directory scopes, not authenticated control-plane views.
 - Full route/SQL/nested-write coverage is incomplete. No RLS policy or reduced Production grant is included.
 
+
+
+### Shared organization-group provisioning boundary (2026-12-25)
+
+- Entity Portal sibling listing is a read-only group scope: the parent organization administrator is revalidated first, `schoolGroup` is read from the database, and only then is the separate group GUC installed inside a `READ ONLY` transaction.
+- `app/dashboard/entity/actions.ts::provisionSubEntityAction` now starts from the parent organization member context and installs a distinct `child-entity-provisioning` write intent containing the verified parent organization ID and target group ID. The group context is used for same-group tier/quota/slug checks and the parent `schoolGroup` assignment. After the child Organization row is created, its generated ID is added to the transaction context before the new TenantUser and SystemLog inserts.
+- Core GUCs include `app.current_organization_group`, `app.current_organization_group_parent_id`, `app.current_organization_group_child_id`, and `app.current_organization_group_write_intent`. The parent ID is checked against the already-established `app.current_organization_id` before any group write context is installed.
+- The disposable PostgreSQL fixture distinguishes read-only group access from the write intent: plain group context cannot write; an authorized parent/group intent can insert a child organization; the child ID then constrains child-owned rows; sibling writes are rejected. The fixture uses a permanent disposable table (not a temp table) because PostgreSQL allows writes to temporary tables in read-only transactions.
+
+**RLS design still required:** when Production policies are prepared, the group-scope SELECT policy must expose only the selected `schoolGroup`; parent Organization UPDATE must be constrained to the verified parent ID and the allowed `schoolGroup` transition; Organization INSERT must require the child-provisioning intent and target group; TenantUser/SystemLog INSERT must require the exact generated child ID. A group GUC by itself must never authorize arbitrary cross-tenant writes. These policies are not yet installed in any database.
