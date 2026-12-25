@@ -419,3 +419,100 @@ export async function setOrganizationGroupProvisioningContextInTransaction(
 ): Promise<void> {
   return setTransactionLocalOrganizationGroupProvisioningContext(transaction, input);
 }
+
+/** Exact ticket-hash bootstrap capability for a public mobile-web handoff. */
+export type PublicMobileWebHandoffCandidate = {
+  id: string;
+  ticketHash: string;
+  principalType: string;
+  principalId: string;
+  organizationId: string | null;
+  mobileSessionId: string;
+  destination: string;
+  expiresAt: Date;
+  consumedAt: Date | null;
+  revokedAt: Date | null;
+  globalMobileSession: {
+    id: string;
+    adminEmail: string;
+    globalAdminId: string;
+    globalAdminVersion: number;
+    expiresAt: Date;
+    revokedAt: Date | null;
+  } | null;
+};
+
+export function withPublicMobileWebHandoffTicketContextInTransaction<TResult>(
+  transaction: Prisma.TransactionClient,
+  ticketHash: string,
+  operation: (transaction: Prisma.TransactionClient) => Promise<TResult>
+): Promise<TResult> {
+  const normalizedHash = typeof ticketHash === 'string' ? ticketHash.trim().toLowerCase() : '';
+  if (!/^[a-f0-9]{64}$/.test(normalizedHash)) {
+    throw new Error('A valid mobile web handoff ticket digest is required.');
+  }
+  return withTransactionLocalTenantContext<Prisma.TransactionClient, TResult>(
+    async callback => callback(transaction),
+    normalizedHash,
+    TENANT_CONTEXT_SETTING_NAMES.publicMobileWebHandoffTicketHash,
+    operation
+  );
+}
+
+/**
+ * Read-only exact-ticket bootstrap. It exposes only the matching handoff row
+ * and, for a global handoff, its linked mobile session. Redemption must then
+ * revalidate and consume the ticket inside the corresponding organization or
+ * Global Super Admin transaction.
+ */
+export async function findPublicMobileWebHandoffCandidate(
+  ticketHash: string
+): Promise<PublicMobileWebHandoffCandidate | null> {
+  const normalizedHash = typeof ticketHash === 'string' ? ticketHash.trim().toLowerCase() : '';
+  if (!/^[a-f0-9]{64}$/.test(normalizedHash)) {
+    throw new Error('A valid mobile web handoff ticket digest is required.');
+  }
+
+  return prisma.$transaction(async transaction => {
+    await transaction.$executeRawUnsafe('SET TRANSACTION READ ONLY');
+    return withPublicMobileWebHandoffTicketContextInTransaction(
+      transaction,
+      normalizedHash,
+      async scopedTransaction => {
+        const handoff = await scopedTransaction.mobileWebHandoff.findUnique({
+          where: { ticketHash: normalizedHash },
+          select: {
+            id: true,
+            ticketHash: true,
+            principalType: true,
+            principalId: true,
+            organizationId: true,
+            mobileSessionId: true,
+            destination: true,
+            expiresAt: true,
+            consumedAt: true,
+            revokedAt: true,
+          },
+        });
+        if (!handoff) return null;
+
+        let globalMobileSession: PublicMobileWebHandoffCandidate['globalMobileSession'] = null;
+        if (handoff.principalType === 'global' && handoff.organizationId === null) {
+          globalMobileSession = await scopedTransaction.globalMobileSession.findUnique({
+            where: { id: handoff.mobileSessionId },
+            select: {
+              id: true,
+              adminEmail: true,
+              globalAdminId: true,
+              globalAdminVersion: true,
+              expiresAt: true,
+              revokedAt: true,
+            },
+          });
+        }
+
+        return { ...handoff, globalMobileSession };
+      }
+    );
+  }, TENANT_TRANSACTION_OPTIONS);
+}
