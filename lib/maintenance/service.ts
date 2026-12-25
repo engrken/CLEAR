@@ -1,5 +1,4 @@
 import 'server-only';
-import { prisma } from '@/lib/prisma';
 import type { Prisma } from '@prisma/client';
 import { withPublicMaintenanceStateContextTransaction } from '@/lib/tenant-context';
 import { effectivePolicy, strongestScheduledWindow, combinePolicyWithScheduled,
@@ -15,9 +14,15 @@ export async function maintenanceForTenant(
   slug?: string | null,
   tx?: Prisma.TransactionClient,
 ): Promise<MaintenanceSnapshot> {
+  if (!tx) {
+    return withPublicMaintenanceStateContextTransaction(
+      slug,
+      scopedTransaction => maintenanceForTenant(slug, scopedTransaction)
+    );
+  }
   const keys = ['GLOBAL', ...(slug ? ['tenant:' + slug] : [])];
   const now = new Date();
-  const client = tx ?? prisma;
+  const client = tx;
   const [rows, windows] = await Promise.all([
     client.maintenancePolicy.findMany({
       where: { scopeKey: { in: keys } },
@@ -80,35 +85,54 @@ export async function assertMaintenanceWritesAllowed(
   tenantSlugs: string[],
   tx?: Prisma.TransactionClient,
 ): Promise<void> {
-  const slugs = [...new Set(tenantSlugs)];
-  const keys = ['GLOBAL', ...slugs.map(slug => 'tenant:' + slug)];
-  const now = new Date();
-  const client = tx ?? prisma;
-  const rows = await client.maintenancePolicy.findMany({
-    where: { scopeKey: { in: keys } },
-    select: { scopeKey: true, mode: true, reason: true, expiresAt: true, updatedAt: true },
-  });
-  const windows = await client.maintenanceNotice.findMany({
-    where: { scopeKey: { in: keys }, state: 'SCHEDULED',
-      mode: { in: ['READ_ONLY', 'FULL'] },
-      startsAt: { lte: now }, endsAt: { gt: now } },
-    select: { scopeKey: true, mode: true, title: true, startsAt: true, endsAt: true, updatedAt: true },
-    orderBy: [{ startsAt: 'asc' }, { id: 'asc' }],
-  });
-  const scoped = (key: string): MaintenanceSnapshot | null => {
-    const row = rows.find(record => record.scopeKey === key);
-    const manual = row ? { mode: row.mode as MaintenanceMode, reason: row.reason,
-      expiresAt: row.expiresAt, updatedAt: row.updatedAt, scope: row.scopeKey } : null;
-    return combinePolicyWithScheduled(manual, strongestScheduledWindow(windows, key, now), now);
+  const slugs = [...new Set(tenantSlugs.map(value => String(value || '').trim().toLowerCase()))];
+  if (slugs.some(slug => !/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(slug))) {
+    throw new Error('A valid tenant slug is required for the maintenance write guard.');
+  }
+
+  const readScope = async (slug: string | null): Promise<MaintenanceSnapshot> => {
+    const operation = async (scopedTransaction: Prisma.TransactionClient) => {
+      const keys = ['GLOBAL', ...(slug ? ['tenant:' + slug] : [])];
+      const now = new Date();
+      const [rows, windows] = await Promise.all([
+        scopedTransaction.maintenancePolicy.findMany({
+          where: { scopeKey: { in: keys } },
+          select: { scopeKey: true, mode: true, reason: true, expiresAt: true, updatedAt: true },
+        }),
+        scopedTransaction.maintenanceNotice.findMany({
+          where: { scopeKey: { in: keys }, state: 'SCHEDULED',
+            mode: { in: ['READ_ONLY', 'FULL'] },
+            startsAt: { lte: now }, endsAt: { gt: now } },
+          select: { scopeKey: true, mode: true, title: true, startsAt: true, endsAt: true, updatedAt: true },
+          orderBy: [{ startsAt: 'asc' }, { id: 'asc' }],
+        }),
+      ]);
+      const scoped = (key: string): MaintenanceSnapshot | null => {
+        const row = rows.find(record => record.scopeKey === key);
+        const manual = row ? { mode: row.mode as MaintenanceMode, reason: row.reason,
+          expiresAt: row.expiresAt, updatedAt: row.updatedAt, scope: row.scopeKey } : null;
+        return combinePolicyWithScheduled(manual, strongestScheduledWindow(windows, key, now), now);
+      };
+      const global = scoped('GLOBAL');
+      return effectivePolicy(global, slug ? scoped('tenant:' + slug) : null, now);
+    };
+
+    return tx
+      ? withPublicMaintenanceStateContextInTransaction(tx, slug, operation)
+      : withPublicMaintenanceStateContextTransaction(slug, operation);
   };
-  const global = scoped('GLOBAL');
-  // Also enforce platform policy when provisioning a completely new tenant.
-  if (effectivePolicy(global, null).mode !== 'NORMAL') {
+
+  // The platform-wide guard is always evaluated, including when provisioning a
+  // brand-new tenant that has no slug-specific maintenance record yet.
+  const global = await readScope(null);
+  if (global.mode !== 'NORMAL') {
     throw new Error('503 Maintenance: Platform changes are temporarily unavailable.');
   }
   for (const slug of slugs) {
-    if (effectivePolicy(global, scoped('tenant:' + slug)).mode !== 'NORMAL') {
+    const tenant = await readScope(slug);
+    if (tenant.mode !== 'NORMAL') {
       throw new Error('503 Maintenance: Tenant changes are temporarily unavailable.');
     }
   }
 }
+
