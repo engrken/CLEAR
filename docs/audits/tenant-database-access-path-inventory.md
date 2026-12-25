@@ -226,18 +226,15 @@ The context foundation is now connected to a substantial set of tenant-owned app
 
 The static regression suite now includes transaction-context source assertions for these migrated groups. These assertions complement (not replace) the full TypeScript/build tests, database integration tests, route-specific tests and eventual Production smoke test.
 
-### Remaining CLEAR blockers (not yet migrated)
+### Remaining CLEAR blockers at the first Phase-2 checkpoint (historical snapshot)
 
-- Web bootstrap in `lib/permissions.ts::loadAccess()` and `auth.ts` still uses root Prisma to resolve Organization and current TenantUser membership before a context transaction exists. Mobile bearer-token bootstrap in `lib/mobile/session.ts` similarly loads MobileSession/TenantUser/Organization and may revoke/touch through root Prisma. A narrowly privileged bootstrap followed by same-transaction revalidation remains required.
-- Not every migrated path has the same authority guarantee: `withOrganizationContextTransaction` installs/verifies the GUC but does not itself revalidate the principal. Some ordinary mobile/web paths still rely on an outer guard before entering that generic wrapper; review and convert these to same-transaction principal revalidation or an explicitly restricted bootstrap/control-plane design before RLS.
-- `Global Super Admin` is deliberately distinct from a TenantUser. Existing financial operations have an explicit global authority path, but every provisioning, maintenance, global mobile, backup/restore and selected-organization route needs a separately audited control-plane policy.
-- `app/api/cron/backup` still enumerates Organizations and exports tenant data across tenants. `lib/digital-receipts.ts` and its cron route still perform cross-organization queue scan/claim/update and follow-up reads. Implement explicit least-privilege worker capabilities, per-organization validation/update, bounded batches, and preserve idempotency/retry before RLS.
-- Other API routes/actions not listed above, inline page-local Server Actions, auth/OTP and recovery paths, nested relation writes, direct root-client operations and all raw SQL still need a complete call-site scan. The 73 API routes and 26 action files have not all been migrated.
-- Polymorphic/scalar links such as Penalty/OnlineRemittance student identifiers, arrear obligation references and MobileWebHandoff principal/session IDs still require explicit integrity checks or composite constraints where appropriate.
-- The unused `withTenant()` extension is still not database enforcement; nine direct-organization models remain outside its allowlist. Do not rely on it or expand it as a substitute for transaction context/RLS.
+At this checkpoint, the following work had not yet been completed. Later sections below supersede the bootstrap, backup/restore and global control-plane items that have since been implemented; the remaining route/relation inventory and explicit authority exceptions still apply.
 
-**Current implementation status:** extensive web/mobile tenant transaction migration and focused source regression coverage are present, but this remains a partial source/CI tranche. No RLS policy has been enabled and no Production database has been touched. Do not merge or deploy until bootstrap, system-worker/control-plane exceptions, remaining access paths, full tests and the verified release plan are complete.
-
+- The generic `withOrganizationContextTransaction` only sets/verifies the GUC. It does not itself authenticate the caller. Some ordinary mobile/web paths still rely on an outer authorization guard; review them one by one and move principal, membership, role/tab, lifecycle and session-revocation revalidation into the same transaction where feasible.
+- Global Super Admin remains a separate authority, never a TenantUser. It requires its own global context and must not be inferred from a missing organization setting.
+- The 73 API routes and 26 action files are not all migrated; inline/page-local actions, raw SQL, nested relations, auth/OTP/recovery and callbacks still need a complete call-site review.
+- Scalar/polymorphic links such as Penalty/OnlineRemittance student IDs, arrear obligation references and MobileWebHandoff principal/session IDs still require explicit checks or appropriate composite constraints.
+- The unused `withTenant()` extension is not database enforcement; nine direct-organization models remain outside its allowlist.
 
 ### Additional inline and identity transaction tranche
 
@@ -253,14 +250,11 @@ These additions still do not complete all 73 API routes, all 26 action modules, 
 
 ### Bootstrap and worker findings refined (2026-12-25)
 
-- **Web tenant membership:** `lib/permissions.ts::loadAccess()` now keeps organization-slug resolution as a minimal registry bootstrap, verifies the signed session's organization claim, then reloads the active `TenantUser` by immutable session user ID + organization + email inside `withFinancialContextTransaction`. Global Super Admin session verification and maintenance policy remain separate control-plane checks. The requested tab check still runs from the DB-derived role/tabs.
-- **Mobile officer session:** `lib/mobile/session.ts::requireMobileOfficer()` already uses a narrow root token-hash bootstrap (session ID + candidate organization/user IDs only), then reloads the MobileSession, TenantUser and Organization, validates status, relation IDs, slug and allowed tabs, and applies last-used touch/revocation inside the same organization-context transaction.
-- **Digital receipt worker:** `lib/digital-receipts.ts` already separates cross-organization queue discovery from tenant content access. The global dispatcher may read limited candidate queue metadata in `withDigitalReceiptQueueContextTransaction`; it then loads message content, claims, rechecks preferences and receipt validity, and changes status under each candidate's organization context. SMTP is outside database transactions. Keep the worker GUC/DB capability limited to candidate metadata; do not broaden it to arbitrary tenant rows.
-- **Still outstanding workers:** automated backup sweep and user-triggered backup/restore still read/write tenant-owned rows via root Prisma. They need per-organization context-bearing read/write transactions, while Organization enumeration and verified Global Super Admin target selection remain explicit control-plane operations.
-- **Still outstanding web control plane:** the authenticated global-admin bootstrap/session checks, tenant provisioning, maintenance policy reads/writes, and selected-tenant global backup/restore need explicit least-privilege system/global authority. The routine tenant `TenantUser` lookup is no longer a root-Prisma access path in `loadAccess()`.
-
-The source regression suite now asserts the web permission bootstrap boundary in addition to finance, roster, setup and mobile path coverage.
-
+- **Web tenant membership:** `lib/permissions.ts::loadAccess()` retains Organization slug resolution as a minimal registry bootstrap, checks the signed session's organization claim, then reloads the active `TenantUser` by immutable session user ID + organization + email inside `withFinancialContextTransaction`. Global Super Admin verification and maintenance policy lookup remain separate control-plane/identity checks. Requested tab authorization uses DB-derived role/tabs.
+- **Mobile officer session:** `lib/mobile/session.ts::requireMobileOfficer()` uses a narrow root token-hash bootstrap (session ID + candidate organization/user IDs only), then reloads the MobileSession, TenantUser and Organization, validates status, relation IDs, slug and allowed tabs, and applies last-used touch/revocation inside the same organization-context transaction.
+- **Digital receipt worker:** `lib/digital-receipts.ts` separates cross-organization queue discovery from tenant content. The global dispatcher reads limited candidate metadata using `withDigitalReceiptQueueContextTransaction`, then loads message content, claims, rechecks preferences/receipt validity and changes status under each candidate's organization context. SMTP remains outside transactions. Never broaden queue metadata capability to arbitrary tenant rows.
+- **Backup worker:** see the following section. Organization ID enumeration is retained as a narrow scheduler/system step; all tenant table snapshot and audit work occurs per organization in context transactions.
+- **Authentication exceptions:** global admin OTP/session verification and reserved-global-admin email collision checks still need a narrowly defined identity-registry/bootstrap capability. A root lookup used to authenticate a principal is not a general-purpose global read grant.
 
 ### Backup worker and manual export/restore implementation (2026-12-25)
 
@@ -270,3 +264,26 @@ The source regression suite now asserts the web permission bootstrap boundary in
 - Regression assertions cover the registry-only cron bootstrap, context-bearing snapshot/export/restore queries, and the digital-receipt queue's metadata-only worker capability.
 
 These changes remove the earlier root-Prisma backup/restore worker gap. Remaining global/control-plane work includes tenant provisioning, maintenance, Global Super Admin lifecycle/session operations, and the full route/raw-SQL/nested-write inventory.
+
+
+## 11. Global control-plane context adoption (2026-12-25; source/CI only)
+
+The branch now has a separate transaction scope for Global Super Admin. `withGlobalAdminContextTransaction` installs/verifies `app.current_global_admin_id` with bound values and checks the principal on the same transaction client. Database-backed admin rows are reselected with `FOR SHARE`, then email, active status and `sessionVersion` are verified while the row lock is held through commit. The bootstrap principal is accepted only while the explicit bootstrap switch and configured super-admin email both remain valid. `globalAdminPrincipalFromSession` rejects missing global IDs or missing/invalid version claims; it does not fall back to a generic user ID or invented version.
+
+### Global context call-site coverage
+
+- Global administrator invite, invitation renewal and account-status changes use the verified global context.
+- Web provisioning create/tier/status/group changes and unused-tenant deletion use the verified global context; Serializable isolation and provisioning maintenance guards remain in their transaction.
+- Mobile Global Super Admin tenant directory/create/manage, global overview and maintenance GET/POST operations use the global context. These routes no longer query the global tenant directory or maintenance rows through root Prisma.
+- Web provisioning dashboard, Global Administrator directory, security-audit page and maintenance console use the global context. The maintenance status helper accepts the page's transaction client rather than escaping through root Prisma.
+- Entity-session tenant-user reload uses `withFinancialContextTransaction`; the Global Super Admin entity portal listing uses global context and carries the verified global ID/version into that page transaction.
+- The synthetic PostgreSQL integration adds a separate forced-RLS table keyed by `app.current_global_admin_id`; it verifies two-admin visibility, missing-context denial, one-backend reuse and transaction cleanup. Source regression assertions cover the global read/write call sites.
+
+### Explicit remaining mixed/public scopes
+
+- **Entity Portal group listing:** non-default `schoolGroup` admins intentionally see sibling organizations in their authorized group. This is neither ordinary single-organization access nor Global Super Admin access. It still uses a narrowly filtered group lookup after the current organization/admin identity has been revalidated; implement a dedicated group-scoped transaction context and restricted-role synthetic policy before RLS. Do not replace it with the global-admin context.
+- **Reserved-admin identity checks:** tenant User Management and Entity Portal authentication check whether an email is reserved by a Global Super Admin. Keep these as minimal identity-registry checks only; do not use them to fetch unrelated GlobalSuperAdmin fields or tenant business data.
+- **Global sign-in/session verification:** `verifyGlobalAdminSession` reads the GlobalSuperAdmin registry to validate a signed session before an action/page can establish the global transaction. That is an identity-bootstrap query. The protected operation must still enter `withGlobalAdminContextTransaction` and revalidate/lock the row inside it.
+- **Public directories:** `/dashboard` and `/api/mobile/orgs` deliberately list active organizations for public discovery. They are public directory scopes, not authenticated control-plane views.
+- Full route/SQL/nested-write coverage is incomplete. No RLS policy or reduced Production grant is included.
+
