@@ -722,7 +722,11 @@ export async function reverseRollover(
       reversedBy: officerName,
       reversedAt: manilaDateInput(firstReversalDate || new Date()),
     };
-  }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable, timeout: 30000, maxWait: 10000 });
+  }, financialTenantContextForOfficer(organization.id, officerIdentity, "tab-setup"), {
+    isolationLevel: Prisma.TransactionIsolationLevel.Serializable,
+    timeoutMs: 30000,
+    maxWaitMs: 10000,
+  });
 
   const root = `/department/${cleanDepartment}`;
   for (const route of ["", "/setup", "/setup/collections", "/collections", "/collectibles", "/summary", "/realign", "/reports", "/advances", "/liquidations"]) {
