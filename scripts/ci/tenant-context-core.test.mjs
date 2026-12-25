@@ -1249,3 +1249,43 @@ test('Global Mobile Session bootstrap is read-only and revalidates the bearer se
   assert.ok(session.includes('tx.globalMobileSession.updateMany'));
   assert.ok(session.indexOf('withGlobalAdminContextTransaction') < session.indexOf('FROM "GlobalMobileSession"'));
 });
+
+
+test('binds public student clearance purposes and exact record keys to distinct transaction-local settings', async () => {
+  const entries = [
+    ['publicStudentClearancePurpose', 'session-read'],
+    ['publicStudentClearanceOrganizationId', 'org-student-ci'],
+    ['publicStudentClearanceStudentId', 'student-row-ci'],
+    ['publicStudentClearanceIdentityHash', 'a'.repeat(64)],
+    ['publicStudentClearanceTokenIdentifier', 'clear-student:session:' + 'b'.repeat(64)],
+    ['publicStudentClearanceThrottleKey', 'clear-student:guess:' + 'c'.repeat(64)],
+  ];
+  const expected = {
+    publicStudentClearancePurpose: 'app.current_public_student_clearance_purpose',
+    publicStudentClearanceOrganizationId: 'app.current_public_student_clearance_organization_id',
+    publicStudentClearanceStudentId: 'app.current_public_student_clearance_student_id',
+    publicStudentClearanceIdentityHash: 'app.current_public_student_clearance_identity_hash',
+    publicStudentClearanceTokenIdentifier: 'app.current_public_student_clearance_token_identifier',
+    publicStudentClearanceThrottleKey: 'app.current_public_student_clearance_throttle_key',
+  };
+  for (const [setting, value] of entries) {
+    assert.equal(TENANT_CONTEXT_SETTING_NAMES[setting], expected[setting]);
+    const fake = createFakeTransaction(value);
+    await withTransactionLocalTenantContext(
+      async work => work(fake.transaction),
+      value,
+      TENANT_CONTEXT_SETTING_NAMES[setting],
+      async transaction => assert.equal(transaction, fake.transaction)
+    );
+    assert.equal(fake.calls.length, 2);
+    assert.equal(fake.calls[0].values[0], expected[setting]);
+    assert.equal(fake.calls[0].values[1], value);
+    assert.equal(fake.calls[1].values[0], expected[setting]);
+  }
+
+  const context = readFileSync(new URL('../../lib/tenant-context.ts', import.meta.url), 'utf8');
+  const auth = readFileSync(new URL('../../lib/mobile/student-clearance-auth.ts', import.meta.url), 'utf8');
+  assert.ok(context.includes('findPublicStudentClearanceSessionCandidate'));
+  assert.ok(context.includes("SET TRANSACTION READ ONLY"));
+  assert.doesNotMatch(auth, /\bprisma\./);
+});
