@@ -183,7 +183,10 @@ export async function provisionEntityWithTierCore(actor: string, data: {
         },
       });
     }, {
-    }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable, maxWaitMs: 5000, timeoutMs: 20000 });
+      isolationLevel: Prisma.TransactionIsolationLevel.Serializable,
+      maxWaitMs: 5_000,
+      timeoutMs: 20_000,
+    });
   } catch (error) { handleDbError(error); }
 
   return {
