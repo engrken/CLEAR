@@ -197,7 +197,7 @@ test('mobile web handoff bootstrap uses an exact read-only ticket scope and no r
   assert.ok(context.includes('findPublicMobileWebHandoffCandidate'));
   assert.ok(context.includes("SET TRANSACTION READ ONLY"));
   assert.ok(context.includes('withPublicMobileWebHandoffTicketContextInTransaction'));
-  for (const file of [issuer, store, redeem]) assert.doesNotMatch(file, /\\bprisma\\./);
+  for (const file of [issuer, store, redeem]) assert.doesNotMatch(file, /\bprisma\./);
   assert.ok(store.includes('tx.mobileWebHandoff.updateMany'));
   assert.ok(store.includes('tx.mobileSession.findFirst'));
   assert.ok(store.includes('tx.globalMobileSession.findFirst'));
