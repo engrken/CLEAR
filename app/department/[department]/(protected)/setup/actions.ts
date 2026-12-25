@@ -111,10 +111,10 @@ export async function saveInitialFunds(
   const { cleanDepartment, organization, officerName, officerIdentity } = await requireSetupOrganization(department);
   const academicYear = String(ay || "").trim();
   const academicTerm = String(term || "").trim();
-  const calendarRecord = await prisma.academicPeriodConfig.findMany({
+  const calendarRecord = await withFinancialContextTransaction(tx => tx.academicPeriodConfig.findMany({
     where: { organizationId: organization.id },
     select: { academicYear: true, mode: true, includeSummer: true },
-  });
+  }), financialTenantContextForOfficer(organization.id, officerIdentity, "tab-setup"));
   const calendarMap = Object.fromEntries(calendarRecord.map(row => [row.academicYear, {
     mode: row.mode as "Semester" | "Trimester" | "FullYear", includeSummer: row.includeSummer,
   }]));
