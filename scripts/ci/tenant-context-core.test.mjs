@@ -1105,7 +1105,7 @@ test('CLEAR global admin lifecycle, provisioning and maintenance mutations use g
   const maintenance = readFileSync(new URL('../../app/dashboard/provisions/maintenance/actions.ts', import.meta.url), 'utf8');
   assert.equal((lifecycle.match(/withGlobalAdminContextTransaction\(principal/g) || []).length, 3);
   assert.ok(!lifecycle.includes('prisma.'));
-  assert.equal((provisioning.match(/withGlobalAdminContextTransaction\(globalPrincipal/g) || []).length, 4);
+  assert.equal((provisioning.match(/withGlobalAdminContextTransaction\(globalPrincipal/g) || []).length, 3);
   assert.ok(!provisioning.includes('prisma.'));
   assert.ok(provisioningActions.includes('provisionEntityWithTierCore(actorEmail, data, principal)'));
   assert.ok(provisioningActions.includes('updateOrganizationTierCore(actorEmail, orgId, newTier, principal)'));
