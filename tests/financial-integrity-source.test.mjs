@@ -131,3 +131,25 @@ test('remittance retry verifies original live receipt', () => {
   assert.ok(source.includes('String(remit.status || "").toUpperCase() === "VERIFIED"'));
   assert.ok(source.includes('if (!prior) throw new Error('));
 });
+
+
+test('financial transactions install tenant context and revalidate authority on each attempt', () => {
+  const source = read('lib/financial-transaction.ts');
+  assert.ok(source.includes('TENANT_CONTEXT_SETTING_NAMES.organization'));
+  assert.ok(source.includes('withTransactionLocalTenantContext'));
+  assert.ok(source.includes('await revalidateFinancialAuthority(contextualTx, tenantContext)'));
+  assert.ok(source.includes('TransactionIsolationLevel.Serializable'));
+  assert.ok(source.includes('P2034'));
+  assert.ok(source.includes('hasTabAccess(officer.role, officer.allowedTabs, authority.requiredTab)'));
+  assert.ok(source.includes('globalSuperAdmin.findUnique'));
+});
+
+test('financial posting, remittance decisions, public submissions, and voids supply explicit authority', () => {
+  const payment = read('lib/financial/authorized-payment.ts');
+  const remittances = read('app/department/[department]/(protected)/remittances/actions.ts');
+  const voids = read('app/department/[department]/(protected)/void/actions.ts');
+  assert.ok(payment.includes('financialTenantContextForOfficer(org.id, officer, "tab-payment")'));
+  assert.ok(remittances.includes('financialTenantContextForOfficer(org.id, officer, "tab-remittances")'));
+  assert.ok(remittances.includes('authority: { kind: "public" }'));
+  assert.ok(voids.includes('financialTenantContextForOfficer(organization.id, officer, "tab-void")'));
+});

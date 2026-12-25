@@ -4,7 +4,7 @@
 import { moneyNumber } from "@/lib/money-precision";
 import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
-import { withFinancialTransaction } from "@/lib/financial-transaction";
+import { withFinancialTransaction, financialTenantContextForOfficer } from "@/lib/financial-transaction";
 import { revalidatePath } from "next/cache";
 import { requireTabAccess, requireOrgAdmin } from "@/lib/permissions";
 import { getPeriodLedger } from "../realign/ledger";
@@ -730,7 +730,7 @@ export async function executeVoidTransaction(formData: {
       },
     });
     return { referenceId: voidReference, count: affectedRecordIds.length, amount };
-  });
+  }, { tenantContext: financialTenantContextForOfficer(organization.id, officer, "tab-void") });;
 
   const root = `/department/${encodeURIComponent(department)}`;
   for (const route of [

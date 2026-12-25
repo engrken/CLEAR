@@ -236,7 +236,7 @@ export async function verifyOnlineRemittance(
       details: `Verified ${remit.submissionId}; OR ${orNumber}; ₱${amount.toFixed(2)}; ${student.studentId}.`,
     } });
     await enqueuePaymentReceipt(tx, { organizationId: org.id, orNumber, officerName, officerEmail: String(officer.email || ""), source: "APPROVED_REMITTANCE" });
-  });
+  }, { tenantContext: financialTenantContextForOfficer(org.id, officer, "tab-remittances") });;
 
   for (const route of ["remittances", "collections", "clearance", "reports", "summary", "realign", "collectibles"]) {
     revalidatePath(`/department/${cleanDepartment}/${route}`);
@@ -279,7 +279,7 @@ export async function invalidateOnlineRemittance(department: string, remittanceI
       details: [{label:"Decision",value:"Rejected — no official payment receipt issued"},
         {label:"Channel reference",value:remit.referenceNumber}],
     });
-  });
+  }, { tenantContext: financialTenantContextForOfficer(org.id, officer, "tab-remittances") });;
   revalidatePath(`/department/${cleanDepartment}/remittances`);
   scheduleDigitalReceiptDispatch(org.id, `remittance-rejected:${remittanceId}`);
   return { success: true, message: "Remittance rejected." };
@@ -493,7 +493,7 @@ export async function submitOnlineRemittance(
         details: `Received ₱${amount.toFixed(2)} online payment proof from registered student ${studentExists.studentId} via ${paymentChannel}.`,
       },
     });
-  });
+  }, { tenantContext: { organizationId: orgId, authority: { kind: "public" } } });;
 
   revalidatePath(`/department/${cleanDepartment}/remittances`);
   revalidatePath(`/department/${cleanDepartment}/clearance`);

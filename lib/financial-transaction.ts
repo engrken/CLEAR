@@ -1,29 +1,160 @@
 import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
+import { hasTabAccess } from "@/lib/roles";
+import { isSuperAdminEmail } from "@/lib/super-admin";
+import {
+  TENANT_CONTEXT_SETTING_NAMES,
+  withTransactionLocalTenantContext
+} from "@/lib/tenant-context-core";
+
+export type FinancialTenantAuthority =
+  | { kind: "tenant-user"; tenantUserId: string; requiredTab: string }
+  | { kind: "global-admin"; globalAdminId: string; email: string; sessionVersion: number }
+  | { kind: "public" };
+
+export type FinancialTenantContext = {
+  organizationId: string;
+  authority: FinancialTenantAuthority;
+};
 
 /**
- * Retry only Prisma serialization/deadlock conflicts. Callbacks must contain
- * database work only: do not send emails, write blobs, or call external APIs
- * inside a retried transaction. Enqueue notifications transactionally instead.
+ * Build a transaction authority only from a server-side permission guard or
+ * the already authenticated mobile officer guard. Never pass request fields.
+ */
+export function financialTenantContextForOfficer(
+  organizationId: string,
+  officer: {
+    id?: string | null;
+    email?: string | null;
+    isSuper?: boolean;
+    globalAdminId?: string | null;
+    globalAdminVersion?: number | null;
+  },
+  requiredTab: string
+): FinancialTenantContext {
+  if (officer.isSuper) {
+    return {
+      organizationId,
+      authority: {
+        kind: "global-admin",
+        globalAdminId: String(officer.globalAdminId || ""),
+        email: String(officer.email || ""),
+        sessionVersion: Number(officer.globalAdminVersion ?? 0)
+      }
+    };
+  }
+  if (!officer.id) throw new Error("A verified tenant officer is required for this financial operation.");
+  return {
+    organizationId,
+    authority: { kind: "tenant-user", tenantUserId: officer.id, requiredTab }
+  };
+}
+
+async function revalidateFinancialAuthority(
+  tx: Prisma.TransactionClient,
+  context: FinancialTenantContext
+): Promise<void> {
+  const organization = await tx.organization.findUnique({
+    where: { id: context.organizationId },
+    select: { id: true, status: true }
+  });
+  if (!organization) throw new Error("Financial tenant was not found.");
+
+  const authority = context.authority;
+  if (authority.kind === "public") {
+    if (String(organization.status || "").toLowerCase() !== "active") {
+      throw new Error("This department is not currently accepting financial submissions.");
+    }
+    return;
+  }
+
+  if (authority.kind === "tenant-user") {
+    if (String(organization.status || "").toLowerCase() !== "active") {
+      throw new Error("This department is currently inactive.");
+    }
+    const officer = await tx.tenantUser.findFirst({
+      where: {
+        id: authority.tenantUserId,
+        organizationId: context.organizationId,
+        status: "Active"
+      },
+      select: { id: true, role: true, allowedTabs: true }
+    });
+    if (!officer || !hasTabAccess(officer.role, officer.allowedTabs, authority.requiredTab)) {
+      throw new Error("Tenant officer permission changed; sign in again before retrying this financial operation.");
+    }
+    return;
+  }
+
+  const email = authority.email.trim().toLowerCase();
+  if (!email || !authority.globalAdminId ||
+      !Number.isSafeInteger(authority.sessionVersion)) {
+    throw new Error("Global administrator session is invalid.");
+  }
+  if (authority.globalAdminId === "bootstrap") {
+    if (authority.sessionVersion !== 1 || !isSuperAdminEmail(email)) {
+      throw new Error("Global administrator session is invalid.");
+    }
+    return;
+  }
+
+  const admin = await tx.globalSuperAdmin.findUnique({
+    where: { id: authority.globalAdminId },
+    select: { email: true, status: true, sessionVersion: true }
+  });
+  if (!admin || admin.email.trim().toLowerCase() !== email ||
+      admin.status !== "Active" || admin.sessionVersion !== authority.sessionVersion) {
+    throw new Error("Global administrator session is invalid or has been revoked.");
+  }
+}
+
+/**
+ * Every Serializable retry starts a fresh transaction, installs and verifies
+ * app.current_organization_id as its first SQL operation, and revalidates the
+ * authority inside that same transaction before any financial query.
+ *
+ * Callbacks must contain database work only: do not send emails, write blobs,
+ * or call external APIs inside a retried transaction. Enqueue notifications
+ * transactionally and dispatch them after commit.
  */
 export async function withFinancialTransaction<T>(
   work: (tx: Prisma.TransactionClient) => Promise<T>,
-  options: { maxAttempts?: number; timeoutMs?: number } = {},
+  options: {
+    maxAttempts?: number;
+    timeoutMs?: number;
+    tenantContext: FinancialTenantContext;
+  },
 ): Promise<T> {
   const maxAttempts = options.maxAttempts ?? 3;
   const timeout = options.timeoutMs ?? 20_000;
+  const tenantContext = options.tenantContext;
+  if (!tenantContext || !tenantContext.organizationId?.trim()) {
+    throw new Error("A verified organization context is required for financial transactions.");
+  }
   if (!Number.isInteger(maxAttempts) || maxAttempts < 1 || maxAttempts > 5) {
     throw new Error("Invalid transaction retry limit.");
   }
   if (!Number.isInteger(timeout) || timeout < 1_000 || timeout > 60_000) {
     throw new Error("Invalid transaction timeout.");
   }
+
   for (let attempt = 1; attempt <= maxAttempts; attempt++) {
     try {
-      return await prisma.$transaction(work, {
-        isolationLevel: Prisma.TransactionIsolationLevel.Serializable,
-        timeout,
-      });
+      return await prisma.$transaction(async tx =>
+        withTransactionLocalTenantContext(
+          async callback => callback(tx),
+          tenantContext.organizationId,
+          TENANT_CONTEXT_SETTING_NAMES.organization,
+          async contextualTx => {
+            await revalidateFinancialAuthority(contextualTx, tenantContext);
+            return work(contextualTx);
+          }
+        ),
+        {
+          isolationLevel: Prisma.TransactionIsolationLevel.Serializable,
+          timeout,
+        }
+      );
     } catch (error: unknown) {
       if ((error as { code?: string })?.code !== "P2034" || attempt === maxAttempts) {
         throw error;
@@ -38,7 +169,7 @@ export function positiveMoneyCents(value: unknown, label = "Amount"): number {
   if (typeof value !== "number" && typeof value !== "string") {
     throw new Error(`${label} must be numeric.`);
   }
-  if (typeof value === "string" && !/^(?:0|[1-9]\d*)(?:\.\d{1,2})?$/.test(value.trim())) {
+  if (typeof value === "string" && !/^(?:0|[1-9]\\d*)(?:\\.\\d{1,2})?$/.test(value.trim())) {
     throw new Error(`${label} must have at most two decimal places.`);
   }
   const amount = Number(value);

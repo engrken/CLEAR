@@ -7,7 +7,7 @@ import { prisma } from "@/lib/prisma";
 
 import { enqueuePaymentReceipt, scheduleDigitalReceiptDispatch } from "@/lib/digital-receipts";
 import { revalidatePath } from "next/cache";
-import { withFinancialTransaction } from "@/lib/financial-transaction";
+import { withFinancialTransaction, financialTenantContextForOfficer } from "@/lib/financial-transaction";
 import { allocateOfficialReceiptNumber, lockReceiptNumber } from "@/lib/receipt-number";
 import { summarizeValidCollectionCredits } from "@/lib/collection-payment-preview.mjs";
 import { getPeriodLedger, toCents } from "@/app/department/[department]/(protected)/realign/ledger";
@@ -46,7 +46,7 @@ export async function postAuthorizedPayment(
     paymentType: string; standardRate: number; amountPaid: number;
     fundAllocation: string; ay: string; term: string; penaltyId?: string;
   },
-  officer: { name?: string | null; fullName?: string | null; email?: string | null },
+  officer: { id?: string | null; name?: string | null; fullName?: string | null; email?: string | null; isSuper?: boolean; globalAdminId?: string | null; globalAdminVersion?: number | null },
 ) {
   const officerName = String(officer.name || officer.fullName || officer.email || "System Administrator");
   const org = await prisma.organization.findUnique({ where: { subdomain: cleanDepartment },
@@ -354,7 +354,7 @@ export async function postAuthorizedPayment(
       organizationId: org.id, requestId, payloadHash, orNumber, outcomeJson: JSON.stringify(outcome),
     } });
     return outcome;
-  });
+  }, { tenantContext: financialTenantContextForOfficer(org.id, officer, "tab-payment") });
 
   const committed = await postOnce();
 
