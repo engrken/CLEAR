@@ -39,7 +39,7 @@ test('web and global mobile tenant lifecycle share one verified global transacti
   assert.match(core, /PRESET_ROLE_TABS\.admin/);
   assert.match(core, /systemLog\.create/);
   assert.match(core, /checkGroupLimit\(existingGroupMembers\.length \+ 1/);
-});;
+});
 
 test('global provisioning requires registered superadmin and independently gated Preview or Production', () => {
   const paths = [
