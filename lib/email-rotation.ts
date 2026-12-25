@@ -202,36 +202,66 @@ async function consumeCode(scope: Scope, phase: 'current' | 'new', target: strin
   if (consumed.count !== 1) throw new ApiFailure(400, 'invalid_code', INVALID);
 }
 
+async function assertCurrentScopeInTransaction(
+  transaction: Prisma.TransactionClient,
+  scope: Scope
+) {
+  const now = new Date();
+  if (scope.actor === 'student') {
+    const student = await transaction.student.findFirst({
+      where: {
+        id: scope.accountId,
+        organizationId: scope.orgId,
+        email: { equals: norm(scope.currentEmail), mode: 'insensitive' },
+      },
+      select: { id: true },
+    });
+    const sessionIdentifier = 'clear-student:session:' + scope.sessionKey;
+    const session = await withEmailRotationTokenContextInTransaction(
+      transaction,
+      sessionIdentifier,
+      scoped => scoped.verificationToken.findUnique({
+        where: { identifier: sessionIdentifier },
+        select: { expires: true },
+      })
+    );
+    if (!student || !session || session.expires <= now) {
+      throw new ApiFailure(401, 'unauthorized', 'Your student record or clearance session has changed. Restart verification.');
+    }
+    return;
+  }
+
+  const officer = await transaction.tenantUser.findFirst({
+    where: {
+      id: scope.accountId,
+      organizationId: scope.orgId,
+      email: { equals: norm(scope.currentEmail), mode: 'insensitive' },
+      status: 'Active',
+    },
+    select: { id: true },
+  });
+  const session = await transaction.mobileSession.findFirst({
+    where: {
+      id: scope.sessionKey,
+      tenantUserId: scope.accountId,
+      organizationId: scope.orgId,
+      revokedAt: null,
+      expiresAt: { gt: now },
+    },
+    select: { id: true },
+  });
+  if (!officer || !session) {
+    throw new ApiFailure(401, 'unauthorized', 'Your officer profile or mobile session has changed. Sign in again.');
+  }
+}
+
 async function assertCurrentEmail(scope: Scope) {
-  const row = await withEmailRotationContextTransaction(
+  await withEmailRotationContextTransaction(
     scope,
     'identity-check',
-    transaction => scope.actor === 'student'
-      ? transaction.student.findFirst({
-        where: {
-          id: scope.accountId,
-          organizationId: scope.orgId,
-          email: { equals: norm(scope.currentEmail), mode: 'insensitive' },
-        },
-        select: { id: true },
-      })
-      : transaction.tenantUser.findFirst({
-        where: {
-          id: scope.accountId,
-          organizationId: scope.orgId,
-          email: { equals: norm(scope.currentEmail), mode: 'insensitive' },
-          status: 'Active',
-        },
-        select: { id: true },
-      }),
+    transaction => assertCurrentScopeInTransaction(transaction, scope),
     { readOnly: true }
   );
-  if (!row) {
-    if (scope.actor === 'student') {
-      throw new ApiFailure(401, 'unauthorized', 'Your student record has changed. Restart verification.');
-    }
-    throw new ApiFailure(401, 'unauthorized', 'Your officer profile has changed. Sign in again.');
-  }
 }
 
 async function requireCurrentVerified(scope: Scope) {
@@ -269,22 +299,39 @@ export async function verifyCurrentOfficerCode(scope: Scope, input: string, req:
   if (scope.actor !== 'officer') throw new ApiFailure(403, 'forbidden', 'Not available.');
   await assertCurrentEmail(scope);
   await spendGuess(scope, 'current', '', req);
-  await consumeCode(scope, 'current', norm(scope.currentEmail), input);
-  const id = marker(scope);
-  const token = digest('approved', basis(scope));
-  const expires = new Date(Date.now() + VERIFIED_MS);
+
+  if (!/^\d{6}$/.test(input)) throw new ApiFailure(400, 'invalid_code', INVALID);
+  const otpId = identifier(scope, 'current', '');
+  const otpToken = digest('code', otpId + ':' + input);
+  const verifiedId = marker(scope);
+  const verifiedToken = digest('approved', basis(scope));
+  const verifiedExpires = new Date(Date.now() + VERIFIED_MS);
+
   await withEmailRotationContextTransaction(
     scope,
     'verify',
-    transaction => withEmailRotationTokenContextInTransaction(
-      transaction,
-      id,
-      scoped => scoped.verificationToken.upsert({
-        where: { identifier: id },
-        create: { identifier: id, token, expires },
-        update: { token, expires },
-      })
-    )
+    async transaction => {
+      await assertCurrentScopeInTransaction(transaction, scope);
+      const consumed = await withEmailRotationTokenContextInTransaction(
+        transaction,
+        otpId,
+        scoped => scoped.verificationToken.deleteMany({
+          where: { identifier: otpId, token: otpToken, expires: { gt: new Date() } },
+        })
+      );
+      if (consumed.count !== 1) throw new ApiFailure(400, 'invalid_code', INVALID);
+
+      await withEmailRotationTokenContextInTransaction(
+        transaction,
+        verifiedId,
+        scoped => scoped.verificationToken.upsert({
+          where: { identifier: verifiedId },
+          create: { identifier: verifiedId, token: verifiedToken, expires: verifiedExpires },
+          update: { token: verifiedToken, expires: verifiedExpires },
+        })
+      );
+    },
+    { isolationLevel: Prisma.TransactionIsolationLevel.Serializable }
   );
   return { verified: true };
 }
@@ -350,6 +397,21 @@ export async function confirmNewEmail(scope: Scope, proposed: string, rawCode: s
     { ...scope, targetEmail: newEmail },
     'confirm',
     async tx => {
+      await assertCurrentScopeInTransaction(tx, scope);
+      if (scope.actor === 'officer') {
+        const verifiedIdentifier = marker(scope);
+        const verified = await withEmailRotationTokenContextInTransaction(
+          tx,
+          verifiedIdentifier,
+          scoped => scoped.verificationToken.findUnique({
+            where: { identifier: verifiedIdentifier },
+            select: { token: true, expires: true },
+          })
+        );
+        if (!verified || verified.token !== digest('approved', basis(scope)) || verified.expires <= new Date()) {
+          throw new ApiFailure(401, 'unauthorized', 'Verify a code sent to your current officer email first.');
+        }
+      }
       const consumed = await withEmailRotationTokenContextInTransaction(
         tx,
         otpId,
