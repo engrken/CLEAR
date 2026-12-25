@@ -277,7 +277,7 @@ async function snapshotHistoricalPackageBalances(
 }
 
 export async function carryOverPreviousPeriod(department: string, data: DeferredCarryRequest) {
-  const { cleanDepartment, orgId, actor } = await authorize(department);
+  const { cleanDepartment, orgId, actor, officer } = await authorize(department);
   const sourceAY = textValue(data.sourceAY);
   const sourceTerm = textValue(data.sourceTerm);
   const destAY = textValue(data.destAY);
@@ -576,7 +576,7 @@ export async function activateNextPeriodForCollections(
   department: string,
   data: ActivateNextPeriodRequest,
 ) {
-  const { cleanDepartment, orgId, actor } = await authorize(department);
+  const { cleanDepartment, orgId, actor, officer } = await authorize(department);
   const sourceAY = textValue(data.sourceAY);
   const sourceTerm = textValue(data.sourceTerm);
   const reason = textValue(data.reason);
