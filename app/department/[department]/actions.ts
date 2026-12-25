@@ -343,67 +343,37 @@ export async function transferFunds(
 
 export async function updateMyEmail(department: string, newEmail: string) {
   const cleanDept = normalizeDepartment(department);
+  const sessionUser = (await auth())?.user as { email?: string } | undefined;
+  if (!sessionUser?.email) throw new Error('Unauthorized: No active session found.');
 
-  const sessionUser = (await auth())?.user as {
-    email?: string;
-  } | undefined;
-
-  if (!sessionUser?.email) {
-    throw new Error('Unauthorized: No active session found.');
-  }
-
-  const [officerName, orgId] = await Promise.all([
-    getActionUser(),
-    getOrgId(cleanDept),
-  ]);
-
+  const organizationId = await getOrgId(cleanDept);
+  const access = await requireOrganizationAccess(organizationId);
   const currentEmail = sessionUser.email.trim().toLowerCase();
   const cleanNewEmail = String(newEmail || '').trim().toLowerCase();
-
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanNewEmail)) {
     throw new Error('Please provide a valid email address.');
   }
 
-  const user = await prisma.tenantUser.findFirst({
-    where: {
-      organizationId: orgId,
-      email: { equals: currentEmail, mode: 'insensitive' },
-    },
-  });
-
-  if (!user) {
-    throw new Error('User record not found in this department.');
-  }
-
-  const existing = await prisma.tenantUser.findFirst({
-    where: {
-      organizationId: orgId,
-      email: { equals: cleanNewEmail, mode: 'insensitive' },
-    },
-  });
-
-  if (existing && existing.id !== user.id) {
-    throw new Error('This email is already registered by another account.');
-  }
-
-  await prisma.tenantUser.update({
-    where: { id: user.id },
-    data: { email: cleanNewEmail },
-  });
-
-  await logSystemAction(
-    orgId,
-    officerName,
-    'UPDATE_PROFILE_EMAIL',
-    `Updated officer email from ${currentEmail} to ${cleanNewEmail}.`
-  );
+  await withFinancialContextTransaction(async tx => {
+    const user = await tx.tenantUser.findFirst({
+      where: { organizationId, email: { equals: currentEmail, mode: 'insensitive' } },
+    });
+    if (!user) throw new Error('User record not found in this department.');
+    const existing = await tx.tenantUser.findFirst({
+      where: { organizationId, email: { equals: cleanNewEmail, mode: 'insensitive' } },
+    });
+    if (existing && existing.id !== user.id) throw new Error('This email is already registered by another account.');
+    await tx.tenantUser.update({ where: { id: user.id }, data: { email: cleanNewEmail } });
+    await tx.systemLog.create({ data: {
+      organizationId,
+      user: access.fullName || access.name || access.email || 'Officer',
+      action: 'UPDATE_PROFILE_EMAIL',
+      details: `Updated officer email from ${currentEmail} to ${cleanNewEmail}.`,
+    } });
+  }, financialTenantContextForOfficer(organizationId, access, 'tab-overview'));
 
   revalidatePath(`/department/${cleanDept}`);
-
-  return {
-    success: true,
-    message: 'Email updated! Please sign out and back in.',
-  };
+  return { success: true, message: 'Email updated! Please sign out and back in.' };
 }
 
 // =========================================================================
