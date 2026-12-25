@@ -1774,3 +1774,61 @@ test('Global Admin reserved-email JSON selector supports bounded three-address b
     /exceeds the supported length/
   );
 });
+
+test('public maintenance reads bind purpose and one exact tenant or global-only scope', async () => {
+  const entries = [
+    ['publicMaintenancePurpose', 'public-maintenance-state'],
+    ['publicMaintenanceTenantSlug', 'school-alpha'],
+    ['publicMaintenanceTenantSlug', '__global__'],
+  ];
+  const expected = {
+    publicMaintenancePurpose: 'app.current_public_maintenance_purpose',
+    publicMaintenanceTenantSlug: 'app.current_public_maintenance_tenant_slug',
+  };
+  for (const [setting, value] of entries) {
+    assert.equal(TENANT_CONTEXT_SETTING_NAMES[setting], expected[setting]);
+    const fake = createFakeTransaction(value);
+    await withTransactionLocalTenantContext(
+      async work => work(fake.transaction),
+      value,
+      TENANT_CONTEXT_SETTING_NAMES[setting],
+      async transaction => assert.equal(transaction, fake.transaction)
+    );
+    assert.equal(fake.calls.length, 2);
+    assert.equal(fake.calls[0].values[0], expected[setting]);
+    assert.equal(fake.calls[0].values[1], value);
+    assert.equal(fake.calls[1].values[0], expected[setting]);
+  }
+
+  const context = readFileSync(new URL('../../lib/tenant-context.ts', import.meta.url), 'utf8');
+  const service = readFileSync(new URL('../../lib/maintenance/service.ts', import.meta.url), 'utf8');
+  const status = readFileSync(new URL('../../app/api/maintenance/status/route.ts', import.meta.url), 'utf8');
+  const notices = readFileSync(new URL('../../app/api/maintenance/notices/route.ts', import.meta.url), 'utf8');
+  const page = readFileSync(new URL('../../app/dashboard/provisions/maintenance/page.tsx', import.meta.url), 'utf8');
+  assert.ok(context.includes('withPublicMaintenanceStateContextInTransaction'));
+  assert.ok(context.includes('withPublicMaintenanceStateContextTransaction'));
+  assert.ok(context.includes('PUBLIC_MAINTENANCE_GLOBAL_ONLY_SCOPE'));
+  assert.ok(context.includes("SET TRANSACTION READ ONLY"));
+  assert.ok(service.includes('withPublicMaintenanceStateContextTransaction('));
+  assert.ok(service.includes('withPublicMaintenanceStateContextInTransaction(tx, slug, operation)'));
+  assert.ok(service.includes("scopeKey: { in: keys }"));
+  assert.ok(!service.includes('prisma.'));
+  assert.ok(status.includes('maintenancePublicState(slug)'));
+  assert.ok(notices.includes('maintenancePublicState(tenant)'));
+  assert.ok(page.includes('withGlobalAdminContextTransaction(principal'));
+  assert.ok(page.includes('tx.maintenancePolicy.findMany'));
+  assert.ok(page.includes('tx.maintenanceNotice.findMany'));
+  assert.ok(page.includes('tx.organization.findMany'));
+});
+
+test('shared system audit logger scopes SystemLog inserts to the verified organization', () => {
+  const logger = readFileSync(new URL('../../lib/logger.ts', import.meta.url), 'utf8');
+  const mobile = readFileSync(new URL('../../app/api/mobile/orgs/[org]/auth/verify-code/route.ts', import.meta.url), 'utf8');
+  assert.ok(logger.includes('withOrganizationContextTransaction(normalizedOrganizationId'));
+  assert.ok(logger.includes('tx.systemLog.create'));
+  assert.ok(!logger.includes('prisma.'));
+  assert.ok(mobile.indexOf('getOrgOr404(slug)') < mobile.indexOf('verifyMobileCode(org, email, code)'));
+  assert.ok(mobile.indexOf('verifyMobileCode(org, email, code)') < mobile.indexOf('logSystemAction(org.id'));
+  assert.ok(mobile.includes('logSystemAction(org.id, officer.fullName'));
+});
+
