@@ -862,53 +862,6 @@ export function withPublicGlobalAdminOtpThrottleContextInTransaction<TResult>(
   );
 }
 
-export type PublicGlobalAdminOtpIdentityCandidate = {
-  id: string;
-  email: string;
-  fullName: string;
-  status: string;
-  invitationExpiresAt: Date;
-  sessionVersion: number;
-};
-
-/** Read-only exact-email bootstrap; RLS can constrain GlobalSuperAdmin.email to the same email GUC. */
-export async function findPublicGlobalAdminOtpIdentityCandidate(
-  email: string
-): Promise<PublicGlobalAdminOtpIdentityCandidate | null> {
-  const normalizedEmail = typeof email === 'string' ? email.trim().toLowerCase() : '';
-  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalizedEmail) || normalizedEmail.length > 254) {
-    throw new Error('A valid Global Super Admin OTP identity selector is required.');
-  }
-
-  return prisma.$transaction(async transaction => {
-    await transaction.$executeRawUnsafe('SET TRANSACTION READ ONLY');
-    return withTransactionLocalTenantContext<Prisma.TransactionClient, PublicGlobalAdminOtpIdentityCandidate | null>(
-      async callback => callback(transaction),
-      normalizedEmail,
-      TENANT_CONTEXT_SETTING_NAMES.publicGlobalAdminIdentityEmail,
-      async scopedTransaction => {
-        const row = await scopedTransaction.globalSuperAdmin.findUnique({
-          where: { email: normalizedEmail },
-          select: {
-            id: true,
-            email: true,
-            fullName: true,
-            status: true,
-            invitationExpiresAt: true,
-            sessionVersion: true
-          }
-        });
-        const now = new Date();
-        if (!row || (row.status !== 'Active' && row.status !== 'Pending') ||
-            (row.status === 'Pending' && row.invitationExpiresAt <= now)) {
-          return null;
-        }
-        return row;
-      }
-    );
-  }, TENANT_TRANSACTION_OPTIONS);
-}
-
 /** Read-only exact opaque-token bootstrap. The candidate is re-read before consume. */
 export async function findPublicGlobalAdminOtpTokenCandidate(input: {
   email: string;
