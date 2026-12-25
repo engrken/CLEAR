@@ -42,7 +42,7 @@ export const GET = handler(async (req, { params }: Ctx) => {
       ...(id ? { id: { lt: id } } : {}) },
     select: { id: true, category: true, headcount: true, balanceDue: true, status: true },
     orderBy: { id: 'desc' }, take: limit + 1,
-  });
+  }));
   const page = rows.slice(0, limit);
   const last = page[page.length - 1];
   const hasMore = rows.length > limit;

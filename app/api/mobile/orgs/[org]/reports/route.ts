@@ -22,7 +22,7 @@ export const GET=handler(async(req,{params}:Ctx)=>{
     tx.penalty.aggregate({where:scope,_count:{_all:true},_sum:{fineAmount:true}}),
     tx.cashAdvance.aggregate({where:scope,_count:{_all:true},_sum:{amountApproved:true}}),
     tx.collectible.aggregate({where:scope,_count:{_all:true},_sum:{balanceDue:true}}),
-  ]);
+  ]));
   const entry=(label:string,count:number,sum:Parameters<typeof toCentavos>[0],meaning:string)=>({
     label, count, amountCentavos: count?exact(sum):0, meaning,
   });
