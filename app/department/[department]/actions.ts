@@ -10,6 +10,7 @@ import { auth } from '@/auth';
 import { logSystemAction } from '@/lib/logger';
 import { requireTabAccess, isReservedGlobalAdminEmail } from '@/lib/permissions';
 import { financialTenantContextForOfficer, withFinancialContextTransaction } from '@/lib/financial-transaction';
+import { financialTenantContextForOfficer, withFinancialContextTransaction } from '@/lib/financial-transaction';
 import { verifyGlobalAdminSession } from '@/lib/super-admin';
 import { assertTenantSessionScope } from '@/lib/tenant-session-scope';
 import { money as roundMoney } from '@/lib/utils';
@@ -156,17 +157,14 @@ export async function saveSignatories(
   signatories: any[]
 ) {
   const cleanDept = normalizeDepartment(department);
-
-  await requireTabAccess('tab-report', cleanDept);
-
-  const [officerName, orgId] = await Promise.all([
-    getActionUser(),
-    getOrgId(cleanDept),
-  ]);
+  const officer = await requireTabAccess('tab-report', cleanDept);
+  const organizationId = String(officer.organizationId || '').trim();
+  if (!organizationId) throw new Error('Department not found.');
+  const officerName = String(officer.fullName || officer.name || officer.email || 'Authorized Officer');
 
   const sanitized = (Array.isArray(signatories) ? signatories : [])
     .map((sig, order) => ({
-      organizationId: orgId,
+      organizationId,
       label: String(sig?.label || '').trim(),
       name: String(sig?.name || '').trim(),
       position: String(sig?.position || '').trim(),
@@ -174,26 +172,19 @@ export async function saveSignatories(
     }))
     .filter((s) => s.label || s.name || s.position);
 
-  await prisma.$transaction(async (tx) => {
-    await tx.signatory.deleteMany({
-      where: { organizationId: orgId },
-    });
-
-    if (sanitized.length > 0) {
-      await tx.signatory.createMany({ data: sanitized });
-    }
-  });
-
-  await logSystemAction(
-    orgId,
-    officerName,
-    'UPDATE_SIGNATORIES',
-    `Updated ${sanitized.length} report signatory block(s).`
-  );
+  await withFinancialContextTransaction(async tx => {
+    await tx.signatory.deleteMany({ where: { organizationId } });
+    if (sanitized.length > 0) await tx.signatory.createMany({ data: sanitized });
+    await tx.systemLog.create({ data: {
+      organizationId,
+      user: officerName,
+      action: 'UPDATE_SIGNATORIES',
+      details: `Updated ${sanitized.length} report signatory block(s).`,
+    } });
+  }, financialTenantContextForOfficer(organizationId, officer, "tab-report"));
 
   revalidatePath(`/department/${cleanDept}/summary`);
   revalidatePath(`/department/${cleanDept}/liquidations`);
-
   return { success: true };
 }
 
@@ -275,49 +266,31 @@ export async function upsertStudent(
   data: { studentId: string; fullName: string; email: string }
 ) {
   const cleanDept = normalizeDepartment(department);
-
-  await requireTabAccess('tab-students', cleanDept);
-
-  const [officerName, orgId] = await Promise.all([
-    getActionUser(),
-    getOrgId(cleanDept),
-  ]);
+  const officer = await requireTabAccess('tab-students', cleanDept);
+  const organizationId = String(officer.organizationId || '').trim();
+  if (!organizationId) throw new Error('Department not found.');
+  const officerName = String(officer.fullName || officer.name || officer.email || 'Authorized Officer');
 
   const sId = String(data.studentId || '').trim();
   const name = String(data.fullName || '').trim();
   const email = String(data.email || '').trim() || null;
+  if (!sId || !name) throw new Error('Student ID and name are required.');
 
-  if (!sId || !name) {
-    throw new Error('Student ID and name are required.');
-  }
-
-  const existing = await prisma.student.findFirst({
-    where: { organizationId: orgId, studentId: sId },
-  });
-
-  if (existing) {
-    await prisma.student.update({
-      where: { id: existing.id },
-      data: { fullName: name, email },
-    });
-  } else {
-    await prisma.student.create({
-      data: {
-        organizationId: orgId,
-        studentId: sId,
-        fullName: name,
-        email,
-        yearLevel: 'N/A',
-      },
-    });
-  }
-
-  await logSystemAction(
-    orgId,
-    officerName,
-    existing ? 'UPDATE_STUDENT' : 'ADD_STUDENT',
-    `${existing ? 'Modified' : 'Registered'} profile for ${name} (${sId}).`
-  );
+  await withFinancialContextTransaction(async tx => {
+    const existing = await tx.student.findFirst({ where: { organizationId, studentId: sId } });
+    if (existing) {
+      await tx.student.update({ where: { id: existing.id }, data: { fullName: name, email } });
+    } else {
+      await tx.student.create({ data: {
+        organizationId, studentId: sId, fullName: name, email, yearLevel: 'N/A',
+      } });
+    }
+    await tx.systemLog.create({ data: {
+      organizationId, user: officerName,
+      action: existing ? 'UPDATE_STUDENT' : 'ADD_STUDENT',
+      details: `${existing ? 'Modified' : 'Registered'} profile for ${name} (${sId}).`,
+    } });
+  }, financialTenantContextForOfficer(organizationId, officer, "tab-students"));
 
   revalidatePath(`/department/${cleanDept}/students`);
   revalidatePath(`/department/${cleanDept}/clearance`);
@@ -325,54 +298,34 @@ export async function upsertStudent(
 
 export async function deleteStudent(department: string, studentId: string) {
   const cleanDept = normalizeDepartment(department);
-
-  await requireTabAccess('tab-students', cleanDept);
-
-  const [officerName, orgId] = await Promise.all([
-    getActionUser(),
-    getOrgId(cleanDept),
-  ]);
+  const officer = await requireTabAccess('tab-students', cleanDept);
+  const organizationId = String(officer.organizationId || '').trim();
+  if (!organizationId) throw new Error('Department not found.');
+  const officerName = String(officer.fullName || officer.name || officer.email || 'Authorized Officer');
 
   const sId = String(studentId || '').trim();
   if (!sId) throw new Error('Student ID is required.');
 
-  const existing = await prisma.student.findFirst({
-    where: {
-      organizationId: orgId,
-      OR: [{ studentId: sId }, { id: sId }],
-    },
-  });
-
-  if (existing) {
-    await prisma.$transaction(async (tx) => {
+  await withFinancialContextTransaction(async tx => {
+    const existing = await tx.student.findFirst({
+      where: { organizationId, OR: [{ studentId: sId }, { id: sId }] },
+    });
+    if (existing) {
       // Preserve historical collections before deleting the student.
       await tx.collection.updateMany({
-        where: {
-          organizationId: orgId,
-          studentId: existing.id,
-        },
+        where: { organizationId, studentId: existing.id },
         data: { studentId: null },
       });
-
       await tx.enrollment.deleteMany({
-        where: {
-          organizationId: orgId,
-          studentId: existing.id,
-        },
+        where: { organizationId, studentId: existing.id },
       });
-
-      await tx.student.delete({
-        where: { id: existing.id },
-      });
-    });
-
-    await logSystemAction(
-      orgId,
-      officerName,
-      'DELETE_STUDENT',
-      `Removed student record for ${existing.fullName} (${existing.studentId}) while preserving historical financial receipts.`
-    );
-  }
+      await tx.student.delete({ where: { id: existing.id } });
+      await tx.systemLog.create({ data: {
+        organizationId, user: officerName, action: 'DELETE_STUDENT',
+        details: `Removed student record for ${existing.fullName} (${existing.studentId}) while preserving historical financial receipts.`,
+      } });
+    }
+  }, financialTenantContextForOfficer(organizationId, officer, "tab-students"));
 
   revalidatePath(`/department/${cleanDept}/students`);
   revalidatePath(`/department/${cleanDept}/clearance`);
