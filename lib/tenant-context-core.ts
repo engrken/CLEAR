@@ -1,7 +1,10 @@
 export const TENANT_CONTEXT_SETTING_NAMES = Object.freeze({
   school: "app.current_school_id",
   organization: "app.current_organization_id",
-  organizationGroup: "app.current_organization_group"
+  organizationGroup: "app.current_organization_group",
+  organizationGroupParent: "app.current_organization_group_parent_id",
+  organizationGroupChild: "app.current_organization_group_child_id",
+  organizationGroupWriteIntent: "app.current_organization_group_write_intent"
 } as const);
 
 export type TenantContextSettingName =
