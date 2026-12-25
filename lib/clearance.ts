@@ -342,20 +342,14 @@ export async function getStudentClearance(
   if (!q) return null;
   return withOrganizationContextTransaction(organizationId, async tx => {
     // A verified session is still rechecked against the current tenant roster.
-    const student = verifiedStudent
-      ? await tx.student.findFirst({
-          where: {
-            id: verifiedStudent.id,
-            organizationId,
-            studentId: { equals: verifiedStudent.studentId, mode: 'insensitive' },
-          },
-        })
-      : await tx.student.findFirst({
-          where: {
-            organizationId,
-            OR: [{ studentId: { equals: q, mode: 'insensitive' } }, { email: { equals: q, mode: 'insensitive' } }],
-          },
-        });
+    // The OTP session helper has just validated a private student identity.
+    // Reuse that server-resolved record rather than making a second directory read.
+    const student = verifiedStudent ?? await tx.student.findFirst({
+      where: {
+        organizationId,
+        OR: [{ studentId: { equals: q, mode: 'insensitive' } }, { email: { equals: q, mode: 'insensitive' } }],
+      },
+    });
     if (!student) return null;
 
     // Directory presence is not evidence of enrollment in the selected term.

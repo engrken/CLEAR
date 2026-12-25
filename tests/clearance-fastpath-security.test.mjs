@@ -10,8 +10,8 @@ test('Verified student identity avoids redundant post-OTP directory read',()=>{
  assert.match(route,/org\.activeAy, org\.activeTerm, student/);
  assert.match(route,/result\.student\.id !== student\.id/);
  assert.match(auth,/fullName: student\.fullName/);
- assert.match(calc,/verifiedStudent \?\? await prisma\.student\.findFirst/);
- assert.match(calc,/loadStudentObligationRecords\(organizationId, student, ay, term\),/);
+ assert.match(calc,/const student = verifiedStudent \?\? await tx\.student\.findFirst/);
+ assert.match(calc,/loadStudentObligationRecords\(organizationId, student, ay, term, tx\),/);
 });
 test('Public student and QR paths check live closure without all treasury rows',()=>{
  const ledger=read('app/department/[department]/(protected)/realign/ledger.ts');
@@ -24,12 +24,12 @@ test('Public student and QR paths check live closure without all treasury rows',
  assert.match(ledger,/status: "Closed"/);
  assert.match(web,/publicPeriodClosed = await isAcademicPeriodClosed/);
  assert.doesNotMatch(web,/publicPeriodLedger = await getPeriodLedger/);
- assert.match(route,/isAcademicPeriodClosed\(prisma, org\.id, org\.activeAy, org\.activeTerm\)/);
+ assert.match(route,/withOrganizationContextTransaction\(org\.id, tx => isAcademicPeriodClosed\(tx, org\.id, org\.activeAy, org\.activeTerm\)\)/);
  assert.match(qr,/isAcademicPeriodClosed\(prisma, org\.id, claim\.ay, claim\.term\)/);
 });
 test('Student collectible read uses tenant, term and canonical SID ownership',()=>{
  const s=read('lib/clearance.ts');
- assert.match(s,/prisma\.collectible\.findMany/);
+ assert.match(s,/db\.collectible\.findMany/);
  assert.match(s,/organizationId, academicYear: ay, term/);
  assert.match(s,/status: \{ contains:/);
  assert.match(s,/encodeURIComponent\(student\.studentId\)/);
