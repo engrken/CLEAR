@@ -5,7 +5,7 @@
 import { ApiFailure, handler, preflight } from '@/lib/mobile/http';
 import { requireMobileOfficer } from '@/lib/mobile/session';
 import { isAdminRole } from '@/lib/roles';
-import { prisma } from '@/lib/prisma';
+import { withOrganizationContextTransaction } from '@/lib/tenant-context';
 
 type Ctx = { params: Promise<{ org: string }> };
 
@@ -19,11 +19,12 @@ export const GET = handler(async (req: Request, { params }: Ctx) => {
   }
 
   const where = { organizationId: org.id };
-  const [studentsCount, officersCount, currentTermCollectionsCount] = await Promise.all([
-    prisma.student.count({ where }),
-    prisma.tenantUser.count({ where: { ...where, status: 'Active' } }),
-    prisma.collection.count({ where: { ...where, academicYear: org.activeAy, term: org.activeTerm } }),
-  ]);
+  const [studentsCount, officersCount, currentTermCollectionsCount] =
+    await withOrganizationContextTransaction(org.id, tx => Promise.all([
+      tx.student.count({ where }),
+      tx.tenantUser.count({ where: { ...where, status: 'Active' } }),
+      tx.collection.count({ where: { ...where, academicYear: org.activeAy, term: org.activeTerm } }),
+    ]));
 
   return {
     organization: {

@@ -1,7 +1,7 @@
 // Read-only mobile preview of canonical finance activity for the active term.
 // Gross recorded allocation lines are NOT official receipt totals.
 // Certified reports, signatories and all write actions remain on secure web.
-import {prisma} from '@/lib/prisma';
+import {withOrganizationContextTransaction} from '@/lib/tenant-context';
 import {ApiFailure, handler, preflight} from '@/lib/mobile/http';
 import {requireMobileOfficer} from '@/lib/mobile/session';
 import {toCentavos} from '@/lib/mobile/serialize';
@@ -16,12 +16,12 @@ export const GET=handler(async(req,{params}:Ctx)=>{
   const {org:slug}=await params;
   const {org}=await requireMobileOfficer(req,slug,['tab-reports','tab-report']);
   const scope={organizationId:org.id, academicYear:org.activeAy, term:org.activeTerm};
-  const [allocations,expenses,penalties,advances,assessments]=await Promise.all([
-    prisma.collection.aggregate({where:scope,_count:{_all:true},_sum:{amountPaid:true}}),
-    prisma.audit.aggregate({where:scope,_count:{_all:true},_sum:{totalExpense:true}}),
-    prisma.penalty.aggregate({where:scope,_count:{_all:true},_sum:{fineAmount:true}}),
-    prisma.cashAdvance.aggregate({where:scope,_count:{_all:true},_sum:{amountApproved:true}}),
-    prisma.collectible.aggregate({where:scope,_count:{_all:true},_sum:{balanceDue:true}}),
+  const [allocations,expenses,penalties,advances,assessments]=await withOrganizationContextTransaction(org.id,tx=>Promise.all([
+    tx.collection.aggregate({where:scope,_count:{_all:true},_sum:{amountPaid:true}}),
+    tx.audit.aggregate({where:scope,_count:{_all:true},_sum:{totalExpense:true}}),
+    tx.penalty.aggregate({where:scope,_count:{_all:true},_sum:{fineAmount:true}}),
+    tx.cashAdvance.aggregate({where:scope,_count:{_all:true},_sum:{amountApproved:true}}),
+    tx.collectible.aggregate({where:scope,_count:{_all:true},_sum:{balanceDue:true}}),
   ]);
   const entry=(label:string,count:number,sum:Parameters<typeof toCentavos>[0],meaning:string)=>({
     label, count, amountCentavos: count?exact(sum):0, meaning,

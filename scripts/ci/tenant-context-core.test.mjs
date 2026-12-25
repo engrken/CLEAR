@@ -258,3 +258,33 @@ test('mobile officer status and manage actions revalidate the administrator tab 
   assert.ok(!status.includes('prisma.tenantUser'));
   assert.ok(!manage.includes('await isReservedGlobalAdminEmail(current.email)'));
 });
+
+
+test('mobile portal and setup summaries use transaction-local organization context', async () => {
+  const { readFileSync } = await import('node:fs');
+  const portal = readFileSync(new URL('../../app/api/mobile/orgs/[org]/portal/route.ts', import.meta.url), 'utf8');
+  const setup = readFileSync(new URL('../../app/api/mobile/orgs/[org]/setup-review/route.ts', import.meta.url), 'utf8');
+  assert.ok(portal.includes('withOrganizationContextTransaction(org.id'));
+  assert.ok(portal.includes('tx.student.count'));
+  assert.ok(portal.includes('tx.tenantUser.count'));
+  assert.ok(!portal.includes('prisma.student'));
+  assert.ok(setup.includes('withOrganizationContextTransaction(org.id'));
+  assert.ok(setup.includes('tx.academicPeriodConfig.findUnique'));
+  assert.ok(!setup.includes('prisma.fund'));
+  assert.ok(!setup.includes('prisma.collectionSetup'));
+});
+
+test('mobile reports and receipt reference search keep tenant reads inside one context transaction', async () => {
+  const { readFileSync } = await import('node:fs');
+  const reports = readFileSync(new URL('../../app/api/mobile/orgs/[org]/reports/route.ts', import.meta.url), 'utf8');
+  const search = readFileSync(new URL('../../app/api/mobile/orgs/[org]/reference-search/route.ts', import.meta.url), 'utf8');
+  assert.ok(reports.includes('withOrganizationContextTransaction(org.id'));
+  assert.ok(reports.includes('tx.collection.aggregate'));
+  assert.ok(reports.includes('tx.audit.aggregate'));
+  assert.ok(!reports.includes('prisma.collection'));
+  assert.ok(search.includes('withOrganizationContextTransaction(org.id'));
+  assert.ok(search.includes('tx.voidTransaction.findMany'));
+  assert.ok(search.includes('tx.collection.findMany'));
+  assert.ok(!search.includes('prisma.collection'));
+  assert.ok(!search.includes('prisma.voidTransaction'));
+});
