@@ -25,8 +25,8 @@ function financeBody(raw, name) {
   return source.slice(bodyStart, end)
     // The mobile mirror accepts a transaction client named db; normalize only
     // the client variable so the comparison still asserts identical accounting logic.
-    .replace(/\\bdb\\./g, 'prisma.')
-    .replace(/getPeriodLedger\\(db,/g, 'getPeriodLedger(prisma,')
+    .replace(/\bdb\./g, 'prisma.')
+    .replace(/getPeriodLedger\(db,/g, 'getPeriodLedger(prisma,')
     .split('\n')
     .filter(line => {
       const s = line.trim();
@@ -34,7 +34,7 @@ function financeBody(raw, name) {
         !s.startsWith('unpaidPackageStudents:') &&
         s !== 'periodLedger,';
     })
-    .map(line => line.trim().replace(/\\s+/g, ' '))
+    .map(line => line.trim().replace(/\s+/g, ' '))
     .join('\n');
 }
 
