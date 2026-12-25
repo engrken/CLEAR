@@ -2,6 +2,7 @@
 
 import { prisma } from '@/lib/prisma';
 import { redirect } from 'next/navigation';
+import { globalAdminPrincipalFromSession, withGlobalAdminContextTransaction } from '@/lib/tenant-context';
 import Link from 'next/link';
 import {
   getAuthenticatedEntityAdmin,
@@ -74,13 +75,13 @@ export default async function EntityPortalPage() {
   // Tenant admins are restricted to their current group.
   // default-school is ungrouped, so show only the authenticated root tenant.
   const entityGroupOrgs = superAdmin
-    ? await prisma.organization.findMany({
+    ? await withGlobalAdminContextTransaction(globalAdminPrincipalFromSession(identity), tx => tx.organization.findMany({
         orderBy: [
           { schoolGroup: 'asc' },
           { name: 'asc' },
         ],
         include: entityQueryInclude,
-      })
+      }))
     : schoolGroup === DEFAULT_GROUP
       ? await prisma.organization.findMany({
           where: {
