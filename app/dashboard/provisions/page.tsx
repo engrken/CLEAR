@@ -16,7 +16,7 @@ export const metadata: Metadata = {
 export default async function ProvisionsPage() {
   // Email matching alone is insufficient; the shared guard checks signed-in role + email.
   let email = '';
-  let principal;
+  let principal: ReturnType<typeof globalAdminPrincipalFromSession>;
   try {
     const actor = await requireSuperAdmin();
     principal = globalAdminPrincipalFromSession(actor);
