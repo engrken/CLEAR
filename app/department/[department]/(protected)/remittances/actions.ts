@@ -39,21 +39,6 @@ function generateReference(prefix: string): string {
   return `${prefix}-${randomUUID().slice(0, 12).toUpperCase()}`;
 }
 
-async function resolveStudentDbId(orgId: string, identifier: string | null) {
-  if (!identifier) return null;
-
-  let student = await prisma.student.findFirst({
-    where: { id: identifier, organizationId: orgId }
-  });
-
-  if (!student) {
-    student = await prisma.student.findFirst({
-      where: { studentId: identifier, organizationId: orgId }
-    });
-  }
-
-  return student ? student.id : null;
-}
 
 // =========================================================================
 // ONLINE REMITTANCE (QUEUE VERIFICATION)
@@ -70,20 +55,20 @@ export async function verifyOnlineRemittance(
   const cleanDepartment = decodeURIComponent(department).trim().toLowerCase();
   const officer = await requireTabAccess("tab-remittances", cleanDepartment);
   const officerName = String(officer.name || officer.fullName || officer.email || "System Administrator");
-  const org = await prisma.organization.findUnique({ where: { subdomain: cleanDepartment }, select: { id: true } });
-  if (!org) throw new Error("Department not found.");
+  const orgId = String(officer.organizationId || "").trim();
+  if (!orgId) throw new Error("Department not found.");
   let orNumber = "";
   const fundAllocation = String(data.fundAllocation || "").trim();
   if (!fundAllocation || fundAllocation === "Multiple Funds (Package Split)") throw new Error("A valid fund is required.");
 
   await withFinancialTransaction(async (tx) => {
     const remit = await tx.onlineRemittance.findFirst({ where: {
-      id: data.remittanceId, organizationId: org.id,
+      id: data.remittanceId, organizationId: orgId,
     } });
     if (!remit) throw new Error("Online submission was not found in this organization.");
     if (String(remit.status || "").toUpperCase() === "VERIFIED" && remit.orNumber) {
       const prior = await tx.collection.findFirst({ where: {
-        organizationId: org.id, orNumber: remit.orNumber, status: "Valid",
+        organizationId: orgId, orNumber: remit.orNumber, status: "Valid",
       }, select: { id: true } });
       if (!prior) throw new Error("This remittance was reviewed but its receipt is no longer valid.");
       if (remit.academicYear !== data.ay || remit.term !== data.term ||
@@ -101,14 +86,14 @@ export async function verifyOnlineRemittance(
     if (remit.academicYear !== data.ay || remit.term !== data.term) {
       throw new Error("Submission academic period does not match the page. Refresh before verifying.");
     }
-    await assertOpenCollectionPeriod(tx, org.id, remit.academicYear, remit.term);
-    const ledger = await getPeriodLedger(tx, org.id, remit.academicYear, remit.term);
+    await assertOpenCollectionPeriod(tx, orgId, remit.academicYear, remit.term);
+    const ledger = await getPeriodLedger(tx, orgId, remit.academicYear, remit.term);
     if (ledger.activeRollover) throw new Error("This term has been carried forward and cannot accept verified payments.");
     // Reject arbitrary fund names before posting an official receipt. The
     // same ledger supplies the authorized fund options to the officer UI.
     // Historic ledger buckets are not evidence that a target fund is configured.
     const configuredFunds = await tx.fund.findMany({
-      where: { organizationId: org.id, academicYear: remit.academicYear, term: remit.term },
+      where: { organizationId: orgId, academicYear: remit.academicYear, term: remit.term },
       select: { fundName: true },
     });
     const canonicalFundNames = new Map(configuredFunds.map(fund =>
@@ -119,7 +104,7 @@ export async function verifyOnlineRemittance(
     }
 
     const student = await tx.student.findFirst({ where: {
-      organizationId: org.id,
+      organizationId: orgId,
       studentId: { equals: String(remit.studentId || "").trim(), mode: "insensitive" },
     } });
     if (!student) throw new Error("This payment cannot be linked to a registered student.");
@@ -132,7 +117,7 @@ export async function verifyOnlineRemittance(
     // Legacy single-fee proofs with a generic category can be verified only
     // when their fee name is unique; ambiguous legacy packages must be resubmitted.
     const periodSetups = await tx.collectionSetup.findMany({ where: {
-      organizationId: org.id, academicYear: remit.academicYear, term: remit.term,
+      organizationId: orgId, academicYear: remit.academicYear, term: remit.term,
     } });
     const selection = selectConfiguredRemittanceFee(periodSetups.map(f => ({ ...f, amount: moneyNumber(f.amount) })), {
       category: remit.category, itemDescription,
@@ -141,7 +126,7 @@ export async function verifyOnlineRemittance(
     const packageItems = selection.kind === "package" ? selection.items : [];
     const setup = selection.kind === "single" ? selection.setup : null;
     const prior = await tx.collection.findMany({ where: {
-      organizationId: org.id, academicYear: remit.academicYear,
+      organizationId: orgId, academicYear: remit.academicYear,
       term: remit.term, studentId: student.id,
     } });
     const goodPrior = prior.filter(c => !String(c.status || "").toUpperCase().includes("VOID") &&
@@ -207,15 +192,15 @@ export async function verifyOnlineRemittance(
     }
     // Allocate the receipt after all known validation so invalid requests
     // do not waste global sequence values.
-    orNumber = await allocateOfficialReceiptNumber(tx, org.id);
+    orNumber = await allocateOfficialReceiptNumber(tx, orgId);
 
     const updated = await tx.onlineRemittance.updateMany({ where: {
-      id: remit.id, organizationId: org.id, status: remit.status,
+      id: remit.id, organizationId: orgId, status: remit.status,
     }, data: { status: "Verified", reviewedBy: officerName, orNumber } });
     if (updated.count !== 1) throw new Error("Submission was already processed by another officer.");
     for (const [index, entry] of entries.entries()) {
       await tx.collection.create({ data: {
-        organizationId: org.id, academicYear: remit.academicYear, term: remit.term,
+        organizationId: orgId, academicYear: remit.academicYear, term: remit.term,
         date: new Date(), studentId: student.id, studentName: student.fullName,
         orNumber: index === 0 ? orNumber : `${orNumber}-P${String(index + 1).padStart(2, '0')}`,
         category: entry.category, itemDescription: entry.name,
@@ -227,22 +212,22 @@ export async function verifyOnlineRemittance(
     }
     if (!isPackage) {
       await applyPaymentToStudentCollectibles(tx, {
-        organizationId: org.id, academicYear: remit.academicYear, term: remit.term,
+        organizationId: orgId, academicYear: remit.academicYear, term: remit.term,
         studentId: student.studentId, category: entries[0].category, itemDescription, amountCents,
       });
     }
     await tx.systemLog.create({ data: {
-      organizationId: org.id, user: officerName, action: "VERIFY_REMITTANCE",
+      organizationId: orgId, user: officerName, action: "VERIFY_REMITTANCE",
       details: `Verified ${remit.submissionId}; OR ${orNumber}; ₱${amount.toFixed(2)}; ${student.studentId}.`,
     } });
-    await enqueuePaymentReceipt(tx, { organizationId: org.id, orNumber, officerName, officerEmail: String(officer.email || ""), source: "APPROVED_REMITTANCE" });
-  }, { tenantContext: financialTenantContextForOfficer(org.id, officer, "tab-remittances") });
+    await enqueuePaymentReceipt(tx, { organizationId: orgId, orNumber, officerName, officerEmail: String(officer.email || ""), source: "APPROVED_REMITTANCE" });
+  }, { tenantContext: financialTenantContextForOfficer(orgId, officer, "tab-remittances") });
 
   for (const route of ["remittances", "collections", "clearance", "reports", "summary", "realign", "collectibles"]) {
     revalidatePath(`/department/${cleanDepartment}/${route}`);
   }
   revalidatePath(`/department/${cleanDepartment}`);
-  scheduleDigitalReceiptDispatch(org.id, `payment:${orNumber}`);
+  scheduleDigitalReceiptDispatch(orgId, `payment:${orNumber}`);
   return { success: true, orNumber };
 }
 
@@ -250,28 +235,28 @@ export async function invalidateOnlineRemittance(department: string, remittanceI
   const cleanDepartment = decodeURIComponent(department).trim().toLowerCase();
   const officer = await requireTabAccess("tab-remittances", cleanDepartment);
   const officerName = String(officer.name || officer.fullName || officer.email || "Officer");
-  const org = await prisma.organization.findUnique({ where: { subdomain: cleanDepartment }, select: { id: true } });
-  if (!org) throw new Error("Department not found.");
+  const orgId = String(officer.organizationId || "").trim();
+  if (!orgId) throw new Error("Department not found.");
   await withFinancialTransaction(async (tx) => {
-    const remit = await tx.onlineRemittance.findFirst({ where: { id: remittanceId, organizationId: org.id } });
+    const remit = await tx.onlineRemittance.findFirst({ where: { id: remittanceId, organizationId: orgId } });
     if (!remit || !["PENDING", "PENDING VERIFICATION"].includes(String(remit.status || "").toUpperCase())) {
       throw new Error("Only pending remittances can be rejected.");
     }
     const update = await tx.onlineRemittance.updateMany({
-      where: { id: remit.id, organizationId: org.id, status: remit.status },
+      where: { id: remit.id, organizationId: orgId, status: remit.status },
       data: { status: "Rejected", reviewedBy: officerName,
         reviewNotes: "Rejected by an authorized verification officer." },
     });
     if (update.count !== 1) throw new Error("This submission was already reviewed.");
     await tx.systemLog.create({ data: {
-      organizationId: org.id, user: officerName, action: "INVALIDATE_REMITTANCE",
+      organizationId: orgId, user: officerName, action: "INVALIDATE_REMITTANCE",
       details: `Rejected submitted payment proof ${remit.submissionId} / ${remit.referenceNumber}.`,
     } });
     // Rejection is a decision notice, NOT a payment receipt. No OR is invented.
-    const matched = remit.studentId ? await tx.student.findFirst({ where: { organizationId: org.id,
+    const matched = remit.studentId ? await tx.student.findFirst({ where: { organizationId: orgId,
       OR: [{ id: remit.studentId }, { studentId: remit.studentId }] }, select: { email: true, fullName: true } }) : null;
     await enqueueAccountingNotice(tx, {
-      organizationId: org.id, eventKey: `remittance-rejected:${remit.id}`,
+      organizationId: orgId, eventKey: `remittance-rejected:${remit.id}`,
       documentType: "Remittance Rejection Notice", referenceNo: remit.submissionId,
       academicYear: remit.academicYear, term: remit.term,
       amount: Number(remit.amountPaid || 0), officerName, officerEmail: String(officer.email || ""),
@@ -279,9 +264,9 @@ export async function invalidateOnlineRemittance(department: string, remittanceI
       details: [{label:"Decision",value:"Rejected — no official payment receipt issued"},
         {label:"Channel reference",value:remit.referenceNumber}],
     });
-  }, { tenantContext: financialTenantContextForOfficer(org.id, officer, "tab-remittances") });
+  }, { tenantContext: financialTenantContextForOfficer(orgId, officer, "tab-remittances") });
   revalidatePath(`/department/${cleanDepartment}/remittances`);
-  scheduleDigitalReceiptDispatch(org.id, `remittance-rejected:${remittanceId}`);
+  scheduleDigitalReceiptDispatch(orgId, `remittance-rejected:${remittanceId}`);
   return { success: true, message: "Remittance rejected." };
 }
 
