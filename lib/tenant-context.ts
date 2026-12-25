@@ -113,6 +113,171 @@ export async function findPublicMobileOrganizationBySlug(
   return withPublicMobileOrganizationContextTransaction(slug, async organization => organization);
 }
 
+
+export type PublicStudentClearancePurpose =
+  | 'send'
+  | 'send-cleanup'
+  | 'verify'
+  | 'failed-verify'
+  | 'session-bootstrap'
+  | 'session-read'
+  | 'revoke'
+  | 'throttle';
+
+export type PublicStudentClearanceScope = {
+  purpose: PublicStudentClearancePurpose;
+  organizationId: string;
+  studentId?: string;
+  identityHash?: string;
+};
+
+function normalizePublicStudentClearanceScope(scope: PublicStudentClearanceScope) {
+  const purpose = scope?.purpose;
+  const organizationId = typeof scope?.organizationId === 'string' ? scope.organizationId.trim() : '';
+  const studentId = typeof scope?.studentId === 'string' ? scope.studentId.trim() : '';
+  const identityHash = typeof scope?.identityHash === 'string' ? scope.identityHash.trim().toLowerCase() : '';
+  const purposes: PublicStudentClearancePurpose[] = [
+    'send', 'send-cleanup', 'verify', 'failed-verify',
+    'session-bootstrap', 'session-read', 'revoke', 'throttle'
+  ];
+  if (!purposes.includes(purpose) || !organizationId || organizationId.length > 255 ||
+      (scope.studentId !== undefined && (!studentId || studentId.length > 255)) ||
+      (scope.identityHash !== undefined && !/^[a-f0-9]{64}$/.test(identityHash))) {
+    throw new Error('A valid public student clearance scope is required.');
+  }
+  return { purpose, organizationId, studentId, identityHash };
+}
+
+export function withPublicStudentClearanceContextInTransaction<TResult>(
+  transaction: Prisma.TransactionClient,
+  scope: PublicStudentClearanceScope,
+  operation: (transaction: Prisma.TransactionClient) => Promise<TResult>
+): Promise<TResult> {
+  const normalized = normalizePublicStudentClearanceScope(scope);
+  const withIdentity = (current: Prisma.TransactionClient) =>
+    scope.identityHash === undefined
+      ? operation(current)
+      : withTransactionLocalTenantContext<Prisma.TransactionClient, TResult>(
+          async callback => callback(current),
+          normalized.identityHash,
+          TENANT_CONTEXT_SETTING_NAMES.publicStudentClearanceIdentityHash,
+          operation
+        );
+  const withStudent = (current: Prisma.TransactionClient) =>
+    scope.studentId === undefined
+      ? withIdentity(current)
+      : withTransactionLocalTenantContext<Prisma.TransactionClient, TResult>(
+          async callback => callback(current),
+          normalized.studentId,
+          TENANT_CONTEXT_SETTING_NAMES.publicStudentClearanceStudentId,
+          withIdentity
+        );
+  return withTransactionLocalTenantContext<Prisma.TransactionClient, TResult>(
+    async callback => callback(transaction),
+    normalized.purpose,
+    TENANT_CONTEXT_SETTING_NAMES.publicStudentClearancePurpose,
+    async purposeTx => withTransactionLocalTenantContext<Prisma.TransactionClient, TResult>(
+      async callback => callback(purposeTx),
+      normalized.organizationId,
+      TENANT_CONTEXT_SETTING_NAMES.publicStudentClearanceOrganizationId,
+      withStudent
+    )
+  );
+}
+
+export function withPublicStudentClearanceContextTransaction<TResult>(
+  scope: PublicStudentClearanceScope,
+  operation: (transaction: Prisma.TransactionClient) => Promise<TResult>
+): Promise<TResult> {
+  return prisma.$transaction(
+    transaction => withPublicStudentClearanceContextInTransaction(transaction, scope, operation),
+    TENANT_TRANSACTION_OPTIONS
+  );
+}
+
+export function withPublicStudentClearanceReadOnlyContextTransaction<TResult>(
+  scope: PublicStudentClearanceScope,
+  operation: (transaction: Prisma.TransactionClient) => Promise<TResult>
+): Promise<TResult> {
+  return prisma.$transaction(async transaction => {
+    await transaction.$executeRawUnsafe('SET TRANSACTION READ ONLY');
+    return withPublicStudentClearanceContextInTransaction(transaction, scope, operation);
+  }, TENANT_TRANSACTION_OPTIONS);
+}
+
+function normalizePublicStudentClearanceTokenIdentifier(identifier: string) {
+  const value = typeof identifier === 'string' ? identifier.trim() : '';
+  if (!/^clear-student:(?:otp|session):[a-f0-9]{64}$/.test(value)) {
+    throw new Error('A valid opaque student clearance token identifier is required.');
+  }
+  return value;
+}
+
+export function withPublicStudentClearanceTokenContextInTransaction<TResult>(
+  transaction: Prisma.TransactionClient,
+  identifier: string,
+  operation: (transaction: Prisma.TransactionClient) => Promise<TResult>
+): Promise<TResult> {
+  const normalizedIdentifier = normalizePublicStudentClearanceTokenIdentifier(identifier);
+  return withTransactionLocalTenantContext<Prisma.TransactionClient, TResult>(
+    async callback => callback(transaction),
+    normalizedIdentifier,
+    TENANT_CONTEXT_SETTING_NAMES.publicStudentClearanceTokenIdentifier,
+    operation
+  );
+}
+
+export function withPublicStudentClearanceThrottleContextInTransaction<TResult>(
+  transaction: Prisma.TransactionClient,
+  key: string,
+  operation: (transaction: Prisma.TransactionClient) => Promise<TResult>
+): Promise<TResult> {
+  const normalizedKey = typeof key === 'string' ? key.trim() : '';
+  if (!/^clear-student:(?:send-source|send-account|verify-source|guess):[a-f0-9]{64}$/.test(normalizedKey)) {
+    throw new Error('A valid opaque student clearance throttle key is required.');
+  }
+  return withTransactionLocalTenantContext<Prisma.TransactionClient, TResult>(
+    async callback => callback(transaction),
+    normalizedKey,
+    TENANT_CONTEXT_SETTING_NAMES.publicStudentClearanceThrottleKey,
+    operation
+  );
+}
+
+export function withPublicStudentClearanceThrottleContextTransaction<TResult>(
+  key: string,
+  operation: (transaction: Prisma.TransactionClient) => Promise<TResult>
+): Promise<TResult> {
+  return prisma.$transaction(
+    transaction => withPublicStudentClearanceThrottleContextInTransaction(transaction, key, operation),
+    TENANT_TRANSACTION_OPTIONS
+  );
+}
+
+/** Narrow read-only bearer-session lookup by the exact opaque identifier. */
+export async function findPublicStudentClearanceSessionCandidate(
+  organizationId: string,
+  identifier: string
+): Promise<{ token: string; expires: Date } | null> {
+  const normalizedOrganizationId = typeof organizationId === 'string' ? organizationId.trim() : '';
+  const normalizedIdentifier = normalizePublicStudentClearanceTokenIdentifier(identifier);
+  if (!normalizedOrganizationId || normalizedOrganizationId.length > 255 ||
+      !normalizedIdentifier.startsWith('clear-student:session:')) {
+    throw new Error('A valid student clearance session bootstrap scope is required.');
+  }
+  return withPublicStudentClearanceReadOnlyContextTransaction(
+    { purpose: 'session-bootstrap', organizationId: normalizedOrganizationId },
+    transaction => withPublicStudentClearanceTokenContextInTransaction(
+      transaction,
+      normalizedIdentifier,
+      scopedTransaction => scopedTransaction.verificationToken.findUnique({
+        where: { identifier: normalizedIdentifier },
+        select: { token: true, expires: true }
+      })
+    )
+  );
+}
+
 export type PublicMobileSessionCandidate = {
   id: string;
   organizationId: string;
