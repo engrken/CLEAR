@@ -1235,7 +1235,6 @@ test('binds a public Global Mobile Session token digest to an exact transaction-
 });
 
 test('Global Mobile Session bootstrap is read-only and revalidates the bearer session inside global principal context', () => {
-  const { readFileSync } = await import('node:fs');
   const context = readFileSync(new URL('../../lib/tenant-context.ts', import.meta.url), 'utf8');
   const session = readFileSync(new URL('../../lib/mobile/global-session.ts', import.meta.url), 'utf8');
   assert.ok(context.includes('findPublicGlobalMobileSessionCandidate'));
