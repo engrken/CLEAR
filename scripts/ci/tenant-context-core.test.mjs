@@ -2,7 +2,9 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
   TENANT_CONTEXT_SETTING_NAMES,
-  withTransactionLocalTenantContext
+  GLOBAL_ADMIN_CONTEXT_SETTING_NAME,
+  withTransactionLocalTenantContext,
+  withTransactionLocalGlobalAdminContext
 } from '../../lib/tenant-context-core.ts';
 
 function createFakeTransaction(configuredValue = 'org-a') {
@@ -100,6 +102,108 @@ test('rejects an unsupported context setting', async () => {
   assert.equal(opened, false);
 });
 
+
+test('global administrator context is bound and verified on the same transaction client', async () => {
+  const calls = [];
+  let currentValue = null;
+  const transaction = {
+    async $queryRawUnsafe(sql, ...values) {
+      calls.push({ sql, values });
+      if (sql.includes('set_config')) {
+        currentValue = values[1];
+        return [{ global_admin_id: currentValue }];
+      }
+      return [{ global_admin_id: currentValue }];
+    }
+  };
+  let receivedTransaction;
+  const result = await withTransactionLocalGlobalAdminContext(
+    async work => work(transaction),
+    ' global-admin-123 ',
+    async tx => {
+      receivedTransaction = tx;
+      return 'completed';
+    }
+  );
+  assert.equal(result, 'completed');
+  assert.equal(receivedTransaction, transaction);
+  assert.deepEqual(calls, [
+    {
+      sql: 'SELECT set_config($1, $2, true) AS global_admin_id',
+      values: [GLOBAL_ADMIN_CONTEXT_SETTING_NAME, 'global-admin-123']
+    },
+    {
+      sql: 'SELECT current_setting($1, true) AS global_admin_id',
+      values: [GLOBAL_ADMIN_CONTEXT_SETTING_NAME]
+    }
+  ]);
+});
+
+test('global administrator context fails closed when PostgreSQL does not confirm identity', async () => {
+  const transaction = {
+    async $queryRawUnsafe(sql, ...values) {
+      if (sql.includes('set_config')) return [{ global_admin_id: 'different-admin' }];
+      return [{ global_admin_id: null }];
+    }
+  };
+  let operationCalled = false;
+  await assert.rejects(
+    withTransactionLocalGlobalAdminContext(
+      async work => work(transaction),
+      'global-admin-123',
+      async () => { operationCalled = true; }
+    ),
+    /did not confirm/
+  );
+  assert.equal(operationCalled, false);
+});
+
+test('global administrator control-plane transactions revalidate and lock the principal before mutations', async () => {
+  const { readFileSync } = await import('node:fs');
+  const context = readFileSync(new URL('../../lib/tenant-context.ts', import.meta.url), 'utf8');
+  const actions = readFileSync(new URL('../../app/dashboard/provisions/super-admin-actions.ts', import.meta.url), 'utf8');
+  const provisionActions = readFileSync(new URL('../../app/dashboard/provisions/actions.ts', import.meta.url), 'utf8');
+  const core = readFileSync(new URL('../../lib/provisioning/core.ts', import.meta.url), 'utf8');
+
+  const helperStart = context.indexOf('export function withGlobalAdminContextTransaction');
+  const helperEnd = context.indexOf('\n}', helperStart);
+  assert.ok(helperStart >= 0 && helperEnd > helperStart);
+  const helper = context.slice(helperStart, helperEnd);
+  assert.ok(helper.includes('withTransactionLocalGlobalAdminContext'));
+  assert.ok(helper.includes('FOR SHARE'));
+  assert.ok(helper.includes('row.status !== \'Active\''));
+  assert.ok(helper.includes('row.sessionVersion !== sessionVersion'));
+  assert.ok(helper.includes('row.email.trim().toLowerCase() !== email'));
+  assert.ok(helper.includes('isConfiguredBootstrapAdminEmail(email)'));
+  assert.ok(helper.includes('isSuperAdminEmail(email)'));
+  assert.ok(helper.includes('sessionVersion !== 1'));
+
+  const principalStart = actions.indexOf('function globalAdminPrincipal');
+  const principalEnd = actions.indexOf('\n}', principalStart);
+  const principal = actions.slice(principalStart, principalEnd);
+  assert.ok(principal.includes('actor?.globalAdminId'));
+  assert.ok(principal.includes('actor?.globalAdminVersion'));
+  assert.ok(!principal.includes('actor?.id ||'));
+  assert.ok(!principal.includes('globalAdminVersion ?? 1'));
+
+  const verifiedStart = provisionActions.indexOf('async function verifiedSuperAdmin');
+  const verifiedEnd = provisionActions.indexOf('\n}', verifiedStart);
+  const verified = provisionActions.slice(verifiedStart, verifiedEnd);
+  assert.ok(verified.includes('(user as any).globalAdminId'));
+  assert.ok(verified.includes('(user as any).globalAdminVersion'));
+  assert.ok(!verified.includes('user.id ||'));
+  assert.ok(!verified.includes('globalAdminVersion ?? 1'));
+
+  for (const action of ['inviteGlobalAdmin', 'renewGlobalAdminInvitation', 'updateGlobalAdminStatus']) {
+    assert.ok(actions.includes('export async function ' + action));
+  }
+  assert.ok((actions.match(/withGlobalAdminContextTransaction\(/g) || []).length >= 3);
+  for (const operation of ['provisionEntityWithTierCore', 'updateOrganizationTierCore', 'updateOrganizationStatusCore', 'updateOrganizationSchoolGroupCore']) {
+    assert.ok(core.includes('export async function ' + operation));
+  }
+  assert.ok((core.match(/withGlobalAdminContextTransaction\(globalPrincipal/g) || []).length >= 4);
+  assert.ok(core.includes('isolationLevel: Prisma.TransactionIsolationLevel.Serializable'));
+});
 
 test('mobile roster changes install tenant context and revalidate officer permission in the existing transaction', async () => {
   const { readFileSync } = await import('node:fs');
