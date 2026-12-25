@@ -265,18 +265,6 @@ export async function verifySuperAdminOtp(
       transaction,
       key,
       async scoped => {
-        const liveToken = await withPublicGlobalAdminOtpTokenContextInTransaction(
-          scoped,
-          id,
-          tokenTransaction => tokenTransaction.verificationToken.findUnique({
-            where: { identifier: id },
-            select: { token: true, expires: true }
-          })
-        );
-        if (!liveToken || liveToken.expires <= now || liveToken.token !== preflight.token) {
-          return { status: 'invalid' as const };
-        }
-
         await scoped.authThrottle.updateMany({
           where: { key, lockedUntil: { lte: now } },
           data: { failedCount: 0, lockedUntil: null, updatedAt: now }
@@ -297,6 +285,28 @@ export async function verifySuperAdminOtp(
             data: { lockedUntil: new Date(now.getTime() + LOCK_MS), updatedAt: now }
           });
           return { status: 'too-many' as const };
+        }
+
+        // updateMany above serializes attempts on the exact throttle row.
+        // Re-read the token only after acquiring that serialization point so
+        // a concurrent successful consume cannot leave this request holding
+        // a stale token snapshot.
+        const liveToken = await withPublicGlobalAdminOtpTokenContextInTransaction(
+          scoped,
+          id,
+          tokenTransaction => tokenTransaction.verificationToken.findUnique({
+            where: { identifier: id },
+            select: { token: true, expires: true }
+          })
+        );
+        if (!liveToken || liveToken.expires <= now || liveToken.token !== preflight.token) {
+          // This request did not actually attempt a live code. Undo only its
+          // just-admitted guess so a concurrent successful sign-in is neutral.
+          await scoped.authThrottle.updateMany({
+            where: { key, failedCount: { gt: 0 }, lockedUntil: null },
+            data: { failedCount: { decrement: 1 }, updatedAt: now }
+          });
+          return { status: 'invalid' as const };
         }
 
         if (!safeEqual(liveToken.token, hash(code))) {
