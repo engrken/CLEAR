@@ -1,8 +1,8 @@
 "use server";
 import { isValidClearAccountingDate, parseClearAccountingDate } from "@/lib/clear-timezone";
 import { Prisma } from "@prisma/client";
-import { prisma } from "@/lib/prisma";
 import { requireTabAccess } from "@/lib/permissions";
+import { withOrganizationContextTransaction } from "@/lib/tenant-context";
 import { financialTenantContextForOfficer, withFinancialContextTransaction } from "@/lib/financial-transaction";
 import { revalidatePath } from "next/cache";
 import { listHistoricalDebts } from "@/lib/student-arrears";
@@ -28,8 +28,12 @@ export async function recordHistoricalArrearPayment(department: string, data: Ar
   const dep = decodeURIComponent(department).trim().toLowerCase();
   const user = await requireTabAccess("tab-payment", dep);
   const actor = String(user.fullName || user.name || user.email || "Officer");
-  const org = await prisma.organization.findUnique({ where: { subdomain: dep },
-    select: { id: true, activeAy: true, activeTerm: true } });
+  const org = await withOrganizationContextTransaction(user.organizationId, tx =>
+    tx.organization.findUnique({
+      where: { id: user.organizationId },
+      select: { id: true, activeAy: true, activeTerm: true },
+    })
+  );
   if (!org) throw new Error("Tenant not found.");
   if (data.ay !== org.activeAy || data.term !== org.activeTerm) {
     throw new Error("Historical arrears must be receipted in the organization's currently open period.");
