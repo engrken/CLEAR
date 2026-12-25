@@ -39,7 +39,7 @@ function digest(code: string, userId: string) {
   return crypto.createHmac('sha256', secret()).update(`dept-otp:${userId}:${code}`).digest('hex');
 }
 
-function emailHash(email: string) {
+export function departmentOtpEmailHash(email: string) {
   return crypto.createHmac('sha256', secret()).update('dept-otp-email:' + norm(email)).digest('hex');
 }
 
@@ -65,7 +65,7 @@ export async function issueDepartmentOtp(department: string, email: string) {
 
   const departmentSlug = slug(department);
   if (!departmentSlug) return { success: true as const, message: GENERIC_SENT };
-  const identityHash = emailHash(normalizedEmail);
+  const identityHash = departmentOtpEmailHash(normalizedEmail);
   const candidate = await findPublicDepartmentOtpUserCandidate(departmentSlug, normalizedEmail, identityHash);
   if (!candidate?.userId) return { success: true as const, message: GENERIC_SENT };
 
