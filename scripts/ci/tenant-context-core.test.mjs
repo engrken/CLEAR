@@ -271,7 +271,7 @@ test('public organization registration uses a one-use verified context, not Glob
   assert.ok(helper.includes('withTransactionLocalTenantContext'));
   assert.ok(helper.includes('TENANT_CONTEXT_SETTING_NAMES.publicOrganizationRegistration'));
   assert.ok(helper.includes('FOR SHARE'));
-  assert.ok(helper.includes('verifiedAt: verifiedAt'));
+  assert.ok(helper.includes('verifiedAt,'));
   assert.ok(helper.includes('expiresAt: { gt: new Date() }'));
   assert.ok(helper.includes('registration.attempts > 5'));
   assert.ok(core.includes('withVerifiedPublicOrganizationRegistrationTransaction'));
