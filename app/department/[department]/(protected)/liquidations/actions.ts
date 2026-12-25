@@ -2,7 +2,6 @@
 import { parseClearAccountingDate } from '@/lib/clear-timezone';
 
 import { Prisma } from "@prisma/client";
-import { prisma } from "@/lib/prisma";
 import { requireTabAccess } from "@/lib/permissions";
 import { financialTenantContextForOfficer, withFinancialContextTransaction } from "@/lib/financial-transaction";
 import { revalidatePath } from "next/cache";
@@ -63,11 +62,8 @@ export async function recordAudit(department: string, data: AuditInput) {
   const dept = clean(decodeURIComponent(department)).toLowerCase();
   const actor = await requireTabAccess("tab-audit", dept);
   const officer = clean((actor as any).fullName || (actor as any).name || (actor as any).email) || "Authorized Officer";
-  const org = await prisma.organization.findUnique({
-    where: { subdomain: dept },
-    select: { id: true },
-  });
-  if (!org) throw new Error("Department organization not found.");
+  const orgId = String(actor.organizationId || "").trim();
+  if (!orgId) throw new Error("Department organization not found.");
   const ay = clean(data.ay);
   const term = clean(data.term);
   const advanceId = clean(data.advanceId);
@@ -112,8 +108,8 @@ export async function recordAudit(department: string, data: AuditInput) {
     try {
       auditId = `AUD-${randomUUID().slice(0, 8).toUpperCase()}`;
       await withFinancialContextTransaction(async tx => {
-        await assertOpenCollectionPeriod(tx, org.id, ay, term);
-        const ledger = await getPeriodLedger(tx, org.id, ay, term);
+        await assertOpenCollectionPeriod(tx, orgId, ay, term);
+        const ledger = await getPeriodLedger(tx, orgId, ay, term);
         if (ledger.activeRollover) {
           throw new Error("This term has been carried over. Reverse the rollover before posting a liquidation.");
         }
@@ -123,12 +119,12 @@ export async function recordAudit(department: string, data: AuditInput) {
         let advance: Awaited<ReturnType<typeof tx.cashAdvance.findFirst>> = null;
         if (advanceId) {
           advance = await tx.cashAdvance.findFirst({
-            where: { organizationId: org.id, advanceId, academicYear: ay, term },
+            where: { organizationId: orgId, advanceId, academicYear: ay, term },
           });
           if (!advance) throw new Error("Cash advance not found in this academic term.");
           if (!isOpenAdvance(advance.status)) throw new Error("This advance is not pending liquidation.");
           const previous = await tx.audit.findFirst({
-            where: { organizationId: org.id, referenceCaId: advanceId,
+            where: { organizationId: orgId, referenceCaId: advanceId,
               NOT: { OR: [
                 { status: { contains: "VOID", mode: "insensitive" } },
                 { status: { contains: "CANCEL", mode: "insensitive" } },
@@ -156,7 +152,7 @@ export async function recordAudit(department: string, data: AuditInput) {
         const varianceCents = budgetCents - actualExpenseCents;
         const audit = await tx.audit.create({
           data: {
-            organizationId: org.id,
+            organizationId: orgId,
             auditId,
             academicYear: ay,
             term,
@@ -174,7 +170,7 @@ export async function recordAudit(department: string, data: AuditInput) {
         });
         await tx.expenseItem.createMany({
           data: items.map(item => ({
-            organizationId: org.id,
+            organizationId: orgId,
             auditId: audit.auditId,
             ...item,
           })),
@@ -187,15 +183,15 @@ export async function recordAudit(department: string, data: AuditInput) {
         }
         await tx.systemLog.create({
           data: {
-            organizationId: org.id,
+            organizationId: orgId,
             user: officer,
             action: "RECORD_LIQUIDATION",
             details: `Audit ${auditId}; CA ${advanceId || "DIRECT"}; ${ay} ${term}; ${fundSource}; budget ₱${fromCents(budgetCents).toFixed(2)}; spent ₱${fromCents(actualExpenseCents).toFixed(2)}; variance ₱${fromCents(varianceCents).toFixed(2)}.`,
           },
         });
-        const people = await tx.tenantUser.findMany({ where: { organizationId: org.id,
+        const people = await tx.tenantUser.findMany({ where: { organizationId: orgId,
           fullName: { equals: requestor, mode: "insensitive" } }, select: { email: true }, take: 2 });
-        await enqueueAccountingNotice(tx, { organizationId: org.id, eventKey: `liquidation:${auditId}`,
+        await enqueueAccountingNotice(tx, { organizationId: orgId, eventKey: `liquidation:${auditId}`,
           documentType: "Liquidation Audit Summary", referenceNo: auditId,
           academicYear: ay, term, amount: fromCents(actualExpenseCents), officerName: officer,
           officerEmail: String((actor as any).email || ""), participantName: requestor,
@@ -205,7 +201,7 @@ export async function recordAudit(department: string, data: AuditInput) {
             {label:"Cash Advance",value:advanceId || "Direct expense"},
             {label:"Audit result",value:"Audited — not proof of a cash disbursement"}],
         });
-      }, financialTenantContextForOfficer(org.id, actor, "tab-audit"), {
+      }, financialTenantContextForOfficer(orgId, actor, "tab-audit"), {
         isolationLevel: Prisma.TransactionIsolationLevel.Serializable,
         timeoutMs: 20000,
         maxWaitMs: 2000
@@ -220,6 +216,6 @@ export async function recordAudit(department: string, data: AuditInput) {
   for (const route of ["", "/liquidations", "/advances", "/summary", "/reports", "/realign", "/clearance", "/setup"]) {
     revalidatePath(root + route);
   }
-  scheduleDigitalReceiptDispatch(org.id, `liquidation:${auditId}`);
+  scheduleDigitalReceiptDispatch(orgId, `liquidation:${auditId}`);
   return { success: true, auditId };
 }
