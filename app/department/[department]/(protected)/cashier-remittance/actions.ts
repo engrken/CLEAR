@@ -3,7 +3,6 @@ import { parseClearAccountingDate } from '@/lib/clear-timezone';
 
 import { Prisma } from "@prisma/client";
 import { randomBytes } from "node:crypto";
-import { prisma } from "@/lib/prisma";
 import { requireTabAccess } from "@/lib/permissions";
 import { financialTenantContextForOfficer, withFinancialTransaction, type FinancialTenantContext } from "@/lib/financial-transaction";
 import { revalidatePath } from "next/cache";
@@ -34,14 +33,11 @@ async function authorize(department: string, tab: string) {
   const normalized = clean(department).toLowerCase();
   if (!normalized) throw new Error("Department is required.");
   const officerIdentity = await requireTabAccess(tab, normalized);
-  const organization = await prisma.organization.findUnique({
-    where: { subdomain: normalized },
-    select: { id: true },
-  });
-  if (!organization) throw new Error("Department not found.");
+  const orgId = String(officerIdentity.organizationId || "").trim();
+  if (!orgId) throw new Error("Department not found.");
   return {
     normalized,
-    orgId: organization.id,
+    orgId,
     officer: actorName(officerIdentity),
     officerEmail: String((officerIdentity as any).email || ""),
     tenantContext: financialTenantContextForOfficer(organization.id, officerIdentity, tab),
