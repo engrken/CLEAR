@@ -5,6 +5,7 @@ import { isValidClearAccountingDate } from "@/lib/clear-timezone";
 import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { requireTabAccess } from "@/lib/permissions";
+import { financialTenantContextForOfficer, withFinancialContextTransaction } from "@/lib/financial-transaction";
 import { revalidatePath } from "next/cache";
 import { getPeriodLedger } from "../realign/ledger";
 import { activeCollectibleDue, decodeStudentDue } from "./due-link";
@@ -33,6 +34,7 @@ async function context(department: string) {
   return {
     slug, organizationId: org.id,
     officerName: String(officer.fullName || officer.name || officer.email || "Officer"),
+    officerIdentity: officer,
   };
 }
 
@@ -53,7 +55,7 @@ export async function assessStudentDue(department: string, data: {
   ay: string;
   term: string;
 }) {
-  const { slug, organizationId, officerName } = await context(department);
+  const { slug, organizationId, officerName, officerIdentity } = await context(department);
   const ay = required(data.ay, "Academic year");
   const term = required(data.term, "Term");
   const studentId = required(data.studentId, "Student ID");
@@ -65,7 +67,7 @@ export async function assessStudentDue(department: string, data: {
 
   const period = { organizationId, academicYear: ay, term };
   let details = "";
-  await prisma.$transaction(async (tx) => {
+  await withFinancialContextTransaction(async (tx) => {
     await assertOpenCollectionPeriod(tx, organizationId, ay, term);
     const ledger = await getPeriodLedger(tx, organizationId, ay, term);
     if (ledger.activeRollover) {
@@ -133,7 +135,7 @@ export async function assessStudentDue(department: string, data: {
     await tx.systemLog.create({
       data: { organizationId, user: officerName, action: "ASSESS_STUDENT_DUE", details },
     });
-  }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable, maxWait: 5000, timeout: 15000 });
+  }, financialTenantContextForOfficer(organizationId, officerIdentity, "tab-collectibles"), { isolationLevel: Prisma.TransactionIsolationLevel.Serializable, maxWaitMs: 5000, timeoutMs: 15000 });
 
   refresh(slug);
   return { success: true, message: "Configured standalone fee assessed. Clearance hold active until payment." };
@@ -147,7 +149,7 @@ export async function saveBulkCollectibles(
   ayInput: string,
   termInput: string
 ) {
-  const { slug, organizationId, officerName } = await context(department);
+  const { slug, organizationId, officerName, officerIdentity } = await context(department);
   const ay = required(ayInput, "Academic year");
   const term = required(termInput, "Term");
   if (!Array.isArray(records) || records.length < 1 || records.length > 2000) {
@@ -167,7 +169,7 @@ export async function saveBulkCollectibles(
     }
     return { ...period, category, headcount, balanceDue: cents / 100, status: "Outstanding", encodedBy: officerName };
   });
-  await prisma.$transaction(async (tx) => {
+  await withFinancialContextTransaction(async (tx) => {
     const ledger = await getPeriodLedger(tx, organizationId, ay, term);
     if (ledger.activeRollover) throw new Error("This period is closed by rollover.");
     // Bulk categories also must originate from the period's fee setup.
@@ -187,7 +189,7 @@ export async function saveBulkCollectibles(
         details: `Recorded ${validRows.length} bulk receivable categories for ${term} (${ay}).`,
       },
     });
-  }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable, maxWait: 5000, timeout: 15000 });
+  }, financialTenantContextForOfficer(organizationId, officerIdentity, "tab-collectibles"), { isolationLevel: Prisma.TransactionIsolationLevel.Serializable, maxWaitMs: 5000, timeoutMs: 15000 });
   refresh(slug);
   return { success: true, count: validRows.length };
 }
@@ -199,9 +201,9 @@ export async function voidCollectibleAssessment(
   department: string,
   args: { collectibleId: string; reason: string; ay: string; term: string },
 ) {
-  const { slug, organizationId, officerName } = await context(department);
+  const { slug, organizationId, officerName, officerIdentity } = await context(department);
   // A Collectibles officer without Void Center access must not reverse debts.
-  await requireTabAccess("tab-void", slug);
+  const voidOfficer = await requireTabAccess("tab-void", slug);
   const collectibleId = required(args.collectibleId, "Assessment ID");
   const ay = required(args.ay, "Academic year");
   const term = required(args.term, "Academic term");
@@ -212,7 +214,7 @@ export async function voidCollectibleAssessment(
 
   for (let attempt = 0; attempt < 3; attempt++) {
     try {
-      await prisma.$transaction(async (tx) => {
+      await withFinancialContextTransaction(async (tx) => {
         const due = await tx.collectible.findFirst({
           where: { id: collectibleId, organizationId },
           select: { academicYear: true, term: true },
@@ -235,7 +237,11 @@ export async function voidCollectibleAssessment(
           organizationId, user: officerName, action: "VOID_COLLECTIBLE_ASSESSMENT",
           details: outcome.details,
         } });
-      }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable, maxWait: 5000, timeout: 20000 });
+      }, financialTenantContextForOfficer(organizationId, voidOfficer, "tab-void"), {
+        isolationLevel: Prisma.TransactionIsolationLevel.Serializable,
+        maxWaitMs: 5000,
+        timeoutMs: 20000
+      });
       refresh(slug);
       revalidatePath(`/department/${slug}/void`);
       revalidatePath(`/department/${slug}/logs`);
