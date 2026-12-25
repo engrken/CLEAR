@@ -15,7 +15,7 @@ export default async function MaintenanceAdminPage({
   searchParams,
 }: { searchParams: Promise<{ logsPage?: string | string[] }> }) {
   let admin;
-  let principal;
+  let principal: ReturnType<typeof globalAdminPrincipalFromSession>;
   try {
     admin = await requireSuperAdmin();
     principal = globalAdminPrincipalFromSession(admin);
