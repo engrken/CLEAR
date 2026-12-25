@@ -1,15 +1,20 @@
 import type { Organization } from '@prisma/client';
-import { prisma } from '@/lib/prisma';
+import type { Prisma } from '@prisma/client';
+import { withOrganizationContextTransaction } from '@/lib/tenant-context';
 import { toCents } from '@/app/department/[department]/(protected)/realign/ledger';
 export const PACKAGE_NAME = 'Departmental Fee Package (All Items)';
 export const PACKAGE_FUND_LABEL = 'Multiple Funds (Package Split)';
 export const PACKAGE_FEE_PREFIX = 'package:';
 export type MobileFeeItem = { id: string; category: string; name: string; amountCentavos: number; targetFund: string; kind: 'package' | 'item'; isPackage: boolean; packageItems?: { id: string; name: string; amountCentavos: number; targetFund: string }[] };
-export async function listMobileFeeItems(org: Pick<Organization, 'id' | 'activeAy' | 'activeTerm'>): Promise<MobileFeeItem[]> {
-  const setups = await prisma.collectionSetup.findMany({
+export async function listMobileFeeItems(
+  org: Pick<Organization, 'id' | 'activeAy' | 'activeTerm'>,
+  transaction?: Prisma.TransactionClient
+): Promise<MobileFeeItem[]> {
+  const load = (tx: Prisma.TransactionClient) => tx.collectionSetup.findMany({
     where: { organizationId: org.id, academicYear: org.activeAy, term: org.activeTerm },
     orderBy: [{ category: 'asc' }, { name: 'asc' }],
   });
+  const setups = transaction ? await load(transaction) : await withOrganizationContextTransaction(org.id, load);
 
   const out: MobileFeeItem[] = [];
   const categories = [...new Set(setups.map((s) => s.category))];
