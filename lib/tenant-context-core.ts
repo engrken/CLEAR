@@ -22,6 +22,8 @@ export const TENANT_CONTEXT_SETTING_NAMES = Object.freeze({
   publicDepartmentOtpEmailHash: "app.current_public_department_otp_email_hash",
   publicDepartmentOtpThrottleKey: "app.current_public_department_otp_throttle_key",
   publicGlobalAdminIdentityEmail: "app.current_public_global_admin_identity_email",
+  publicGlobalAdminSessionId: "app.current_public_global_admin_session_id",
+  publicGlobalAdminSessionVersion: "app.current_public_global_admin_session_version",
   publicGlobalAdminOtpPurpose: "app.current_public_global_admin_otp_purpose",
   publicGlobalAdminOtpEmailHash: "app.current_public_global_admin_otp_email_hash",
   publicGlobalAdminOtpEmail: "app.current_public_global_admin_otp_email",
