@@ -1,7 +1,6 @@
 'use server';
 
 import { Prisma } from '@prisma/client';
-import { prisma } from '@/lib/prisma';
 import { requireTabAccess } from '@/lib/permissions';
 import { financialTenantContextForOfficer, withFinancialContextTransaction } from '@/lib/financial-transaction';
 import { revalidatePath } from 'next/cache';
@@ -20,12 +19,9 @@ async function scope(department: string) {
   catch { throw new Error('Invalid department identifier.'); }
   if (!/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(dept)) throw new Error('Invalid department identifier.');
   const actor = await requireTabAccess('tab-students', dept);
-  const org = await prisma.organization.findUnique({ where: { subdomain: dept }, select: { id: true } });
-  if (!org) throw new Error('Organization not found.');
-  if ((actor as any).organizationId && (actor as any).organizationId !== org.id && !(actor as any).isSuper) {
-    throw new Error('Not authorized for this organization.');
-  }
-  return { dept, orgId: org.id, officer: actorName(actor), officerIdentity: actor };
+  const orgId = String((actor as any).organizationId || '').trim();
+  if (!orgId) throw new Error('Organization not found.');
+  return { dept, orgId, officer: actorName(actor), officerIdentity: actor };
 }
 
 function refresh(dept: string) {
