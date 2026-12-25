@@ -127,6 +127,36 @@ test('transaction-local organization context enforces synthetic RLS and clears o
       );
 
       await transaction.$executeRawUnsafe(
+        'CREATE TEMP TABLE public_maintenance_policy_probe (scope_key text NOT NULL, mode text NOT NULL, reason text NOT NULL, expires_at timestamptz, updated_at timestamptz NOT NULL) ON COMMIT PRESERVE ROWS'
+      );
+      await transaction.$executeRawUnsafe(
+        "INSERT INTO pg_temp.public_maintenance_policy_probe (scope_key, mode, reason, expires_at, updated_at) VALUES ('GLOBAL', 'READ_ONLY', 'global maintenance', NULL, now()), ('tenant:school-alpha', 'FULL', 'alpha maintenance', NULL, now()), ('tenant:school-bravo', 'FULL', 'bravo maintenance', NULL, now())"
+      );
+      await transaction.$executeRawUnsafe(
+        'GRANT SELECT (scope_key, mode, reason, expires_at, updated_at) ON public_maintenance_policy_probe TO clear_tenant_context_runtime_test'
+      );
+      await transaction.$executeRawUnsafe('ALTER TABLE pg_temp.public_maintenance_policy_probe ENABLE ROW LEVEL SECURITY');
+      await transaction.$executeRawUnsafe('ALTER TABLE pg_temp.public_maintenance_policy_probe FORCE ROW LEVEL SECURITY');
+      await transaction.$executeRawUnsafe(
+        "CREATE POLICY public_maintenance_policy_probe_policy ON pg_temp.public_maintenance_policy_probe USING (current_setting('app.current_public_maintenance_purpose', true) = 'public-maintenance-state' AND (scope_key = 'GLOBAL' OR (current_setting('app.current_public_maintenance_tenant_slug', true) <> '__global__' AND scope_key = 'tenant:' || current_setting('app.current_public_maintenance_tenant_slug', true))))"
+      );
+
+      await transaction.$executeRawUnsafe(
+        'CREATE TEMP TABLE public_maintenance_notice_probe (id text NOT NULL, scope_key text NOT NULL, state text NOT NULL, mode text NOT NULL, title text NOT NULL, starts_at timestamptz NOT NULL, ends_at timestamptz NOT NULL, updated_at timestamptz NOT NULL) ON COMMIT PRESERVE ROWS'
+      );
+      await transaction.$executeRawUnsafe(
+        "INSERT INTO pg_temp.public_maintenance_notice_probe (id, scope_key, state, mode, title, starts_at, ends_at, updated_at) VALUES ('n-global', 'GLOBAL', 'SCHEDULED', 'READ_ONLY', 'Global notice', now(), now() + interval '1 day', now()), ('n-alpha', 'tenant:school-alpha', 'SCHEDULED', 'FULL', 'Alpha notice', now(), now() + interval '1 day', now()), ('n-bravo', 'tenant:school-bravo', 'SCHEDULED', 'FULL', 'Bravo notice', now(), now() + interval '1 day', now())"
+      );
+      await transaction.$executeRawUnsafe(
+        'GRANT SELECT (id, scope_key, state, mode, title, starts_at, ends_at, updated_at) ON public_maintenance_notice_probe TO clear_tenant_context_runtime_test'
+      );
+      await transaction.$executeRawUnsafe('ALTER TABLE pg_temp.public_maintenance_notice_probe ENABLE ROW LEVEL SECURITY');
+      await transaction.$executeRawUnsafe('ALTER TABLE pg_temp.public_maintenance_notice_probe FORCE ROW LEVEL SECURITY');
+      await transaction.$executeRawUnsafe(
+        "CREATE POLICY public_maintenance_notice_probe_policy ON pg_temp.public_maintenance_notice_probe USING (current_setting('app.current_public_maintenance_purpose', true) = 'public-maintenance-state' AND (scope_key = 'GLOBAL' OR (current_setting('app.current_public_maintenance_tenant_slug', true) <> '__global__' AND scope_key = 'tenant:' || current_setting('app.current_public_maintenance_tenant_slug', true))))"
+      );
+
+      await transaction.$executeRawUnsafe(
         'CREATE TEMP TABLE global_mobile_session_schema_probe (id text NOT NULL, private_payload text NOT NULL) ON COMMIT PRESERVE ROWS'
       );
       await transaction.$executeRawUnsafe(
@@ -462,6 +492,61 @@ test('transaction-local organization context enforces synthetic RLS and clears o
     }, { maxWait: 10_000, timeout: 15_000 });
     assert.deepEqual(unscopedDirectory, [],
       'Missing directory purpose must expose no public organization rows.');
+
+    const withPublicMaintenance = (tenantSlug, operation) => prisma.$transaction(async transaction => {
+      await transaction.$executeRawUnsafe('SET TRANSACTION READ ONLY');
+      return withTransactionLocalTenantContext(
+        async work => work(transaction),
+        'public-maintenance-state',
+        'app.current_public_maintenance_purpose',
+        async purposeTransaction => withTransactionLocalTenantContext(
+          async work => work(purposeTransaction),
+          tenantSlug || '__global__',
+          'app.current_public_maintenance_tenant_slug',
+          async scopedTransaction => {
+            await scopedTransaction.$executeRawUnsafe('SET LOCAL ROLE clear_tenant_context_runtime_test');
+            return operation(scopedTransaction);
+          }
+        )
+      );
+    }, { maxWait: 10_000, timeout: 15_000 });
+
+    const alphaMaintenance = await withPublicMaintenance('school-alpha', async transaction => {
+      const [policies, notices] = await Promise.all([
+        transaction.$queryRawUnsafe('SELECT scope_key, mode FROM pg_temp.public_maintenance_policy_probe ORDER BY scope_key'),
+        transaction.$queryRawUnsafe('SELECT id, scope_key, title FROM pg_temp.public_maintenance_notice_probe ORDER BY id'),
+      ]);
+      const [readOnly] = await transaction.$queryRawUnsafe("SELECT current_setting('transaction_read_only') AS read_only");
+      return { policies, notices, readOnly: readOnly.read_only };
+    });
+    assert.deepEqual(alphaMaintenance.policies, [
+      { scope_key: 'GLOBAL', mode: 'READ_ONLY' },
+      { scope_key: 'tenant:school-alpha', mode: 'FULL' },
+    ]);
+    assert.deepEqual(alphaMaintenance.notices.map(row => row.id), ['n-alpha', 'n-global']);
+    assert.equal(alphaMaintenance.readOnly, 'on');
+
+    const globalMaintenance = await withPublicMaintenance(null, async transaction => {
+      const [policies, notices] = await Promise.all([
+        transaction.$queryRawUnsafe('SELECT scope_key, mode FROM pg_temp.public_maintenance_policy_probe ORDER BY scope_key'),
+        transaction.$queryRawUnsafe('SELECT id, scope_key, title FROM pg_temp.public_maintenance_notice_probe ORDER BY id'),
+      ]);
+      return { policies, notices };
+    });
+    assert.deepEqual(globalMaintenance.policies, [{ scope_key: 'GLOBAL', mode: 'READ_ONLY' }]);
+    assert.deepEqual(globalMaintenance.notices.map(row => row.id), ['n-global']);
+
+    const unscopedMaintenance = await prisma.$transaction(async transaction => {
+      await transaction.$executeRawUnsafe('SET TRANSACTION READ ONLY');
+      await transaction.$executeRawUnsafe('SET LOCAL ROLE clear_tenant_context_runtime_test');
+      const [policies, notices] = await Promise.all([
+        transaction.$queryRawUnsafe('SELECT scope_key FROM pg_temp.public_maintenance_policy_probe ORDER BY scope_key'),
+        transaction.$queryRawUnsafe('SELECT id FROM pg_temp.public_maintenance_notice_probe ORDER BY id'),
+      ]);
+      return { policies, notices };
+    }, { maxWait: 10_000, timeout: 15_000 });
+    assert.deepEqual(unscopedMaintenance, { policies: [], notices: [] },
+      'Maintenance state without purpose and tenant scope must expose no rows.');
 
     const schemaProbe = await prisma.$transaction(async transaction => {
       await transaction.$executeRawUnsafe('SET TRANSACTION READ ONLY');
