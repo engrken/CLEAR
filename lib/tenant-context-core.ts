@@ -13,6 +13,7 @@ export const TENANT_CONTEXT_SETTING_NAMES = Object.freeze({
   publicRemittanceOrganizationId: "app.current_public_remittance_organization_id",
   publicRemittanceThrottleKey: "app.current_public_remittance_throttle_key",
   publicOrganizationAccessSlug: "app.current_public_organization_access_slug",
+  publicOrganizationDirectoryPurpose: "app.current_public_organization_directory_purpose",
   publicMobileWebHandoffTicketHash: "app.current_public_mobile_web_handoff_ticket_hash",
   publicGlobalMobileSessionTokenHash: "app.current_public_global_mobile_session_token_hash",
   publicMobileSessionTokenHash: "app.current_public_mobile_session_token_hash",
