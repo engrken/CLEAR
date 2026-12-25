@@ -969,10 +969,14 @@ test('native mobile financial review reads use only the authenticated organizati
 test('public remittance worker selectors are purpose-bound and use the same transaction client', async () => {
   const { withPublicRemittanceContextInTransaction } = await import('../../lib/tenant-context.ts');
   const calls = [];
+  let currentValue = null;
   const transaction = {
     async $queryRawUnsafe(sql, ...values) {
       calls.push({ sql, values });
-      return [{ tenant_id: values.length > 1 ? values[1] : values[0] }];
+      if (sql.includes('set_config')) {
+        currentValue = values[1];
+      }
+      return [{ tenant_id: currentValue }];
     },
   };
   let callbackTransaction = null;
