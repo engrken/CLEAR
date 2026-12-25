@@ -3,7 +3,7 @@
 import { handler, preflight, ApiFailure } from '@/lib/mobile/http';
 import { requireMobileOfficer } from '@/lib/mobile/session';
 
-import { remittanceDetail, remittanceEntry } from '@/lib/mobile/data';
+import { remittanceDetail } from '@/lib/mobile/data';
 
 type Ctx = { params: Promise<{ org: string; id: string }> };
 
@@ -15,16 +15,14 @@ export const GET = handler(async (req, { params }: Ctx) => {
   if (!proof) throw new ApiFailure(404, 'not_found', 'The remittance was not found in this department.');
   // Serve only bounded embedded images. Do not turn arbitrary stored URLs into
   // authenticated SSRF/proxy targets or expose an untrusted URI to the APK.
-  const image = String(proof.proofUrl ?? '');
+  const image = String(proof.proofDataUrl ?? '');
   const proofDataUrl = /^data:image\/(?:png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/i.test(image) && image.length <= 1_400_000
     ? image
     : null;
   return {
-    ...remittanceEntry(proof),
+    ...proof,
     studentId: proof.studentId || '',
     studentEmail: proof.studentEmail || null,
-    paymentChannel: proof.paymentChannel,
-    itemDescription: proof.itemDescription,
     proofDataUrl,
     reviewNotes: proof.reviewNotes || null,
     reviewedBy: proof.reviewedBy || null,
