@@ -38,7 +38,7 @@ export default async function GlobalAdministratorAuditPage({
   const pages = Math.max(1, Math.ceil(total / PAGE_SIZE));
   const page = Math.min(requestedPage, pages);
   const events = await prisma.globalAdminAudit.findMany({
-    orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+    orderBy: { sequenceNumber: 'desc' },
     skip: (page - 1) * PAGE_SIZE,
     take: PAGE_SIZE,
     select: { id: true, createdAt: true, action: true, actorEmail: true, targetEmail: true },
@@ -59,11 +59,12 @@ export default async function GlobalAdministratorAuditPage({
       <h1 className="h3 fw-bold text-white mb-2">Global Administrator Security Audit</h1>
       <p className="text-secondary mb-2">
         Restricted, read-only history of administrator invitations, account changes and security events.
-        Database triggers reject ordinary update, delete and truncate attempts.
+        Database triggers reject ordinary update, delete and truncate attempts. This is an internal consistency check,
+        not an externally anchored record of the latest sequence; a privileged database owner could still truncate or rewrite the chain.
       </p>
       <p role="status" className={integrityVerified ? 'small text-success mb-0' : 'small text-danger mb-0'}>
         {integrityVerified
-          ? 'SHA-256 audit chain verified.'
+          ? 'SHA-256 chain internally consistent. Tail truncation is not detectable without an independent external anchor.'
           : 'AUDIT INTEGRITY FAILURE — stop privileged changes and investigate the database history.'}
       </p>
     </header>

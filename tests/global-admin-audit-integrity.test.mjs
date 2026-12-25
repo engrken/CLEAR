@@ -24,6 +24,11 @@ test('global administrator audit SHA-256 chain validates ordered records and det
   ];
   assert.equal(verifyGlobalAdminAuditChain(records), true);
   assert.equal(verifyGlobalAdminAuditChain([]), true);
+  assert.equal(
+    verifyGlobalAdminAuditChain([records[0]]),
+    true,
+    "a valid prefix cannot prove the latest tail was not truncated without an external anchor"
+  );
   assert.equal(verifyGlobalAdminAuditChain([records[1]]), false);
   assert.equal(verifyGlobalAdminAuditChain([{ ...records[0], action: 'REVOKE_GLOBAL_ADMIN' }, records[1]]), false);
   assert.equal(verifyGlobalAdminAuditChain([{ ...records[0], entryHash: '0'.repeat(64) }]), false);
@@ -56,5 +61,7 @@ test('audit storage has a backfilled sequence, immutable database triggers and v
   assert.match(migration, /BEFORE TRUNCATE ON "GlobalAdminAudit"/);
   assert.match(migration, /REVOKE UPDATE, DELETE, TRUNCATE/);
   assert.match(page, /verifyGlobalAdminAuditChain\(integrityRows\)/);
+  assert.match(page, /Tail truncation is not detectable/);
+  assert.match(page, /orderBy: \{ sequenceNumber: 'desc' \}/);
   assert.match(page, /AUDIT INTEGRITY FAILURE/);
 });
