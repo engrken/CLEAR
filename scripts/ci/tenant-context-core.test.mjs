@@ -950,6 +950,22 @@ test('automated backup cron authenticates first and lists only minimal organizat
   assert.ok(!context.includes('select: { id: true, subdomain: true, name: true }'));
 });
 
+test('native mobile financial review reads use only the authenticated organization transaction', () => {
+  const route = readFileSync(new URL('../../app/api/mobile/orgs/[org]/finance-review/route.ts', import.meta.url), 'utf8');
+  assert.ok(route.includes('requireMobileOfficer(req, slug, PERMISSION[mode])'));
+  assert.ok(!route.includes("import { prisma }"));
+  assert.doesNotMatch(route, /\\bprisma\\s*\\./);
+  for (const model of ['penalty', 'cashAdvance', 'audit', 'collection']) {
+    assert.ok(route.includes(`withOrganizationContextTransaction(org.id, tx => tx.${model}.findMany({`),
+      `The ${model} review query must use the verified organization transaction.`);
+  }
+  const authPosition = route.indexOf('requireMobileOfficer(req, slug, PERMISSION[mode])');
+  for (const model of ['penalty', 'cashAdvance', 'audit', 'collection']) {
+    assert.ok(authPosition < route.indexOf(`tx.${model}.findMany`),
+      `The ${model} review query must occur after officer authorization.`);
+  }
+});
+
 test('receipt dispatch globally scans metadata only and processes content under organization context', async () => {
   const { readFileSync } = await import('node:fs');
   const source = readFileSync(new URL('../../lib/digital-receipts.ts', import.meta.url), 'utf8');
