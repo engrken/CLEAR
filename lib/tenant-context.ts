@@ -5,8 +5,10 @@ import { hasTabAccess } from './roles';
 import {
   TENANT_CONTEXT_SETTING_NAMES,
   withTransactionLocalTenantContext,
-  withTransactionLocalDigitalReceiptQueueContext
+  withTransactionLocalDigitalReceiptQueueContext,
+  withTransactionLocalGlobalAdminContext
 } from './tenant-context-core';
+import { isConfiguredBootstrapAdminEmail, isSuperAdminEmail } from '@/lib/super-admin';
 
 const TENANT_TRANSACTION_OPTIONS = {
   maxWait: 10_000,
@@ -116,4 +118,68 @@ export function withDigitalReceiptQueueContextTransaction<TResult>(
   ) => prisma.$transaction(callback, TENANT_TRANSACTION_OPTIONS);
 
   return withTransactionLocalDigitalReceiptQueueContext(runTransaction, operation);
+}
+
+
+export type GlobalAdminTransactionPrincipal = {
+  id: string;
+  email: string;
+  sessionVersion: number;
+};
+
+export class GlobalAdminPrincipalContextError extends Error {
+  constructor() {
+    super('The authenticated Global Super Admin identity or session version is no longer valid.');
+    this.name = 'GlobalAdminPrincipalContextError';
+  }
+}
+
+/**
+ * Opens a separate global control-plane transaction. A database-backed
+ * administrator is revalidated by ID, email, active status and sessionVersion
+ * inside the same transaction. The configured bootstrap account is accepted
+ * only when the explicit environment switch remains enabled; it has no
+ * fabricated GlobalSuperAdmin row. This does not grant ordinary tenant access.
+ */
+export function withGlobalAdminContextTransaction<TResult>(
+  principal: GlobalAdminTransactionPrincipal,
+  operation: (transaction: Prisma.TransactionClient) => Promise<TResult>,
+  options: { timeoutMs?: number; maxWaitMs?: number } = {}
+): Promise<TResult> {
+  const id = String(principal?.id || '').trim();
+  const email = String(principal?.email || '').trim().toLowerCase();
+  const sessionVersion = principal?.sessionVersion;
+  const timeout = options.timeoutMs ?? TENANT_TRANSACTION_OPTIONS.timeout;
+  const maxWait = options.maxWaitMs ?? TENANT_TRANSACTION_OPTIONS.maxWait;
+  if (!id || !email || !Number.isSafeInteger(sessionVersion) ||
+      !Number.isInteger(timeout) || timeout < 1_000 || timeout > 90_000 ||
+      !Number.isInteger(maxWait) || maxWait < 1_000 || maxWait > 30_000) {
+    throw new Error('A valid global administrator principal and transaction timing are required.');
+  }
+
+  const runTransaction = <T>(
+    callback: (transaction: Prisma.TransactionClient) => Promise<T>
+  ) => prisma.$transaction(callback, { timeout, maxWait });
+
+  return withTransactionLocalGlobalAdminContext(
+    runTransaction,
+    id,
+    async tx => {
+      if (id === 'bootstrap') {
+        if (sessionVersion !== 1 || !isConfiguredBootstrapAdminEmail(email) || !isSuperAdminEmail(email)) {
+          throw new GlobalAdminPrincipalContextError();
+        }
+      } else {
+        const row = await tx.globalSuperAdmin.findUnique({
+          where: { id },
+          select: { id: true, email: true, status: true, sessionVersion: true }
+        });
+        if (!row || row.email !== email || row.status !== 'Active' ||
+            row.sessionVersion !== sessionVersion) {
+          throw new GlobalAdminPrincipalContextError();
+        }
+      }
+      return operation(tx);
+    }
+  );
 }
