@@ -1,6 +1,7 @@
 // /app/api/entity-admin/login/route.ts
 
 import { NextResponse } from 'next/server';
+import { InvalidRequestBodyError, readJsonBodyLimited, RequestBodyTooLargeError } from '@/lib/request-body';
 import { prisma } from '@/lib/prisma';
 import { cookies } from 'next/headers';
 import crypto from 'node:crypto';
@@ -23,6 +24,8 @@ const SEND_WINDOW_MS = 60 * 60 * 1000;
 const MAX_SENDS_PER_WINDOW = 5;
 const MAX_GUESSES = 5;
 const LOCKOUT_MS = 30 * 60 * 1000;
+const MAX_REQUEST_BYTES = 2048;
+const NO_STORE = { 'Cache-Control': 'no-store' };
 
 const GENERIC_MESSAGE =
   'If this email is authorized for the Entity Admin Portal, a verification code will be sent.';
@@ -276,7 +279,14 @@ async function createEntitySession(
 
 export async function POST(req: Request) {
   try {
-    const body = await req.json();
+    const parsedBody = await readJsonBodyLimited(req, MAX_REQUEST_BYTES);
+    if (!parsedBody || typeof parsedBody !== 'object' || Array.isArray(parsedBody)) {
+      return NextResponse.json(
+        { success: false, message: 'Invalid request.' },
+        { status: 400, headers: NO_STORE }
+      );
+    }
+    const body = parsedBody as Record<string, unknown>;
 
     const email = normalizeEmail(body?.email);
     const step = String(body?.step || 'request_otp');
@@ -639,7 +649,19 @@ export async function POST(req: Request) {
       message: 'OTP verified. Opening the Entity Admin Portal.',
     });
   } catch (error) {
-    console.error('Entity Admin Authentication Error:', error);
+    if (error instanceof RequestBodyTooLargeError) {
+      return NextResponse.json(
+        { success: false, message: 'Invalid request.' },
+        { status: 413, headers: NO_STORE }
+      );
+    }
+    if (error instanceof InvalidRequestBodyError) {
+      return NextResponse.json(
+        { success: false, message: 'Invalid request.' },
+        { status: 400, headers: NO_STORE }
+      );
+    }
+    console.error('[entity-admin-auth] request failed (details suppressed)');
 
     return NextResponse.json(
       {

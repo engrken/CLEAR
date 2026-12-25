@@ -85,3 +85,34 @@ test("restore route enforces origin and streams the full multipart cap before pa
   assert.match(route, /boundedRequest\.formData\(\)/);
   assert.doesNotMatch(route, /const form = await req\.formData\(\)/);
 });
+
+
+test("2 KB JSON limits count UTF-8 bytes rather than JavaScript characters", async () => {
+  const body = JSON.stringify({ data: "é".repeat(1100) });
+  assert.ok(body.length < 2048, "fixture must be below the character limit");
+  assert.ok(new TextEncoder().encode(body).byteLength > 2048, "fixture must exceed the byte limit");
+  const request = new Request(url, { method: "POST", body });
+  await assert.rejects(readJsonBodyLimited(request, 2048), RequestBodyTooLargeError);
+});
+
+test("every Global Admin OTP HTTP entry point applies a streaming byte cap", async () => {
+  const { readFileSync } = await import("node:fs");
+  const source = (path) => readFileSync(new URL(path, import.meta.url), "utf8");
+
+  const dedicated = source("../../app/api/auth/send-otp/route.ts");
+  const entityAdmin = source("../../app/api/entity-admin/login/route.ts");
+  const mobileHttp = source("../../lib/mobile/http.ts");
+  const mobileOtp = source("../../app/api/mobile/global/auth/request-code/route.ts");
+  const departmentOtp = source("../../app/api/department/[department]/auth/request-code/route.ts");
+
+  assert.match(dedicated, /readJsonBodyLimited\\(request, MAX_REQUEST_BYTES\\)/);
+  assert.match(entityAdmin, /readJsonBodyLimited\\(req, MAX_REQUEST_BYTES\\)/);
+  assert.match(entityAdmin, /RequestBodyTooLargeError/);
+  assert.doesNotMatch(entityAdmin, /req\\.json\\(\\)/);
+  assert.match(mobileHttp, /maxBytes = MAX_JSON_BYTES/);
+  assert.match(mobileHttp, /readUtf8BodyLimited\\(req, maxBytes\\)/);
+  assert.match(mobileOtp, /readJson<\\{\\s*email:\\s*string\\s*\\}>\\(req,\\s*2048\\)/);
+  assert.match(departmentOtp, /readJsonBodyLimited\\(request, MAX_REQUEST_BYTES\\)/);
+  assert.match(departmentOtp, /RequestBodyTooLargeError/);
+  assert.doesNotMatch(departmentOtp, /request\\.text\\(\\)/);
+});
