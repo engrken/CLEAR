@@ -203,7 +203,7 @@ The extension also does not cover raw SQL or nested relation writes, and its pre
 5. Implement explicit least-privilege system-worker and platform-control-plane scopes for backups, receipts, maintenance, provisioning, and global administration.
 6. Expand disposable PostgreSQL tests to cover all these cases under restricted runtime roles while preserving financial regression/concurrency guarantees.
 
-**Deployment status:** no action, route, mobile helper, finance transaction, backup/receipt worker, or RLS policy has been migrated by this addendum. PR #213 remains foundation-only and is not production-ready for tenant isolation.
+**Status of this second-pass review:** this section records the risk inventory before the later partial Phase-2 application migrations documented below. The transaction-context, finance, mobile API and Server Action changes in §10 and the subsequent inline/identity tranche supersede the earlier no-callsite baseline only for the listed operations. Coverage remains partial; the inventory does not claim every action, route or query is migrated.
 
 
 ## 10. Phase-2 implementation status (2026-12-25; source/CI only)
@@ -229,6 +229,7 @@ The static regression suite now includes transaction-context source assertions f
 ### Remaining CLEAR blockers (not yet migrated)
 
 - Web bootstrap in `lib/permissions.ts::loadAccess()` and `auth.ts` still uses root Prisma to resolve Organization and current TenantUser membership before a context transaction exists. Mobile bearer-token bootstrap in `lib/mobile/session.ts` similarly loads MobileSession/TenantUser/Organization and may revoke/touch through root Prisma. A narrowly privileged bootstrap followed by same-transaction revalidation remains required.
+- Not every migrated path has the same authority guarantee: `withOrganizationContextTransaction` installs/verifies the GUC but does not itself revalidate the principal. Some ordinary mobile/web paths still rely on an outer guard before entering that generic wrapper; review and convert these to same-transaction principal revalidation or an explicitly restricted bootstrap/control-plane design before RLS.
 - `Global Super Admin` is deliberately distinct from a TenantUser. Existing financial operations have an explicit global authority path, but every provisioning, maintenance, global mobile, backup/restore and selected-organization route needs a separately audited control-plane policy.
 - `app/api/cron/backup` still enumerates Organizations and exports tenant data across tenants. `lib/digital-receipts.ts` and its cron route still perform cross-organization queue scan/claim/update and follow-up reads. Implement explicit least-privilege worker capabilities, per-organization validation/update, bounded batches, and preserve idempotency/retry before RLS.
 - Other API routes/actions not listed above, inline page-local Server Actions, auth/OTP and recovery paths, nested relation writes, direct root-client operations and all raw SQL still need a complete call-site scan. The 73 API routes and 26 action files have not all been migrated.
