@@ -204,6 +204,10 @@ test('mobile web handoff bootstrap uses an exact read-only ticket scope and no r
   assert.ok(store.includes('tx.mobileSession.findFirst'));
   assert.ok(store.includes('tx.globalMobileSession.findFirst'));
   assert.ok(store.includes('tx.globalSuperAdmin.findUnique'));
+  assert.ok(store.indexOf('FOR SHARE OF ms, tu, org') < store.indexOf('const claimed = await tx.mobileWebHandoff.updateMany'));
+  assert.ok(store.lastIndexOf('FOR SHARE') < store.lastIndexOf('const claimed = await tx.mobileWebHandoff.updateMany'));
+  assert.ok(issuer.indexOf('FOR UPDATE OF ms, tu, org') < issuer.indexOf('tx.mobileWebHandoff.updateMany'));
+  assert.ok(issuer.lastIndexOf('FOR UPDATE') < issuer.lastIndexOf('tx.mobileWebHandoff.updateMany'));
   assert.ok(store.includes('FOR SHARE OF ms, tu, org'));
   assert.ok(store.includes('FOR SHARE'));
 });
