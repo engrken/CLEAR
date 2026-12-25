@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { timingSafeEqual } from 'node:crypto';
-import { prisma } from '@/lib/prisma';
+import { probeGlobalMobileSessionSchema } from '@/lib/tenant-context';
 
 export const dynamic = 'force-dynamic';
 export const revalidate = 0;
@@ -48,7 +48,7 @@ export async function GET(request: NextRequest) {
 
     // The query verifies the actual connection, database, and newly migrated
     // table. No personal/financial records are accessed or returned.
-    await prisma.globalMobileSession.count({ where: { id: '__clear_diag_never_exists__' } });
+    await probeGlobalMobileSessionSchema();
     return NextResponse.json({ status: 'verified', endpointMatches: true, schemaReady: true }, {
       headers: { 'Cache-Control': 'no-store, max-age=0' },
     });
