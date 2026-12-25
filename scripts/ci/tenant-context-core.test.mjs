@@ -1099,7 +1099,9 @@ test('CLEAR child-entity provisioning uses purpose-bound parent/group/child cont
   assert.ok(action.includes('financialTenantContextForMember(session.organizationId, { id: session.tenantUserId })'));
   assert.ok((action.match(/setOrganizationGroupProvisioningContextInTransaction\(tx,/g) || []).length === 2);
   assert.ok(action.indexOf('setOrganizationGroupProvisioningContextInTransaction(tx') < action.indexOf('const groupAlreadyExists'));
-  assert.ok(action.indexOf('const newOrganization = await tx.organization.create') < action.indexOf('childOrganizationId: newOrganization.id'));
-  assert.ok(action.indexOf('childOrganizationId: newOrganization.id') < action.indexOf('await tx.tenantUser.create'));
+  assert.ok(action.includes('const childOrganizationId = randomUUID()'));
+  assert.ok(action.includes('childOrganizationId,\n        });'));
+  assert.ok(action.indexOf('childOrganizationId,\n        });') < action.indexOf('const newOrganization = await tx.organization.create'));
+  assert.ok(action.indexOf('if (newOrganization.id !== childOrganizationId)') < action.indexOf('await tx.tenantUser.create'));
   assert.ok(!action.includes('prisma.'));
 });
