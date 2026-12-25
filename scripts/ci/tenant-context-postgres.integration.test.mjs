@@ -138,7 +138,7 @@ test('transaction-local organization context enforces synthetic RLS and clears o
       await transaction.$executeRawUnsafe('ALTER TABLE pg_temp.public_maintenance_policy_probe ENABLE ROW LEVEL SECURITY');
       await transaction.$executeRawUnsafe('ALTER TABLE pg_temp.public_maintenance_policy_probe FORCE ROW LEVEL SECURITY');
       await transaction.$executeRawUnsafe(
-        "CREATE POLICY public_maintenance_policy_probe_policy ON pg_temp.public_maintenance_policy_probe USING (current_setting('app.current_public_maintenance_purpose', true) = 'public-maintenance-state' AND (scope_key = 'GLOBAL' OR (current_setting('app.current_public_maintenance_tenant_slug', true) <> '__global__' AND scope_key = 'tenant:' || current_setting('app.current_public_maintenance_tenant_slug', true))))"
+        "CREATE POLICY public_maintenance_policy_probe_policy ON pg_temp.public_maintenance_policy_probe USING (current_setting('app.current_public_maintenance_purpose', true) = 'public-maintenance-state' AND NULLIF(current_setting('app.current_public_maintenance_tenant_slug', true), '') IS NOT NULL AND (scope_key = 'GLOBAL' OR (current_setting('app.current_public_maintenance_tenant_slug', true) <> '__global__' AND scope_key = 'tenant:' || current_setting('app.current_public_maintenance_tenant_slug', true))))"
       );
 
       await transaction.$executeRawUnsafe(
@@ -153,7 +153,7 @@ test('transaction-local organization context enforces synthetic RLS and clears o
       await transaction.$executeRawUnsafe('ALTER TABLE pg_temp.public_maintenance_notice_probe ENABLE ROW LEVEL SECURITY');
       await transaction.$executeRawUnsafe('ALTER TABLE pg_temp.public_maintenance_notice_probe FORCE ROW LEVEL SECURITY');
       await transaction.$executeRawUnsafe(
-        "CREATE POLICY public_maintenance_notice_probe_policy ON pg_temp.public_maintenance_notice_probe USING (current_setting('app.current_public_maintenance_purpose', true) = 'public-maintenance-state' AND (scope_key = 'GLOBAL' OR (current_setting('app.current_public_maintenance_tenant_slug', true) <> '__global__' AND scope_key = 'tenant:' || current_setting('app.current_public_maintenance_tenant_slug', true))))"
+        "CREATE POLICY public_maintenance_notice_probe_policy ON pg_temp.public_maintenance_notice_probe USING (current_setting('app.current_public_maintenance_purpose', true) = 'public-maintenance-state' AND NULLIF(current_setting('app.current_public_maintenance_tenant_slug', true), '') IS NOT NULL AND (scope_key = 'GLOBAL' OR (current_setting('app.current_public_maintenance_tenant_slug', true) <> '__global__' AND scope_key = 'tenant:' || current_setting('app.current_public_maintenance_tenant_slug', true))))"
       );
 
       await transaction.$executeRawUnsafe(
