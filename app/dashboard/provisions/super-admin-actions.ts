@@ -1,6 +1,6 @@
 'use server';
 
-import { prisma } from '@/lib/prisma';
+import { withGlobalAdminContextTransaction, type GlobalAdminTransactionPrincipal } from '@/lib/tenant-context';
 import { requireSuperAdmin } from '@/lib/permissions';
 import { isConfiguredBootstrapAdminEmail, isReservedGlobalAdminEmail, normalizeGlobalAdminEmail } from '@/lib/super-admin';
 import { revalidatePath } from 'next/cache';
@@ -9,6 +9,17 @@ import { validateTenantPromotion } from '@/lib/global-admin-promotion-policy';
 
 const MANAGE_PATH = '/dashboard/provisions';
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+
+function globalAdminPrincipal(actor: any): GlobalAdminTransactionPrincipal {
+  const id = String(actor?.globalAdminId || actor?.id || '').trim();
+  const email = String(actor?.email || '').trim().toLowerCase();
+  const sessionVersion = Number(actor?.globalAdminVersion ?? 1);
+  if (!id || !email || !Number.isSafeInteger(sessionVersion)) {
+    throw new Error('Verified Global Super Admin identity is required.');
+  }
+  return { id, email, sessionVersion };
+}
 
 function refresh() {
   revalidatePath(MANAGE_PATH);
@@ -52,6 +63,7 @@ export async function inviteGlobalAdmin(
   // Server-only Super Admin authorization cannot be bypassed by the client.
   const actor = await requireSuperAdmin();
   const actorEmail = normalizeGlobalAdminEmail(actor.email);
+  const principal = globalAdminPrincipal(actor);
   const email = normalizeGlobalAdminEmail(formData.get('email'));
   const suppliedName = String(formData.get('fullName') || '').trim();
   const promoteTenant = formData.get('promoteExistingTenant') === 'on';
@@ -66,7 +78,7 @@ export async function inviteGlobalAdmin(
 
     // A serializable DB transaction ensures that invitation, legacy OTP
     // invalidation, mobile-session revocation and audit entry happen together.
-    const invite = await prisma.$transaction(async tx => {
+    const invite = await withGlobalAdminContextTransaction(principal, async tx => {
       const existing = await tx.globalSuperAdmin.findUnique({ where: { email } });
       if (existing) throw new InviteValidationError(
         'This email is already registered as a global administrator (' + existing.status + ').'
@@ -162,9 +174,10 @@ export async function inviteGlobalAdmin(
 export async function renewGlobalAdminInvitation(formData: FormData) {
   const actor = await requireSuperAdmin();
   const actorEmail = normalizeGlobalAdminEmail(actor.email);
+  const principal = globalAdminPrincipal(actor);
   const id = String(formData.get('id') || '').trim();
   if (!id || id.length > 128) throw new Error('Invalid invitation target.');
-  const target = await prisma.$transaction(async tx => {
+  const target = await withGlobalAdminContextTransaction(principal, async tx => {
     const found = await tx.globalSuperAdmin.findUnique({ where: { id } });
     if (!found || found.status !== 'Pending' || found.email === actorEmail)
       throw new Error('Only a pending invitation may be renewed.');
@@ -187,12 +200,13 @@ export async function renewGlobalAdminInvitation(formData: FormData) {
 export async function updateGlobalAdminStatus(formData: FormData) {
   const actor = await requireSuperAdmin();
   const actorEmail = normalizeGlobalAdminEmail(actor.email);
+  const principal = globalAdminPrincipal(actor);
   const id = String(formData.get('id') || '').trim();
   const command = String(formData.get('command') || '');
   if (!id || id.length > 128 || !['disable', 'enable', 'revoke'].includes(command))
     throw new Error('Invalid global administrator action.');
 
-  await prisma.$transaction(async (tx) => {
+  await withGlobalAdminContextTransaction(principal, async (tx) => {
     const target = await tx.globalSuperAdmin.findUnique({ where: { id } });
     if (!target) throw new Error('Global administrator not found.');
     if (target.email === actorEmail || isConfiguredBootstrapAdminEmail(target.email))
