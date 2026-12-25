@@ -1075,6 +1075,51 @@ test('arrears reconciliation and shared department access remain in scoped trans
   assert.ok(legacyAuth.includes('issueDepartmentOtp'));
 });
 
+test('global mobile session schema probe binds one read-only sentinel and exact ID', async () => {
+  const entries = [
+    ['schemaProbePurpose', 'global-mobile-session-schema-probe'],
+    ['schemaProbeGlobalMobileSessionId', '__clear_diag_never_exists__'],
+  ];
+  const expected = {
+    schemaProbePurpose: 'app.current_schema_probe_purpose',
+    schemaProbeGlobalMobileSessionId: 'app.current_schema_probe_global_mobile_session_id',
+  };
+  for (const [setting, value] of entries) {
+    assert.equal(TENANT_CONTEXT_SETTING_NAMES[setting], expected[setting]);
+    const fake = createFakeTransaction(value);
+    await withTransactionLocalTenantContext(
+      async work => work(fake.transaction),
+      value,
+      TENANT_CONTEXT_SETTING_NAMES[setting],
+      async transaction => assert.equal(transaction, fake.transaction)
+    );
+    assert.equal(fake.calls.length, 2);
+    assert.equal(fake.calls[0].values[0], expected[setting]);
+    assert.equal(fake.calls[0].values[1], value);
+    assert.equal(fake.calls[1].values[0], expected[setting]);
+  }
+
+  const context = readFileSync(new URL('../../lib/tenant-context.ts', import.meta.url), 'utf8');
+  const identity = readFileSync(new URL('../../app/api/internal/db-identity/route.ts', import.meta.url), 'utf8');
+  const mobile = readFileSync(new URL('../../app/api/mobile/health/route.ts', import.meta.url), 'utf8');
+  const start = context.indexOf('export function probeGlobalMobileSessionSchema');
+  const end = context.indexOf('\n}', start) + 2;
+  assert.ok(start >= 0 && end > start);
+  const helper = context.slice(start, end);
+  assert.ok(helper.includes("SET TRANSACTION READ ONLY"));
+  assert.ok(helper.includes('GLOBAL_MOBILE_SESSION_SCHEMA_PROBE_PURPOSE'));
+  assert.ok(helper.includes('GLOBAL_MOBILE_SESSION_SCHEMA_PROBE_ID'));
+  assert.ok(helper.includes('TENANT_CONTEXT_SETTING_NAMES.schemaProbePurpose'));
+  assert.ok(helper.includes('TENANT_CONTEXT_SETTING_NAMES.schemaProbeGlobalMobileSessionId'));
+  assert.ok(helper.includes('where: { id: GLOBAL_MOBILE_SESSION_SCHEMA_PROBE_ID }'));
+  assert.ok(helper.includes('select: { id: true }'));
+  assert.ok(!helper.includes('findMany'));
+  assert.ok(!identity.includes('prisma.'));
+  assert.ok(!mobile.includes('prisma.'));
+  assert.ok(identity.includes('probeGlobalMobileSessionSchema()'));
+  assert.ok(mobile.includes('probeGlobalMobileSessionSchema()'));
+});
+
 test('public mobile organization directory exposes only Active public fields through a read-only purpose context', async () => {
   const entries = [
     ['publicOrganizationDirectoryPurpose', 'mobile-public-directory'],
