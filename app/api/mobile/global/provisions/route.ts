@@ -9,8 +9,9 @@ export const dynamic = 'force-dynamic';
 
 /** Management directory is available to authenticated global admins only. */
 export const GET = handler(async (req: Request) => {
-  await requireGlobalMobileAdmin(req);
-  const orgs = await prisma.organization.findMany({
+  const { identity } = await requireGlobalMobileAdmin(req);
+  const principal = { id: identity.id, email: identity.email, sessionVersion: identity.sessionVersion };
+  const orgs = await withGlobalAdminContextTransaction(principal, tx => tx.organization.findMany({
     orderBy: [{ schoolGroup: 'asc' }, { name: 'asc' }],
     select: {
       id: true, subdomain: true, name: true, schoolGroup: true,
@@ -18,7 +19,7 @@ export const GET = handler(async (req: Request) => {
       createdAt: true,
       _count: { select: { students: true, collections: true, tenantUsers: true } },
     },
-  });
+  }));
   return orgs.map(({ _count, ...org }) => ({
     ...org,
     createdAt: org.createdAt.toISOString(),
@@ -31,6 +32,7 @@ export const GET = handler(async (req: Request) => {
 /** The same shared, transactional provisioning service used by the web app. */
 export const POST = handler(async (req: Request) => {
   const { identity } = await requireGlobalMobileAdmin(req);
+  const principal = { id: identity.id, email: identity.email, sessionVersion: identity.sessionVersion };
   requireAndroidProvisioningPreview();
   const body = await readJson<{
     name: string; subdomain: string; schoolGroup: string;
@@ -57,7 +59,7 @@ export const POST = handler(async (req: Request) => {
       adminEmail: body.adminEmail,
       adminName: body.adminName,
       adminUsername: body.adminUsername,
-    });
+    }, principal);
     revalidatePath('/dashboard/provisions');
     revalidatePath('/dashboard/entity/portal');
     return result;
