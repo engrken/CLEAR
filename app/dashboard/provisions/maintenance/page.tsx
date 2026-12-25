@@ -1,7 +1,7 @@
 import Link from 'next/link';
-import { prisma } from '@/lib/prisma';
 import { requireSuperAdmin } from '@/lib/permissions';
 import { maintenanceForTenant } from '@/lib/maintenance/service';
+import { globalAdminPrincipalFromSession, withGlobalAdminContextTransaction } from '@/lib/tenant-context';
 import { MaintenanceNoticeCreateForm, MaintenanceNoticeEditForms, LegacyMaintenanceRestoreForm } from './MaintenanceForms';
 
 export const dynamic = 'force-dynamic';
@@ -15,7 +15,11 @@ export default async function MaintenanceAdminPage({
   searchParams,
 }: { searchParams: Promise<{ logsPage?: string | string[] }> }) {
   let admin;
-  try { admin = await requireSuperAdmin(); }
+  let principal;
+  try {
+    admin = await requireSuperAdmin();
+    principal = globalAdminPrincipalFromSession(admin);
+  }
   catch {
     // Authentication and recovery must stay available in FULL mode.
     // The console and all Server Actions still require the real admin role and OTP.
@@ -39,22 +43,26 @@ export default async function MaintenanceAdminPage({
   const pageText = typeof rawPage === 'string' ? rawPage : '1';
   const requestedPage = /^\d{1,6}$/.test(pageText) ? Math.max(1, Number(pageText)) : 1;
   const now = new Date();
-  const [policies, notices, auditCount, orgs, globalStatus] = await Promise.all([
-    prisma.maintenancePolicy.findMany({ orderBy: { scopeKey: 'asc' } }),
-    prisma.maintenanceNotice.findMany({
-      where: { state: { in: ['SCHEDULED', 'DRAFT'] }, endsAt: { gt: now } },
-      orderBy: [{ startsAt: 'asc' }, { createdAt: 'desc' }], take: 100,
-    }),
-    prisma.maintenanceAudit.count(),
-    prisma.organization.findMany({ select: { subdomain: true, name: true }, orderBy: { name: 'asc' } }),
-    maintenanceForTenant(null),
-  ]);
-  const totalPages = Math.max(1, Math.ceil(auditCount / PAGE_SIZE));
-  const logsPage = Math.min(requestedPage, totalPages);
-  const audits = await prisma.maintenanceAudit.findMany({
-    orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
-    skip: (logsPage - 1) * PAGE_SIZE, take: PAGE_SIZE,
-  });
+  const { policies, notices, auditCount, orgs, globalStatus, totalPages, logsPage, audits } =
+    await withGlobalAdminContextTransaction(principal, async tx => {
+      const [policies, notices, auditCount, orgs, globalStatus] = await Promise.all([
+        tx.maintenancePolicy.findMany({ orderBy: { scopeKey: 'asc' } }),
+        tx.maintenanceNotice.findMany({
+          where: { state: { in: ['SCHEDULED', 'DRAFT'] }, endsAt: { gt: now } },
+          orderBy: [{ startsAt: 'asc' }, { createdAt: 'desc' }], take: 100,
+        }),
+        tx.maintenanceAudit.count(),
+        tx.organization.findMany({ select: { subdomain: true, name: true }, orderBy: { name: 'asc' } }),
+        maintenanceForTenant(null, tx),
+      ]);
+      const totalPages = Math.max(1, Math.ceil(auditCount / PAGE_SIZE));
+      const logsPage = Math.min(requestedPage, totalPages);
+      const audits = await tx.maintenanceAudit.findMany({
+        orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+        skip: (logsPage - 1) * PAGE_SIZE, take: PAGE_SIZE,
+      });
+      return { policies, notices, auditCount, orgs, globalStatus, totalPages, logsPage, audits };
+    });
   const options = [{ key: 'global', name: 'Global — all tenants' },
     ...orgs.map(o => ({ key: o.subdomain, name: o.name + ' (' + o.subdomain + ')' }))];
   const defaultStart = inputTime(new Date(Date.now() + 3600000));
