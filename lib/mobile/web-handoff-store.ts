@@ -50,6 +50,21 @@ export async function consumeWebHandoffTicket(ticket: string, signingKey: string
       });
       if (claimed.count !== 1) return null;
 
+      const locked = await tx.$queryRaw<Array<{ id: string }>>`
+        SELECT ms."id"
+        FROM "MobileSession" AS ms
+        JOIN "TenantUser" AS tu
+          ON tu."organizationId" = ms."organizationId" AND tu."id" = ms."tenantUserId"
+        JOIN "Organization" AS org ON org."id" = ms."organizationId"
+        WHERE ms."id" = ${candidate.mobileSessionId}
+          AND ms."organizationId" = ${candidate.organizationId}
+          AND ms."tenantUserId" = ${candidate.principalId}
+          AND ms."revokedAt" IS NULL AND ms."expiresAt" > ${now}
+          AND tu."status" = 'Active' AND org."status" = 'Active'
+        FOR SHARE OF ms, tu, org
+      `;
+      if (locked.length !== 1) return null;
+
       const session = await tx.mobileSession.findFirst({
         where: {
           id: candidate.mobileSessionId,
@@ -117,6 +132,17 @@ export async function consumeWebHandoffTicket(ticket: string, signingKey: string
         data: { consumedAt: now },
       });
       if (claimed.count !== 1) return null;
+
+      const locked = await tx.$queryRaw<Array<{ id: string }>>`
+        SELECT "id" FROM "GlobalMobileSession"
+        WHERE "id" = ${globalSession.id}
+          AND "globalAdminId" = ${globalSession.globalAdminId}
+          AND lower("adminEmail") = lower(${globalSession.adminEmail})
+          AND "globalAdminVersion" = ${globalSession.globalAdminVersion}
+          AND "revokedAt" IS NULL AND "expiresAt" > ${now}
+        FOR SHARE
+      `;
+      if (locked.length !== 1) return null;
 
       const session = await tx.globalMobileSession.findFirst({
         where: {
