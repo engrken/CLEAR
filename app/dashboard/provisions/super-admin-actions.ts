@@ -2,7 +2,7 @@
 
 import { withGlobalAdminContextTransaction, type GlobalAdminTransactionPrincipal } from '@/lib/tenant-context';
 import { requireSuperAdmin } from '@/lib/permissions';
-import { isConfiguredBootstrapAdminEmail, isReservedGlobalAdminEmail, normalizeGlobalAdminEmail } from '@/lib/super-admin';
+import { isConfiguredBootstrapAdminEmail, normalizeGlobalAdminEmail } from '@/lib/super-admin';
 import { revalidatePath } from 'next/cache';
 import { sendEmail } from '@/lib/mailer';
 import { validateTenantPromotion } from '@/lib/global-admin-promotion-policy';
