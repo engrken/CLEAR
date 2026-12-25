@@ -7,11 +7,9 @@ import { moneyCentavos } from "@/lib/money-precision";
 import { manilaDateInput } from '@/lib/clear-timezone';
 
 import { Prisma } from "@prisma/client";
-import { prisma } from "@/lib/prisma";
 import { requireTabAccess } from "@/lib/permissions";
 import { financialTenantContextForOfficer, withFinancialContextTransaction } from "@/lib/financial-transaction";
 import { revalidatePath } from "next/cache";
-import { auth } from "@/auth";
 import { put, del } from "@vercel/blob";
 import { getPeriodLedger, toCents, fromCents, parseRolloverMetadata, matchesRolloverSource } from "../realign/ledger";
 import { PENALTY_FUND_NAME } from "@/lib/penalty-fund";
@@ -322,55 +320,37 @@ export async function saveInitialFunds(
 // ORGANIZATION BRANDING
 // =========================================================================
 
-export async function updateEntityLogo(formData: FormData) {
-  const session = await auth();
-
-  if (!session?.user) {
-    throw new Error("401 Unauthorized.");
-  }
-
-  const organizationId = String(
-    formData.get("organizationId") || ""
-  ).trim();
+export async function updateEntityLogo(department: string, formData: FormData) {
+  const {
+    organization: authorizedOrganization,
+    cleanDepartment,
+    officerIdentity,
+  } = await requireSetupOrganization(department);
+  const organizationId = authorizedOrganization.id;
 
   const logoFile = formData.get("logo");
 
   if (
-    !organizationId ||
     !(logoFile instanceof File) ||
     logoFile.size === 0
   ) {
     return {
       success: false,
-      message: "Organization ID and a new file are required.",
+      message: "A new logo file is required.",
     };
   }
 
-  // Resolve the organization and authorize the current user for its setup.
-  const org = await prisma.organization.findUnique({
-    where: { id: organizationId },
-    select: {
-      id: true,
-      subdomain: true,
-      logo: true,
-    },
-  });
+  // Re-read the prior logo only inside the authorized tenant context.
+  const org = await withFinancialContextTransaction(
+    tx => tx.organization.findUnique({
+      where: { id: organizationId },
+      select: { id: true, subdomain: true, logo: true },
+    }),
+    financialTenantContextForOfficer(organizationId, officerIdentity, "tab-setup")
+  );
 
   if (!org) {
-    return {
-      success: false,
-      message: "Organization not found.",
-    };
-  }
-
-  const {
-    organization,
-    cleanDepartment,
-    officerIdentity,
-  } = await requireSetupOrganization(org.subdomain);
-
-  if (organization.id !== org.id) {
-    throw new Error("Organization access validation failed.");
+    return { success: false, message: "Organization not found." };
   }
 
   // Only allow common image formats.
@@ -407,9 +387,9 @@ export async function updateEntityLogo(formData: FormData) {
     });
 
     await withFinancialContextTransaction(tx => tx.organization.update({
-      where: { id: org.id },
+      where: { id: organizationId },
       data: { logo: blob.url },
-    }), financialTenantContextForOfficer(organization.id, officerIdentity, "tab-setup"));
+    }), financialTenantContextForOfficer(organizationId, officerIdentity, "tab-setup"));
 
     // Delete the previous image only after the database update succeeds.
     if (
