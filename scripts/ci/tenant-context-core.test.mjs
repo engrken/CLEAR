@@ -884,6 +884,71 @@ test('digital receipt worker callback fails closed when scope verification fails
   assert.equal(called, false);
 });
 
+test('automated backup inventory worker context is fixed, transaction-local and uses the same client', async () => {
+  const { withTransactionLocalAutomatedBackupOrganizationInventoryContext } = await import('../../lib/tenant-context-core.ts');
+  const calls = [];
+  let currentScope = null;
+  const tx = {
+    async $queryRawUnsafe(sql, ...values) {
+      calls.push({ sql, values });
+      if (sql.includes('set_config')) {
+        currentScope = values[1];
+        return [{ worker_scope: currentScope }];
+      }
+      return [{ worker_scope: currentScope }];
+    },
+  };
+  let operationTx = null;
+  const result = await withTransactionLocalAutomatedBackupOrganizationInventoryContext(
+    async work => work(tx),
+    async received => {
+      operationTx = received;
+      return 'inventory-only';
+    }
+  );
+  assert.equal(result, 'inventory-only');
+  assert.equal(operationTx, tx);
+  assert.equal(calls.length, 2);
+  assert.deepEqual(calls[0].values, ['app.current_worker_scope', 'automated-backup-organization-inventory']);
+  assert.deepEqual(calls[1].values, ['app.current_worker_scope']);
+});
+
+test('automated backup inventory worker context fails closed when scope verification fails', async () => {
+  const { withTransactionLocalAutomatedBackupOrganizationInventoryContext } = await import('../../lib/tenant-context-core.ts');
+  let called = false;
+  const tx = {
+    async $queryRawUnsafe(sql) {
+      return sql.includes('set_config')
+        ? [{ worker_scope: 'digital-receipt-delivery-queue' }]
+        : [{ worker_scope: 'digital-receipt-delivery-queue' }];
+    },
+  };
+  await assert.rejects(
+    withTransactionLocalAutomatedBackupOrganizationInventoryContext(async work => work(tx), async () => {
+      called = true;
+      return 'unsafe';
+    }),
+    /did not confirm/
+  );
+  assert.equal(called, false);
+});
+
+test('automated backup cron authenticates first and lists only minimal organization metadata in a read-only worker scope', () => {
+  const route = readFileSync(new URL('../../app/api/cron/backup/route.ts', import.meta.url), 'utf8');
+  const context = readFileSync(new URL('../../lib/tenant-context.ts', import.meta.url), 'utf8');
+  const core = readFileSync(new URL('../../lib/tenant-context-core.ts', import.meta.url), 'utf8');
+
+  assert.ok(route.includes('timingSafeEqual'));
+  assert.ok(route.indexOf('CRON_SECRET') < route.indexOf('listAutomatedBackupOrganizationCandidates'));
+  assert.ok(route.includes('listAutomatedBackupOrganizationCandidates()'));
+  assert.doesNotMatch(route, /\\bprisma\\s*\\./);
+  assert.ok(core.includes('automated-backup-organization-inventory'));
+  assert.ok(context.includes("SET TRANSACTION READ ONLY"));
+  assert.ok(context.includes('withTransactionLocalAutomatedBackupOrganizationInventoryContext'));
+  assert.ok(context.includes('select: { id: true, subdomain: true }'));
+  assert.ok(!context.includes('select: { id: true, subdomain: true, name: true }'));
+});
+
 test('receipt dispatch globally scans metadata only and processes content under organization context', async () => {
   const { readFileSync } = await import('node:fs');
   const source = readFileSync(new URL('../../lib/digital-receipts.ts', import.meta.url), 'utf8');
