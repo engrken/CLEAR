@@ -346,13 +346,13 @@ async function resolveStudentClearanceSession(
 export async function requireStudentClearanceSession(
   req: Request,
   org: Pick<Organization, 'id' | 'activeAy' | 'activeTerm'>
-): Promise<Pick<Student, 'id' | 'studentId' | 'fullName'>> {
+): Promise<Pick<Student, 'id' | 'studentId' | 'fullName'> & { email: string }> {
   const token = readToken(req);
   const student = await resolveStudentClearanceSession(token, org);
   if (!student) {
     throw new ApiFailure(401, 'unauthorized', 'Clearance verification expired or authorization changed. Request a new code.');
   }
-  return { id: student.id, studentId: student.studentId, fullName: student.fullName };
+  return { id: student.id, studentId: student.studentId, fullName: student.fullName, email: student.email };
 }
 
 export async function revokeStudentClearanceSession(
