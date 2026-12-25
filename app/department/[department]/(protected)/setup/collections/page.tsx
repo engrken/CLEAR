@@ -1,6 +1,7 @@
 import { Prisma } from '@prisma/client';
 import { prisma } from '@/lib/prisma';
 import { requireTabAccess } from '@/lib/permissions';
+import { financialTenantContextForOfficer, withFinancialContextTransaction } from '@/lib/financial-transaction';
 import { getPeriodLedger } from '../../realign/ledger';
 import { revalidatePath } from 'next/cache';
 import type { Metadata } from 'next';
@@ -122,7 +123,7 @@ export default async function CollectionSetupPage({ params, searchParams }: {
     return <div className="alert alert-danger">Invalid department identifier.</div>;
   }
 
-  await requireTabAccess('tab-setup', slug);
+  const officer = await requireTabAccess('tab-setup', slug);
   const organization = await prisma.organization.findUnique({
     where: { subdomain: slug },
     select: { id: true, activeAy: true, activeTerm: true },
@@ -134,6 +135,7 @@ export default async function CollectionSetupPage({ params, searchParams }: {
   const term = normalize(selected.term) || organization.activeTerm;
   const orgId = organization.id;
   const period: PeriodKey = { organizationId: orgId, academicYear: ay, term };
+  const tenantContext = financialTenantContextForOfficer(orgId, officer, 'tab-setup');
 
   async function addCollectionItem(formData: FormData) {
     'use server';
@@ -149,7 +151,7 @@ export default async function CollectionSetupPage({ params, searchParams }: {
     }
     if (!targetFund) throw new Error('Choose an existing destination fund.');
 
-    await prisma.$transaction(async (tx) => {
+    await withFinancialContextTransaction(async (tx) => {
       await assertNotRolledOver(tx, orgId, ay, term);
 
       const destination = await tx.fund.findFirst({
@@ -182,7 +184,7 @@ export default async function CollectionSetupPage({ params, searchParams }: {
             `to ${targetFund} for ${term} (${ay}).`,
         },
       });
-    }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
+    }, tenantContext, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
 
     refresh(slug);
   }
@@ -190,7 +192,7 @@ export default async function CollectionSetupPage({ params, searchParams }: {
   async function deleteItem(id: string) {
     'use server';
     const officer = await requireTabAccess('tab-setup', slug);
-    await prisma.$transaction(async (tx) => {
+    await withFinancialContextTransaction(async (tx) => {
       await assertNotRolledOver(tx, orgId, ay, term);
       const item = await tx.collectionSetup.findFirst({
         where: { id, ...period },
@@ -210,40 +212,41 @@ export default async function CollectionSetupPage({ params, searchParams }: {
             `from ${term} (${ay}).`,
         },
       });
-    }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
+    }, tenantContext, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
 
     refresh(slug);
   }
 
-  const [fees, funds, ledger, financialCounts] = await Promise.all([
-    prisma.collectionSetup.findMany({
-      where: period,
-      orderBy: [{ category: 'asc' }, { name: 'asc' }],
-    }),
-    prisma.fund.findMany({
-      where: period,
-      orderBy: { fundName: 'asc' },
-    }),
-    getPeriodLedger(prisma, orgId, ay, term),
-    Promise.all([
-      prisma.collection.count({ where: period }),
-      prisma.onlineRemittance.count({ where: period }),
-      prisma.collectible.count({ where: period }),
-    ]),
-  ]);
+  const { fees, funds, ledger, financialCounts, deletionReasons } =
+    await withFinancialContextTransaction(async tx => {
+      const [fees, funds, ledger, financialCounts] = await Promise.all([
+        tx.collectionSetup.findMany({
+          where: period,
+          orderBy: [{ category: 'asc' }, { name: 'asc' }],
+        }),
+        tx.fund.findMany({
+          where: period,
+          orderBy: { fundName: 'asc' },
+        }),
+        getPeriodLedger(tx, orgId, ay, term),
+        Promise.all([
+          tx.collection.count({ where: period }),
+          tx.onlineRemittance.count({ where: period }),
+          tx.collectible.count({ where: period }),
+        ]),
+      ]);
+      const rolledOver = Boolean(ledger.activeRollover);
+      const hasFeeActivity = financialCounts.some(count => count > 0);
+      const deletionReasons = await Promise.all(
+        fees.map(async fee => rolledOver
+          ? 'This term has already been rolled over.'
+          : getDeletionBlockReason(tx, period, fee, hasFeeActivity))
+      );
+      return { fees, funds, ledger, financialCounts, deletionReasons };
+    }, tenantContext);
 
   const rolledOver = Boolean(ledger.activeRollover);
   const hasFeeActivity = financialCounts.some(count => count > 0);
-
-  // Used/paid standalone fees are disabled in the UI as well as on the server.
-  // The transaction-time check in deleteItem remains authoritative.
-  const deletionReasons = await Promise.all(
-    fees.map(async (fee) =>
-      rolledOver
-        ? 'This term has already been rolled over.'
-        : getDeletionBlockReason(prisma, period, fee, hasFeeActivity)
-    )
-  );
 
   return (
     <div className="mx-auto" style={{ maxWidth: 1150 }}>
