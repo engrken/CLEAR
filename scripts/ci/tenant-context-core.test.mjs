@@ -916,6 +916,24 @@ test('CLEAR global-admin control-plane read pages and mobile overview use verifi
   assert.ok(groupContext.includes("schoolGroup === 'default-school'"));
 });
 
+test('Entity Portal child provisioning uses one verified tenant transaction for all DB work', async () => {
+  const { readFileSync } = await import('node:fs');
+  const source = readFileSync(new URL('../../app/dashboard/entity/actions.ts', import.meta.url), 'utf8');
+  assert.ok(source.includes('withFinancialContextTransaction'));
+  assert.ok(source.includes('financialTenantContextForMember(session.organizationId, { id: session.tenantUserId })'));
+  assert.ok(source.includes('assertMaintenanceWritesAllowed(session.subdomain ? [session.subdomain] : [], tx)'));
+  assert.ok(source.includes('tx.tenantUser.findFirst'));
+  assert.ok(source.includes('tx.organization.findUnique'));
+  assert.ok(source.includes('tx.organization.count'));
+  assert.ok(source.includes('tx.organization.update'));
+  assert.ok(source.includes('tx.organization.create'));
+  assert.ok(source.includes('tx.tenantUser.create'));
+  assert.ok(source.includes('tx.systemLog.create'));
+  assert.ok(source.includes('Prisma.TransactionIsolationLevel.Serializable'));
+  assert.ok(!source.includes('prisma.'));
+  assert.ok(!source.includes('await assertMaintenanceWritesAllowed(session.subdomain ? [session.subdomain] : [])'));
+});
+
 test('CLEAR global admin lifecycle, provisioning and maintenance mutations use global context not root Prisma', async () => {
   const { readFileSync } = await import('node:fs');
   const lifecycle = readFileSync(new URL('../../app/dashboard/provisions/super-admin-actions.ts', import.meta.url), 'utf8');
