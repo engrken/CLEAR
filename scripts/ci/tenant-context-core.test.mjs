@@ -496,3 +496,51 @@ test('CLEAR legacy department actions scope signatory, student, profile, and rep
   assert.ok(report.includes('tx.systemLog.create'));
   assert.ok(!report.includes('prisma.organization'));
 });
+
+
+test('CLEAR inline collection-fee Server Actions and page reads use one authorized tenant context', async () => {
+  const { readFileSync } = await import('node:fs');
+  const source = readFileSync(new URL('../../app/department/[department]/(protected)/setup/collections/page.tsx', import.meta.url), 'utf8');
+  assert.equal((source.match(/withFinancialContextTransaction\(/g) || []).length, 3);
+  assert.ok(source.includes('financialTenantContextForOfficer(orgId, officer, \'tab-setup\')'));
+  assert.ok(source.includes('tx.collectionSetup.create'));
+  assert.ok(source.includes('tx.collectionSetup.delete'));
+  assert.ok(source.includes('getPeriodLedger(tx, orgId, ay, term)'));
+  assert.ok(!source.includes('prisma.$transaction'));
+  assert.ok(!source.includes('prisma.collectionSetup'));
+  assert.ok(!source.includes('getPeriodLedger(prisma'));
+});
+
+test('CLEAR email preference writes use member or signed-token public authority, not root Prisma', async () => {
+  const { readFileSync } = await import('node:fs');
+  const member = readFileSync(new URL('../../app/department/[department]/(protected)/email-preferences/actions.ts', import.meta.url), 'utf8');
+  const link = readFileSync(new URL('../../app/email/preferences/actions.ts', import.meta.url), 'utf8');
+  const financial = readFileSync(new URL('../../lib/financial-transaction.ts', import.meta.url), 'utf8');
+  assert.ok(member.includes('requireTenantMember(dep)'));
+  assert.ok(member.includes('financialTenantContextForMember(organizationId, member)'));
+  assert.ok(member.includes('tx.transactionEmailPreference.upsert'));
+  assert.ok(!member.includes('prisma.'));
+  assert.ok(link.includes('verifyEmailPreferenceLink(token)'));
+  assert.ok(link.includes('authority: { kind: "public" }'));
+  assert.ok(link.includes('tx.transactionEmailPreference.upsert'));
+  assert.ok(!link.includes('prisma.'));
+  assert.ok(financial.includes('export function financialTenantContextForMember'));
+  assert.ok(financial.includes('authority.requiredTab && !hasTabAccess'));
+});
+
+test('CLEAR tenant account-status mutation has only a narrow identity bootstrap root read', async () => {
+  const { readFileSync } = await import('node:fs');
+  const source = readFileSync(new URL('../../app/department/[department]/auth-actions.ts', import.meta.url), 'utf8');
+  const action = source.slice(source.indexOf('export async function updateUserAccountStatus'));
+  assert.ok(action.includes('select: { organizationId: true, email: true }'));
+  assert.ok(action.includes('isReservedGlobalAdminEmail(targetBootstrap.email)'));
+  assert.ok(action.includes('withFinancialContextTransaction'));
+  assert.ok(action.includes('tx.tenantUser.findFirst'));
+  assert.ok(action.includes('tx.tenantUser.updateMany'));
+  assert.ok(action.includes('tx.authThrottle.deleteMany'));
+  assert.ok(action.includes('tx.systemLog.create'));
+  assert.ok(action.includes('target.email !== targetBootstrap.email'));
+  assert.ok(!action.includes('isReservedGlobalAdminEmail(target.email)'));
+  assert.ok(!action.includes('prisma.tenantUser.updateMany'));
+  assert.ok(!action.includes('prisma.authThrottle'));
+});
