@@ -462,7 +462,7 @@ export async function getDepartmentFinancials(
   ay: string,
   term: string
 ) {
-  await requireOrganizationAccess(organizationId);
+  const access = await requireOrganizationAccess(organizationId);
 
   const [collections, audits, cashAdvances, explicitCollectibles, initialFunds, students, enrollments, collectionSetups, cashierRecords] =
     await withFinancialContextTransaction(tx => Promise.all([
