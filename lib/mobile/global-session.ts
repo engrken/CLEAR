@@ -86,7 +86,7 @@ export async function requireGlobalMobileAdmin(req: Request) {
             AND "globalAdminId" = ${bootstrap.globalAdminId}
             AND lower("adminEmail") = lower(${bootstrap.adminEmail})
             AND "globalAdminVersion" = ${bootstrap.globalAdminVersion}
-          FOR SHARE
+          FOR NO KEY UPDATE
         `;
         const record = rows[0];
         const now = new Date();
