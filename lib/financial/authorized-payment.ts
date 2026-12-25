@@ -46,6 +46,7 @@ export async function postAuthorizedPayment(
     fundAllocation: string; ay: string; term: string; penaltyId?: string;
   },
   officer: { name?: string | null; fullName?: string | null; email?: string | null },
+  trustedOrganization: { id: string; subdomain: string },
 ) {
   const officerName = String(officer.name || officer.fullName || officer.email || "System Administrator");
   // When supplied by a server-side permission guard, this tenant identity
