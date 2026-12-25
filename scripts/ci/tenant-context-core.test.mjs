@@ -544,3 +544,67 @@ test('CLEAR tenant account-status mutation has only a narrow identity bootstrap 
   assert.ok(!action.includes('prisma.tenantUser.updateMany'));
   assert.ok(!action.includes('prisma.authThrottle'));
 });
+
+
+test('digital receipt worker context is fixed, transaction-local and uses the same client', async () => {
+  const { withTransactionLocalDigitalReceiptQueueContext } = await import('../../lib/tenant-context-core.ts');
+  const calls = [];
+  let currentScope = null;
+  const tx = {
+    async $queryRawUnsafe(sql, ...values) {
+      calls.push({ sql, values });
+      if (sql.includes('set_config')) {
+        currentScope = values[1];
+        return [{ worker_scope: currentScope }];
+      }
+      return [{ worker_scope: currentScope }];
+    },
+  };
+  let operationTx = null;
+  const result = await withTransactionLocalDigitalReceiptQueueContext(
+    async work => work(tx),
+    async received => {
+      operationTx = received;
+      return 'queue-only';
+    }
+  );
+  assert.equal(result, 'queue-only');
+  assert.equal(operationTx, tx);
+  assert.equal(calls.length, 2);
+  assert.deepEqual(calls[0].values, ['app.current_worker_scope', 'digital-receipt-delivery-queue']);
+  assert.deepEqual(calls[1].values, ['app.current_worker_scope']);
+  assert.ok(calls.every(call => !call.sql.includes('DigitalReceiptDelivery')));
+});
+
+test('digital receipt worker callback fails closed when scope verification fails', async () => {
+  const { withTransactionLocalDigitalReceiptQueueContext } = await import('../../lib/tenant-context-core.ts');
+  let called = false;
+  const tx = {
+    async $queryRawUnsafe(sql) {
+      return sql.includes('set_config')
+        ? [{ worker_scope: 'wrong-scope' }]
+        : [{ worker_scope: 'wrong-scope' }];
+    },
+  };
+  await assert.rejects(
+    withTransactionLocalDigitalReceiptQueueContext(async work => work(tx), async () => {
+      called = true;
+      return 'unsafe';
+    }),
+    /did not confirm/
+  );
+  assert.equal(called, false);
+});
+
+test('receipt dispatch globally scans metadata only and processes content under organization context', async () => {
+  const { readFileSync } = await import('node:fs');
+  const source = readFileSync(new URL('../../lib/digital-receipts.ts', import.meta.url), 'utf8');
+  assert.ok(source.includes('withDigitalReceiptQueueContextTransaction(tx =>'));
+  assert.ok(source.includes('withOrganizationContextTransaction(candidate.organizationId'));
+  assert.ok(source.includes('tx.digitalReceiptDelivery.findFirst'));
+  assert.ok(source.includes('tx.transactionEmailPreference'));
+  assert.ok(source.includes('tx.collection.findMany'));
+  assert.ok(source.includes('sendEmail({'));
+  assert.ok(!source.includes('prisma.digitalReceiptDelivery'));
+  assert.ok(!source.includes('prisma.collection'));
+});
