@@ -96,7 +96,7 @@ export async function requireMobileOfficer(
       // without upgrading a shared session lock when lastUsedAt is refreshed.
       const organizationLock = await tx.$queryRaw<Array<{ id: string }>>`
         SELECT "id" FROM "Organization"
-        WHERE "id" = ${bootstrap.organizationId} AND "status" = 'Active'
+        WHERE "id" = ${bootstrap.organizationId}
         FOR SHARE
       `;
       if (organizationLock.length !== 1) {
@@ -106,7 +106,6 @@ export async function requireMobileOfficer(
         SELECT "id" FROM "TenantUser"
         WHERE "id" = ${bootstrap.tenantUserId}
           AND "organizationId" = ${bootstrap.organizationId}
-          AND "status" = 'Active'
         FOR SHARE
       `;
       if (officerLock.length !== 1) {
