@@ -5,7 +5,7 @@
 // tab grant are revalidated within an organization-context transaction.
 
 import crypto from 'node:crypto';
-import type { Organization, TenantUser } from '@prisma/client';
+import type { Organization, Prisma, TenantUser } from '@prisma/client';
 import { prisma } from '@/lib/prisma';
 import { withOrganizationContextTransaction } from '@/lib/tenant-context';
 import { hasTabAccess, isOrganizationActive, normalizeDepartmentSlug } from '@/lib/roles';
@@ -58,6 +58,71 @@ export type MobileOfficerContext = {
   org: Organization;
   session: { id: string; expiresAt: Date };
 };
+
+/**
+ * Run tenant-owned mobile API data work only after revalidating the exact
+ * bearer-session row, officer membership, organization lifecycle and tab grant
+ * in the same transaction as the protected reads/writes. The joined rows are
+ * held FOR SHARE through commit so revocation/status changes have a clear
+ * ordering against an in-flight request.
+ */
+export function withMobileOfficerContextTransaction<TResult>(
+  context: MobileOfficerContext,
+  requiredTabs: string | string[] | null,
+  operation: (transaction: Prisma.TransactionClient) => Promise<TResult>
+): Promise<TResult> {
+  if (!context?.session?.id || !context.officer?.id || !context.org?.id ||
+      !context.org?.subdomain) {
+    throw new ApiFailure(401, 'unauthorized', SESSION_ENDED);
+  }
+
+  return withOrganizationContextTransaction(context.org.id, async transaction => {
+    const rows = await transaction.$queryRaw<Array<{
+      officerRole: string;
+      allowedTabs: string;
+      organizationStatus: string;
+      organizationSubdomain: string;
+    }>>`
+      SELECT
+        officer_row."role" AS "officerRole",
+        officer_row."allowedTabs" AS "allowedTabs",
+        organization_row."status" AS "organizationStatus",
+        organization_row."subdomain" AS "organizationSubdomain"
+      FROM "MobileSession" AS session_row
+      INNER JOIN "TenantUser" AS officer_row
+        ON officer_row."id" = session_row."tenantUserId"
+       AND officer_row."organizationId" = session_row."organizationId"
+      INNER JOIN "Organization" AS organization_row
+        ON organization_row."id" = session_row."organizationId"
+      WHERE session_row."id" = ${context.session.id}
+        AND session_row."tenantUserId" = ${context.officer.id}
+        AND session_row."organizationId" = ${context.org.id}
+        AND session_row."revokedAt" IS NULL
+        AND session_row."expiresAt" > CURRENT_TIMESTAMP
+        AND officer_row."status" = 'Active'
+      FOR SHARE OF session_row, officer_row, organization_row
+    `;
+
+    const current = rows[0];
+    if (rows.length !== 1 || !current) {
+      throw new ApiFailure(401, 'unauthorized', SESSION_ENDED);
+    }
+    if (!isOrganizationActive({ status: current.organizationStatus }) ||
+        current.organizationSubdomain !== context.org.subdomain) {
+      throw new ApiFailure(403, 'forbidden', 'This department is no longer active or no longer matches the signed-in organization.');
+    }
+
+    const required = requiredTabs === null
+      ? []
+      : Array.isArray(requiredTabs) ? requiredTabs : [requiredTabs];
+    if (required.length > 0 &&
+        !required.some(tab => hasTabAccess(current.officerRole, current.allowedTabs, tab))) {
+      throw new ApiFailure(403, 'forbidden', 'Your role no longer has access to this.');
+    }
+
+    return operation(transaction);
+  });
+}
 
 type MobileOfficerResolution =
   | { ok: true; context: MobileOfficerContext }
