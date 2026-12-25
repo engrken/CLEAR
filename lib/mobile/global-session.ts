@@ -2,8 +2,8 @@
 // Never infer global privileges from a MobileSession or a client-supplied role.
 import 'server-only';
 import crypto from 'node:crypto';
-import { prisma } from '@/lib/prisma';
-import { GlobalAdminPrincipalContextError, withGlobalAdminContextTransaction, type GlobalAdminTransactionPrincipal } from '@/lib/tenant-context';
+import { findPublicGlobalMobileSessionCandidate, GlobalAdminPrincipalContextError, withGlobalAdminContextTransaction, type GlobalAdminTransactionPrincipal } from '@/lib/tenant-context';
+
 import { ApiFailure } from '@/lib/mobile/http';
 import type { GlobalIdentity } from '@/lib/super-admin';
 
@@ -50,16 +50,10 @@ export async function requireGlobalMobileAdmin(req: Request) {
   const token = bearerToken(req);
   if (!token) throw new ApiFailure(401, 'unauthorized', SESSION_ENDED);
 
-  // Narrow credential bootstrap: token hash selects only the candidate session
-  // and global principal. All authorization and session-state reads/writes below
-  // are repeated inside the dedicated global-admin transaction.
-  const bootstrap = await prisma.globalMobileSession.findUnique({
-    where: { tokenHash: hashToken(token) },
-    select: {
-      id: true, adminEmail: true, globalAdminId: true, globalAdminVersion: true,
-      revokedAt: true, expiresAt: true,
-    },
-  });
+  // The bearer token is hashed before an exact, read-only bootstrap query.
+  // Candidate discovery is not authorization: the source session and global
+  // registry principal are both revalidated again inside the global context.
+  const bootstrap = await findPublicGlobalMobileSessionCandidate(hashToken(token));
   if (!bootstrap || bootstrap.revokedAt || bootstrap.expiresAt <= new Date()) {
     throw new ApiFailure(401, 'unauthorized', SESSION_ENDED);
   }
@@ -72,11 +66,31 @@ export async function requireGlobalMobileAdmin(req: Request) {
     result = await withGlobalAdminContextTransaction(
       principalFromSession(bootstrap),
       async tx => {
-        const record = await tx.globalMobileSession.findUnique({ where: { id: bootstrap.id } });
-        if (!record || record.revokedAt || record.expiresAt <= new Date() ||
-            record.globalAdminId !== bootstrap.globalAdminId ||
-            record.adminEmail.trim().toLowerCase() !== bootstrap.adminEmail.trim().toLowerCase() ||
-            record.globalAdminVersion !== bootstrap.globalAdminVersion) return null;
+        // withGlobalAdminContextTransaction locks/revalidates GlobalSuperAdmin
+        // first. Lock the corresponding bearer session second, matching
+        // revocation and handoff flows and preventing a concurrent revoke from
+        // racing the session authorization/last-used update.
+        const rows = await tx.$queryRaw<Array<{
+          id: string;
+          adminEmail: string;
+          globalAdminId: string;
+          globalAdminVersion: number;
+          expiresAt: Date;
+          lastUsedAt: Date;
+          revokedAt: Date | null;
+        }>>`
+          SELECT "id", "adminEmail", "globalAdminId", "globalAdminVersion",
+                 "expiresAt", "lastUsedAt", "revokedAt"
+          FROM "GlobalMobileSession"
+          WHERE "id" = ${bootstrap.id}
+            AND "globalAdminId" = ${bootstrap.globalAdminId}
+            AND lower("adminEmail") = lower(${bootstrap.adminEmail})
+            AND "globalAdminVersion" = ${bootstrap.globalAdminVersion}
+          FOR SHARE
+        `;
+        const record = rows[0];
+        const now = new Date();
+        if (!record || record.revokedAt || record.expiresAt <= now) return null;
 
         let identity: GlobalIdentity;
         if (record.globalAdminId === 'bootstrap') {
@@ -104,10 +118,15 @@ export async function requireGlobalMobileAdmin(req: Request) {
           };
         }
 
-        if (Date.now() - record.lastUsedAt.getTime() > 5 * 60 * 1000) {
+        if (now.getTime() - record.lastUsedAt.getTime() > 5 * 60 * 1000) {
           await tx.globalMobileSession.updateMany({
-            where: { id: record.id, revokedAt: null, globalAdminVersion: record.globalAdminVersion },
-            data: { lastUsedAt: new Date() },
+            where: {
+              id: record.id,
+              revokedAt: null,
+              globalAdminId: record.globalAdminId,
+              globalAdminVersion: record.globalAdminVersion,
+            },
+            data: { lastUsedAt: now },
           });
         }
         return { identity, session: { id: record.id, expiresAt: record.expiresAt } };
