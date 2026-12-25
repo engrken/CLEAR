@@ -8,6 +8,7 @@ import { randomUUID } from "node:crypto";
 import { Prisma } from "@prisma/client";
 import { getPeriodLedger, toCents } from "../realign/ledger";
 import { assertOpenCollectionPeriod } from "@/lib/academic-period-guard";
+import { financialTenantContextForOfficer, withFinancialContextTransaction } from "@/lib/financial-transaction";
 import { enqueueAccountingNotice, scheduleDigitalReceiptDispatch } from "@/lib/digital-receipts";
 
 function parseMoney(value: unknown): number {
@@ -59,7 +60,7 @@ export async function issueCashAdvance(
   if (returnDate < issued) throw new Error("Expected return cannot precede issuance.");
   const advanceId = `CA-${randomUUID().split("-")[0].toUpperCase()}-${Date.now().toString(36).toUpperCase()}`;
 
-  await prisma.$transaction(async (tx) => {
+  await withFinancialContextTransaction(async (tx) => {
     await assertOpenCollectionPeriod(tx, organization.id, ay, term);
     const ledger = await getPeriodLedger(tx, organization.id, ay, term);
     if (ledger.activeRollover) throw new Error("This term has been carried forward. Reverse its rollover before posting new advances.");
@@ -92,7 +93,11 @@ export async function issueCashAdvance(
       participantRole: "Advance Requestor",
       details: [{label:"Source fund",value:fundSource}, {label:"Purpose",value:purpose || "Not specified"}],
     });
-  }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
+  }, financialTenantContextForOfficer(organization.id, officer, "tab-advances"), {
+    isolationLevel: Prisma.TransactionIsolationLevel.Serializable,
+    timeoutMs: 5000,
+    maxWaitMs: 2000,
+  });
 
   for (const route of ["advances", "realign", "liquidations", "summary", "reports"]) {
     revalidatePath(`/department/${cleanDepartment}/${route}`);
