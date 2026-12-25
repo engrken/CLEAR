@@ -114,3 +114,48 @@ export async function withTransactionLocalDigitalReceiptQueueContext<
     return operation(transaction);
   });
 }
+
+
+/**
+ * Global Super Admin control-plane context. This is distinct from tenant and
+ * worker contexts: it identifies one verified global principal but does not
+ * select or imply membership in any Organization. The application wrapper
+ * must revalidate the principal/version in the same transaction before
+ * protected control-plane operations.
+ */
+export const GLOBAL_ADMIN_CONTEXT_SETTING_NAME = "app.current_global_admin_id" as const;
+
+export async function withTransactionLocalGlobalAdminContext<
+  Tx extends TenantContextTransaction,
+  TResult
+>(
+  runTransaction: TenantContextTransactionRunner<Tx>,
+  globalAdminId: string,
+  operation: (transaction: Tx) => Promise<TResult>
+): Promise<TResult> {
+  const normalizedId = typeof globalAdminId === "string" ? globalAdminId.trim() : "";
+  if (!normalizedId || normalizedId.length > 255) {
+    throw new Error("A valid global administrator identifier is required.");
+  }
+
+  return runTransaction(async transaction => {
+    const configuredRows = await transaction.$queryRawUnsafe<Array<{ global_admin_id: string }>>(
+      "SELECT set_config($1, $2, true) AS global_admin_id",
+      GLOBAL_ADMIN_CONTEXT_SETTING_NAME,
+      normalizedId
+    );
+    if (configuredRows[0]?.global_admin_id !== normalizedId) {
+      throw new Error("PostgreSQL did not confirm the transaction-local global administrator context.");
+    }
+
+    const verificationRows = await transaction.$queryRawUnsafe<Array<{ global_admin_id: string | null }>>(
+      "SELECT current_setting($1, true) AS global_admin_id",
+      GLOBAL_ADMIN_CONTEXT_SETTING_NAME
+    );
+    if (verificationRows[0]?.global_admin_id !== normalizedId) {
+      throw new Error("PostgreSQL did not retain global administrator context in the active transaction.");
+    }
+
+    return operation(transaction);
+  });
+}
