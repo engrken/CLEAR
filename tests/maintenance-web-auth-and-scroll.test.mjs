@@ -186,3 +186,18 @@ test('Entity Admin public login uses exact email, account, token and throttle sc
     'app.current_public_entity_admin_throttle_key',
   ]) assert.ok(core.includes(setting), setting);
 });
+
+
+test('shared organization permission guard resolves tenant slugs read-only and global targets under global context', () => {
+  const guard = read('lib/permissions.ts');
+  const context = read('lib/tenant-context.ts');
+
+  assert.doesNotMatch(guard, /\bprisma\./);
+  assert.ok(guard.includes('findPublicActiveOrganizationAccessCandidate(slug)'));
+  assert.ok(guard.includes('withGlobalAdminContextTransaction('));
+  assert.ok(guard.includes('globalAdminPrincipalFromSession(sessionUser)'));
+  assert.ok(context.includes('findPublicActiveOrganizationAccessCandidate'));
+  const superCheck = guard.indexOf('const isSuper = await isSignedInSuperAdmin(sessionUser)');
+  const globalLookup = guard.indexOf('withGlobalAdminContextTransaction(');
+  assert.ok(superCheck >= 0 && globalLookup > superCheck);
+});
