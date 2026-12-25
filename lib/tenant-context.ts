@@ -144,7 +144,7 @@ export class GlobalAdminPrincipalContextError extends Error {
 export function withGlobalAdminContextTransaction<TResult>(
   principal: GlobalAdminTransactionPrincipal,
   operation: (transaction: Prisma.TransactionClient) => Promise<TResult>,
-  options: { timeoutMs?: number; maxWaitMs?: number } = {}
+  options: { timeoutMs?: number; maxWaitMs?: number; isolationLevel?: Prisma.TransactionIsolationLevel } = {}
 ): Promise<TResult> {
   const id = String(principal?.id || '').trim();
   const email = String(principal?.email || '').trim().toLowerCase();
@@ -159,7 +159,7 @@ export function withGlobalAdminContextTransaction<TResult>(
 
   const runTransaction = <T>(
     callback: (transaction: Prisma.TransactionClient) => Promise<T>
-  ) => prisma.$transaction(callback, { timeout, maxWait });
+  ) => prisma.$transaction(callback, { timeout, maxWait, ...(options.isolationLevel ? { isolationLevel: options.isolationLevel } : {}) });
 
   return withTransactionLocalGlobalAdminContext(
     runTransaction,
