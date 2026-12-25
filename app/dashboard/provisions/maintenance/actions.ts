@@ -52,11 +52,12 @@ function resolveScope(form: FormData): string {
 
 function globalAdminPrincipal(admin: any): GlobalAdminTransactionPrincipal {
   const principal = {
-    id: String(admin?.globalAdminId || admin?.id || '').trim(),
+    id: String(admin?.globalAdminId || '').trim(),
     email: String(admin?.email || '').trim().toLowerCase(),
-    sessionVersion: Number(admin?.globalAdminVersion ?? 1),
+    sessionVersion: admin?.globalAdminVersion,
   };
-  if (!principal.id || !principal.email || !Number.isSafeInteger(principal.sessionVersion)) {
+  if (!principal.id || !principal.email ||
+      !Number.isSafeInteger(principal.sessionVersion) || principal.sessionVersion < 1) {
     throw new Error('Verified Global Super Admin identity is required.');
   }
   return principal;
