@@ -1,24 +1,25 @@
 import Link from 'next/link';
 import { redirect } from 'next/navigation';
-import { prisma } from '@/lib/prisma';
 import { requireSuperAdmin } from '@/lib/permissions';
+import { globalAdminPrincipalFromSession, withGlobalAdminContextTransaction } from '@/lib/tenant-context';
 import { GlobalAdminManager } from '../GlobalAdminManager';
 
 export const dynamic = 'force-dynamic';
 
 export default async function GlobalAdministratorsPage() {
-  let actorEmail: string;
+  let principal;
   try {
     const admin = await requireSuperAdmin();
-    actorEmail = String(admin.email || '').trim().toLowerCase();
+    principal = globalAdminPrincipalFromSession(admin);
   } catch {
     redirect('/dashboard');
   }
-  const accounts = await prisma.globalSuperAdmin.findMany({
+  const actorEmail = principal.email;
+  const accounts = await withGlobalAdminContextTransaction(principal, tx => tx.globalSuperAdmin.findMany({
     orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
     select: { id: true, email: true, fullName: true, status: true, invitedBy: true,
       invitationExpiresAt: true, lastLoginAt: true, activatedAt: true, createdAt: true },
-  });
+  }));
 
   return <main className="container-fluid p-4 p-md-5" style={{ maxWidth: 1300, color: '#f8fafc' }}>
     <nav className="d-flex flex-wrap align-items-center gap-3 mb-3" aria-label="Global administration">
