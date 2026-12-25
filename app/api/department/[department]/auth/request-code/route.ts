@@ -26,7 +26,7 @@ export async function POST(request: NextRequest, { params }: Context) {
 
     const body = parsedBody as Record<string, unknown>;
     const email = typeof body.email === 'string' ? body.email.trim().toLowerCase() : '';
-    if (email.length > 254 || !/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(email)) {
+    if (email.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
       return reply({ success: false, message: 'Enter a valid email address.' }, 400);
     }
 
