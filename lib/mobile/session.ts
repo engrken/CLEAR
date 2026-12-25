@@ -98,7 +98,7 @@ export async function requireMobileOfficer(
 
   const resolution = await withOrganizationContextTransaction(
     bootstrap.organizationId,
-    async tx: Promise<MobileOfficerResolution> => {
+    async (tx): Promise<MobileOfficerResolution> => {
       const session = await tx.mobileSession.findFirst({
         where: {
           id: bootstrap.id,

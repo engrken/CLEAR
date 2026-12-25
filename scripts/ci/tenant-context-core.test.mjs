@@ -156,5 +156,7 @@ test('mobile bearer session bootstrap is narrow and membership is revalidated in
   assert.ok(source.includes('tx.tenantUser'));
   assert.ok(source.includes('tx.organization'));
   assert.ok(source.includes('hasTabAccess(officer.role, officer.allowedTabs, tab)'));
-  assert.ok(!source.includes('include: { TenantUser: true, Organization: true }')); // included only in transaction lookup
+  const transactionLookup = source.indexOf('tx.mobileSession.findFirst');
+  const relationInclude = source.indexOf('include: { TenantUser: true, Organization: true }');
+  assert.ok(transactionLookup >= 0 && relationInclude > transactionLookup);
 });
