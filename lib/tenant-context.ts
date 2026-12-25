@@ -121,6 +121,86 @@ export function withDigitalReceiptQueueContextTransaction<TResult>(
 }
 
 
+export type OrganizationGroupTransactionPrincipal = {
+  organizationId: string;
+  tenantUserId: string;
+  email: string;
+};
+
+export class OrganizationGroupPrincipalContextError extends Error {
+  constructor() {
+    super('The active organization administrator or shared group scope is no longer valid.');
+    this.name = 'OrganizationGroupPrincipalContextError';
+  }
+}
+
+/**
+ * Read-only shared-school-group query capability for the Entity Portal.
+ * The organization context is set first; the authenticated active admin and
+ * their current Organization.schoolGroup are then reloaded from the database.
+ * Only that DB-derived group is installed as app.current_organization_group.
+ *
+ * The PostgreSQL transaction is explicitly READ ONLY. This is not a global
+ * admin capability and must not be used for writes or to accept a client-
+ * supplied group name. RLS group policies still require separate review.
+ */
+export function withOrganizationGroupContextTransaction<TResult>(
+  principal: OrganizationGroupTransactionPrincipal,
+  operation: (transaction: Prisma.TransactionClient, schoolGroup: string) => Promise<TResult>
+): Promise<TResult> {
+  const organizationId = String(principal?.organizationId || '').trim();
+  const tenantUserId = String(principal?.tenantUserId || '').trim();
+  const email = String(principal?.email || '').trim().toLowerCase();
+  if (!organizationId || !tenantUserId || !email) {
+    throw new OrganizationGroupPrincipalContextError();
+  }
+
+  return prisma.$transaction(async tx => {
+    await tx.$executeRawUnsafe('SET TRANSACTION READ ONLY');
+    return withTransactionLocalTenantContext<Prisma.TransactionClient, TResult>(
+      async callback => callback(tx),
+      organizationId,
+      TENANT_CONTEXT_SETTING_NAMES.organization,
+      async organizationTransaction => {
+        const member = await organizationTransaction.tenantUser.findFirst({
+          where: {
+            id: tenantUserId,
+            organizationId,
+            email: { equals: email, mode: 'insensitive' },
+            status: 'Active',
+          },
+          select: {
+            id: true,
+            role: true,
+            organization: {
+              select: { id: true, status: true, schoolGroup: true },
+            },
+          },
+        });
+        if (!member || member.organization.id !== organizationId ||
+            String(member.organization.status || '').toLowerCase() !== 'active' ||
+            !['admin', 'administrator'].includes(String(member.role).trim().toLowerCase())) {
+          throw new OrganizationGroupPrincipalContextError();
+        }
+
+        const schoolGroup = String(member.organization.schoolGroup || 'default-school')
+          .trim()
+          .toLowerCase();
+        if (!schoolGroup || schoolGroup.length > 255) {
+          throw new OrganizationGroupPrincipalContextError();
+        }
+
+        return withTransactionLocalTenantContext<Prisma.TransactionClient, TResult>(
+          async callback => callback(organizationTransaction),
+          schoolGroup,
+          TENANT_CONTEXT_SETTING_NAMES.organizationGroup,
+          scopedTransaction => operation(scopedTransaction, schoolGroup)
+        );
+      }
+    );
+  }, TENANT_TRANSACTION_OPTIONS);
+}
+
 export type GlobalAdminTransactionPrincipal = {
   id: string;
   email: string;
