@@ -200,6 +200,111 @@ export function withOrganizationGroupContextTransaction<TResult>(
   }, TENANT_TRANSACTION_OPTIONS);
 }
 
+export type VerifiedPublicOrganizationRegistrationPrincipal = {
+  registrationId: string;
+  verifiedAt: Date;
+};
+
+export type VerifiedPublicOrganizationRegistration = {
+  id: string;
+  organizationName: string;
+  subdomain: string;
+  type: string;
+  adminName: string;
+  adminEmail: string;
+  academicYear: string;
+  calendarMode: string;
+  verifiedAt: Date;
+  expiresAt: Date;
+  attempts: number;
+};
+
+export class PublicOrganizationRegistrationContextError extends Error {
+  constructor() {
+    super('The verified public organization registration is expired, already consumed, or no longer matches its claim.');
+    this.name = 'PublicOrganizationRegistrationContextError';
+  }
+}
+
+/**
+ * Dedicated one-use provisioning scope for a registration that has already
+ * passed the public email-code challenge. This is not a Global Super Admin
+ * identity and cannot be used for general platform reads.
+ *
+ * The transaction-local GUC is installed before the registration row is
+ * locked and revalidated. The row remains locked through provisioning so a
+ * concurrent claim/reset cannot race with the organization creation.
+ */
+export function withVerifiedPublicOrganizationRegistrationTransaction<TResult>(
+  principal: VerifiedPublicOrganizationRegistrationPrincipal,
+  operation: (
+    transaction: Prisma.TransactionClient,
+    registration: VerifiedPublicOrganizationRegistration
+  ) => Promise<TResult>,
+  options: {
+    timeoutMs?: number;
+    maxWaitMs?: number;
+    isolationLevel?: Prisma.TransactionIsolationLevel;
+  } = {}
+): Promise<TResult> {
+  const registrationId = String(principal?.registrationId || '').trim();
+  const verifiedAt = principal?.verifiedAt;
+  const timeout = options.timeoutMs ?? 20_000;
+  const maxWait = options.maxWaitMs ?? 5_000;
+  const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+  if (process.env.PUBLIC_ORG_REGISTRATION_ENABLED !== 'true' ||
+      !uuidPattern.test(registrationId) ||
+      !(verifiedAt instanceof Date) || !Number.isFinite(verifiedAt.getTime()) ||
+      !Number.isInteger(timeout) || timeout < 1_000 || timeout > 90_000 ||
+      !Number.isInteger(maxWait) || maxWait < 1_000 || maxWait > 30_000) {
+    throw new PublicOrganizationRegistrationContextError();
+  }
+
+  return prisma.$transaction(async tx =>
+    withTransactionLocalTenantContext<Prisma.TransactionClient, TResult>(
+      async callback => callback(tx),
+      registrationId,
+      TENANT_CONTEXT_SETTING_NAMES.publicOrganizationRegistration,
+      async contextualTx => {
+        const locked = await contextualTx.$queryRawUnsafe<Array<{ id: string }>>(
+          'SELECT "id" FROM "PublicOrganizationRegistration" WHERE "id" = $1 AND "verifiedAt" = $2 AND "expiresAt" > NOW() AND "attempts" <= 5 FOR SHARE',
+          registrationId,
+          verifiedAt
+        );
+        if (locked.length !== 1) throw new PublicOrganizationRegistrationContextError();
+
+        const registration = await contextualTx.publicOrganizationRegistration.findUnique({
+          where: { id: registrationId },
+          select: {
+            id: true,
+            organizationName: true,
+            subdomain: true,
+            type: true,
+            adminName: true,
+            adminEmail: true,
+            academicYear: true,
+            calendarMode: true,
+            verifiedAt: true,
+            expiresAt: true,
+            attempts: true,
+          },
+        });
+        if (!registration || !registration.verifiedAt ||
+            registration.verifiedAt.getTime() !== verifiedAt.getTime() ||
+            registration.expiresAt <= new Date() || registration.attempts > 5) {
+          throw new PublicOrganizationRegistrationContextError();
+        }
+        return operation(contextualTx, registration as VerifiedPublicOrganizationRegistration);
+      }
+    ),
+    {
+      timeout,
+      maxWait,
+      isolationLevel: options.isolationLevel ?? Prisma.TransactionIsolationLevel.Serializable,
+    }
+  );
+}
+
 export type GlobalAdminTransactionPrincipal = {
   id: string;
   email: string;
