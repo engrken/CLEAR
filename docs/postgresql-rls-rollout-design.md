@@ -5,7 +5,13 @@
 
 ## Why this is a staged change
 
-The current schema has 28 models with a direct `organizationId` column. These include student/enrollment records, tenant users and mobile sessions, finance and remittance records, audits/system logs, payment requests, period transitions, settlement links/events, receipt delivery preferences, and mobile handoff records.
+The current schema has 28 models with a direct `organizationId` column.
+
+**Schema-scan list (not yet a complete raw-SQL/job inventory):**
+
+`AcademicPeriodConfig`, `AcademicPeriodTransition`, `ArrearPaymentLink`, `Audit`, `CashAdvance`, `CashierRemittance`, `Collection`, `CollectionSetup`, `Collectible`, `DigitalReceiptDelivery`, `Enrollment`, `ExpenseItem`, `Fund`, `FundRealignment`, `FundTransfer`, `MobileSession`, `MobileWebHandoff`, `OfficerPagePresence`, `OnlineRemittance`, `PaymentRequest`, `Penalty`, `PenaltySettlementEvent`, `Signatory`, `Student`, `SystemLog`, `TenantUser`, `TransactionEmailPreference`, and `VoidTransaction`.
+
+Some of these rows may have an indirect organization relationship or special lifecycle semantics (for example, payments and mobile handoffs). Before assigning policies, inspect each model's foreign keys, the live physical table definition, and whether a query intentionally spans organizations. Models without a trustworthy direct tenant key need a reviewed tenant key/composite-FK strategy rather than an improvised policy. These include student/enrollment records, tenant users and mobile sessions, finance and remittance records, audits/system logs, payment requests, period transitions, settlement links/events, receipt delivery preferences, and mobile handoff records.
 
 The current `lib/tenant.ts` helper uses a Prisma query extension to add `organizationId` predicates for a subset of models. Its own header correctly says that it does not cover raw SQL, nested relation writes, or every tenant-owned model. Many application call sites also use the shared Prisma client directly. Enabling RLS before transaction context is propagated to every tenant query would therefore fail closed in unexpected parts of the application.
 
