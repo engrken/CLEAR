@@ -43,11 +43,8 @@ async function authorize(department: string) {
   const cleanDepartment = textValue(department).toLowerCase();
   if (!cleanDepartment) throw new Error("Department is required.");
   const officer = await requireTabAccess("tab-transfer", cleanDepartment);
-  const organization = await prisma.organization.findUnique({
-    where: { subdomain: cleanDepartment },
-    select: { id: true },
-  });
-  if (!organization) throw new Error("Department not found.");
+  const organization = { id: String(officer.organizationId || "").trim() };
+  if (!organization.id) throw new Error("Department not found.");
   const actor = String((officer as any).fullName || officer.name || officer.email || "Authorized Officer");
   return { cleanDepartment, orgId: organization.id, actor, officer };
 }
