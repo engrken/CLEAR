@@ -1,5 +1,4 @@
 
-import { moneyNumber } from "@/lib/money-precision";
 import { createHash } from "node:crypto";
 import { parseClearAccountingDate } from '@/lib/clear-timezone';
 
@@ -8,7 +7,6 @@ import { enqueuePaymentReceipt, scheduleDigitalReceiptDispatch } from "@/lib/dig
 import { revalidatePath } from "next/cache";
 import { financialTenantContextForOfficer, withFinancialTransaction } from "@/lib/financial-transaction";
 import { allocateOfficialReceiptNumber, lockReceiptNumber } from "@/lib/receipt-number";
-import { summarizeValidCollectionCredits } from "@/lib/collection-payment-preview.mjs";
 import { getPeriodLedger, toCents } from "@/app/department/[department]/(protected)/realign/ledger";
 import { applyPaymentToStudentCollectibles } from "@/app/department/[department]/(protected)/collectibles/due-link";
 import { PENALTY_FUND_NAME } from "@/lib/penalty-fund";
@@ -29,12 +27,6 @@ function money(value: unknown, label: string): number {
 function dateOnly(value: string): Date {
   try { return parseClearAccountingDate(value); }
   catch { throw new Error("Invalid payment date."); }
-}
-
-function escapeHtml(value: unknown): string {
-  return String(value ?? "").replace(/[&<>"']/g, (c) => ({
-    "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;",
-  }[c] || c));
 }
 
 export async function postAuthorizedPayment(
