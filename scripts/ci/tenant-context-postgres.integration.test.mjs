@@ -37,6 +37,12 @@ test('transaction-local organization context enforces synthetic RLS and clears o
     globalAdminId,
     operation
   );
+  const withPublicRegistration = (registrationId, operation) => withTransactionLocalTenantContext(
+    runTransaction,
+    registrationId,
+    TENANT_CONTEXT_SETTING_NAMES.publicOrganizationRegistration,
+    operation
+  );
 
   try {
     await prisma.$transaction(async transaction => {
@@ -71,6 +77,21 @@ test('transaction-local organization context enforces synthetic RLS and clears o
       await transaction.$executeRawUnsafe('ALTER TABLE global_admin_context_probe FORCE ROW LEVEL SECURITY');
       await transaction.$executeRawUnsafe(
         "CREATE POLICY global_admin_context_probe_isolation ON global_admin_context_probe USING (admin_id = NULLIF(current_setting('app.current_global_admin_id', true), ''))"
+      );
+
+      await transaction.$executeRawUnsafe(
+        'CREATE TEMP TABLE public_registration_context_probe (registration_id text NOT NULL, payload text NOT NULL) ON COMMIT PRESERVE ROWS'
+      );
+      await transaction.$executeRawUnsafe(
+        "INSERT INTO pg_temp.public_registration_context_probe (registration_id, payload) VALUES ('registration-a', 'A tenant registration'), ('registration-b', 'B tenant registration')"
+      );
+      await transaction.$executeRawUnsafe(
+        'GRANT SELECT, INSERT ON public_registration_context_probe TO clear_tenant_context_runtime_test'
+      );
+      await transaction.$executeRawUnsafe('ALTER TABLE pg_temp.public_registration_context_probe ENABLE ROW LEVEL SECURITY');
+      await transaction.$executeRawUnsafe('ALTER TABLE pg_temp.public_registration_context_probe FORCE ROW LEVEL SECURITY');
+      await transaction.$executeRawUnsafe(
+        "CREATE POLICY public_registration_context_probe_isolation ON pg_temp.public_registration_context_probe USING (registration_id = NULLIF(current_setting('app.current_public_organization_registration_id', true), '')) WITH CHECK (registration_id = NULLIF(current_setting('app.current_public_organization_registration_id', true), ''))"
       );
 
       await transaction.$executeRawUnsafe('DROP TABLE IF EXISTS public.organization_group_context_probe');
@@ -157,6 +178,51 @@ test('transaction-local organization context enforces synthetic RLS and clears o
     assert.deepEqual(unscoped.rows, [], 'Missing organization context must expose no rows under the synthetic RLS policy.');
     assert.ok(unscoped.tenantId === null || unscoped.tenantId === '',
       'Transaction-local organization context must not leak into the next pooled transaction.');
+
+    const readForPublicRegistration = async registrationId => withPublicRegistration(registrationId, async transaction => {
+      await transaction.$executeRawUnsafe('SET LOCAL ROLE clear_tenant_context_runtime_test');
+      const rows = await transaction.$queryRawUnsafe(
+        'SELECT registration_id, payload FROM pg_temp.public_registration_context_probe ORDER BY registration_id'
+      );
+      const [backend] = await transaction.$queryRawUnsafe('SELECT pg_backend_pid() AS backend_pid');
+      return { rows, backendPid: Number(backend.backend_pid) };
+    });
+    const registrationA = await readForPublicRegistration('registration-a');
+    const registrationB = await readForPublicRegistration('registration-b');
+    assert.deepEqual(registrationA.rows.map(row => row.registration_id), ['registration-a']);
+    assert.deepEqual(registrationB.rows.map(row => row.registration_id), ['registration-b']);
+    assert.equal(registrationA.backendPid, registrationB.backendPid,
+      'Public-registration GUC must isolate one-use provisioning transactions on the same pooled backend.');
+
+    await withPublicRegistration('registration-a', async transaction => {
+      await transaction.$executeRawUnsafe('SET LOCAL ROLE clear_tenant_context_runtime_test');
+      await transaction.$executeRawUnsafe(
+        'INSERT INTO pg_temp.public_registration_context_probe (registration_id, payload) VALUES ($1, $2)',
+        'registration-a',
+        'allowed registration-scoped write'
+      );
+      await assert.rejects(transaction.$executeRawUnsafe(
+        'INSERT INTO pg_temp.public_registration_context_probe (registration_id, payload) VALUES ($1, $2)',
+        'registration-b',
+        'cross-registration write must fail'
+      ));
+    });
+
+    const unscopedRegistration = await prisma.$transaction(async transaction => {
+      await transaction.$executeRawUnsafe('SET LOCAL ROLE clear_tenant_context_runtime_test');
+      const rows = await transaction.$queryRawUnsafe(
+        'SELECT registration_id FROM pg_temp.public_registration_context_probe ORDER BY registration_id'
+      );
+      const [setting] = await transaction.$queryRawUnsafe(
+        'SELECT current_setting($1, true) AS registration_id',
+        TENANT_CONTEXT_SETTING_NAMES.publicOrganizationRegistration
+      );
+      return { rows, registrationId: setting.registration_id };
+    });
+    assert.deepEqual(unscopedRegistration.rows, [],
+      'Missing public-registration context must expose no rows under the synthetic RLS policy.');
+    assert.ok(unscopedRegistration.registrationId === null || unscopedRegistration.registrationId === '',
+      'Public-registration context must not leak to the next pooled transaction.');
 
     const readForGlobalAdmin = async globalAdminId => withGlobalAdmin(globalAdminId, async transaction => {
       await transaction.$executeRawUnsafe('SET LOCAL ROLE clear_tenant_context_runtime_test');
