@@ -416,19 +416,9 @@ export async function submitOnlineRemittance(
   if (!isPng && !isJpeg && !isWebp) throw new Error("File is not a valid PNG, JPEG, or WebP image.");
   if (!targetStudentId) throw new Error("Student ID is required.");
 
-  // =========================================================
-  // 4. STUDENT EXISTENCE CHECK IN ORGANIZATION ROSTER
-  // =========================================================
-  const studentExists = await prisma.student.findFirst({
-    where: {
-      organizationId: orgId,
-      studentId: { equals: targetStudentId, mode: 'insensitive' },
-    },
-  });
-
-  if (!studentExists) {
-    throw new Error(`Student ID "${targetStudentId}" is not registered under this department. Please verify your student ID.`);
-  }
+  // Student ownership is resolved inside the same tenant transaction as the
+  // pending-remittance insert. Do not trust a roster lookup performed before
+  // the transaction when persisting this scalar Student reference.
 
   const submissionId = generateReference("SUB");
 
@@ -436,6 +426,17 @@ export async function submitOnlineRemittance(
   // transaction. Parallel requests for one channel/reference can no longer
   // both pass the check and write duplicate Pending submissions.
   await withFinancialTransaction(async (tx) => {
+    const student = await tx.student.findFirst({
+      where: {
+        organizationId: orgId,
+        studentId: { equals: targetStudentId, mode: 'insensitive' },
+      },
+      select: { id: true, studentId: true, fullName: true },
+    });
+    if (!student) {
+      throw new Error(`Student ID "${targetStudentId}" is not registered under this department. Please verify your student ID.`);
+    }
+
     await assertOpenCollectionPeriod(tx, orgId, data.ay, data.term);
     const ledger = await getPeriodLedger(tx, orgId, data.ay, data.term);
     if (ledger.activeRollover) {
@@ -469,8 +470,8 @@ export async function submitOnlineRemittance(
         submissionId,
         academicYear: data.ay,
         term: data.term,
-        studentId: targetStudentId,
-        studentName: studentExists.fullName,
+        studentId: student.studentId,
+        studentName: student.fullName,
         studentEmail: cleanEmail,
         paymentChannel,
         referenceNumber,
@@ -490,7 +491,7 @@ export async function submitOnlineRemittance(
         organizationId: orgId,
         user: "Public Submission",
         action: "SUBMIT_REMITTANCE",
-        details: `Received ₱${amount.toFixed(2)} online payment proof from registered student ${studentExists.studentId} via ${paymentChannel}.`,
+        details: `Received ₱${amount.toFixed(2)} online payment proof from registered student ${student.studentId} via ${paymentChannel}.`,
       },
     });
   }, { tenantContext: { organizationId: orgId, authority: { kind: "public" } } });
