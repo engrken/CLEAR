@@ -69,7 +69,7 @@ If financial discrepancies cannot be reconciled, keep the impacted write path di
 
 ## 6. Audit-log integrity and evidence
 
-The current Production global-admin audit table has not yet received the proposed hash-chain migration. The unmerged branch `security/global-admin-audit-integrity` adds sequential SHA-256 hashes and database mutation triggers, but no claim of Production tamper resistance is made until that migration is reviewed, tested and deployed. Even after deployment, a valid prefix of the chain still verifies: detecting deletion of the latest suffix requires an independently retained external anchor (for example, a separately controlled immutable log or signed periodic checkpoint).
+The current Production global-admin audit table has not yet received the proposed hash-chain migration. The unmerged branch `security/global-admin-audit-integrity` adds sequential SHA-256 hashes and database mutation triggers, but no claim of Production tamper resistance is made until that migration is reviewed, tested and deployed.
 
 During an incident:
 - Export the relevant GlobalAdminAudit and SystemLog rows read-only, including primary keys and database timestamps.
@@ -108,3 +108,14 @@ A successful homepage or API health response does not establish financial correc
 - Independent object-storage access to confirm active buckets, lifecycle, versioning/retention and restore capability.
 - A recurring non-finalizing Neon recovery rehearsal and synthetic object restore with evidence.
 - Review and controlled release of the global-admin audit-chain and PostgreSQL RLS workstreams.
+
+
+### Audit-chain validation
+
+The manual-only workflow `.github/workflows/global-admin-audit-postgres.yml` provisions a fresh PostgreSQL 16 service, applies the full migration history, and exercises:
+- TypeScript/SQL SHA-256 parity for application-generated appends.
+- Concurrent append serialization through the advisory transaction lock.
+- Compatibility with an older-style SQL insert that omits the new chain fields.
+- Rejection of ordinary update, delete and truncate operations.
+
+The workflow has not been dispatched. It uses only its disposable service database and has no Production credentials.

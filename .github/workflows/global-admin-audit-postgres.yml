@@ -1,0 +1,49 @@
+name: CLEAR global-admin audit integrity (disposable PostgreSQL)
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  verify-audit-integrity:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: clear_ci
+          POSTGRES_PASSWORD: clear_ci
+          POSTGRES_DB: clear_security_ci
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U clear_ci -d clear_security_ci"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      CI: "true"
+      CLEAR_AUDIT_TEST_ENABLED: "1"
+      DATABASE_URL: postgresql://clear_ci:clear_ci@127.0.0.1:5432/clear_security_ci?schema=public
+      NEXT_TELEMETRY_DISABLED: "1"
+    steps:
+      - name: Check out source without persisted Git credentials
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - name: Set up Node.js 24
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: "24"
+          cache: npm
+      - name: Install locked dependencies
+        run: npm ci --ignore-scripts --no-audit --no-fund
+      - name: Generate Prisma Client
+        run: npx prisma generate
+      - name: Apply migration history to disposable PostgreSQL
+        run: npx prisma migrate deploy
+      - name: Verify hash parity, concurrent appends, legacy inserts and append-only triggers
+        run: npm run test:global-admin-audit-postgres
