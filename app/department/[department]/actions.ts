@@ -9,6 +9,7 @@ import { revalidatePath } from 'next/cache';
 import { auth } from '@/auth';
 import { logSystemAction } from '@/lib/logger';
 import { requireTabAccess, isReservedGlobalAdminEmail } from '@/lib/permissions';
+import { financialTenantContextForOfficer, withFinancialContextTransaction } from '@/lib/financial-transaction';
 import { verifyGlobalAdminSession } from '@/lib/super-admin';
 import { assertTenantSessionScope } from '@/lib/tenant-session-scope';
 import { money as roundMoney } from '@/lib/utils';
@@ -97,6 +98,9 @@ async function requireOrganizationAccess(organizationId: string) {
       email,
       role: 'SuperAdmin',
       status: 'Active',
+      isSuper: true,
+      globalAdminId: sessionUser?.globalAdminId || null,
+      globalAdminVersion: sessionUser?.globalAdminVersion || null,
     };
   }
 
@@ -460,82 +464,24 @@ export async function getDepartmentFinancials(
 ) {
   await requireOrganizationAccess(organizationId);
 
-  const [
-    collections,
-    audits,
-    cashAdvances,
-    explicitCollectibles,
-    initialFunds,
-    students,
-    enrollments,
-    collectionSetups,
-    cashierRecords,
-  ] = await Promise.all([
-    prisma.collection.findMany({
-      where: { organizationId, academicYear: ay, term },
-      include: {
-        student: {
-          select: {
-            id: true,
-            studentId: true,
-            fullName: true,
-          },
-        },
-      },
-    }),
-
-    prisma.audit.findMany({
-      where: { organizationId, academicYear: ay, term },
-    }),
-
-    prisma.cashAdvance.findMany({
-      where: { organizationId, academicYear: ay, term },
-      orderBy: { dateIssued: 'desc' },
-    }),
-
-    prisma.collectible.findMany({
-      where: { organizationId, academicYear: ay, term },
-    }),
-
-    prisma.fund.findMany({
-      where: { organizationId, academicYear: ay, term },
-    }),
-
-    prisma.student.findMany({
-      where: { organizationId },
-      // Financial summaries only match student identifiers and names.
-      // Do not transfer the full roster (including email) on each request.
-      select: { id: true, studentId: true, fullName: true },
-    }),
-
-    prisma.enrollment.findMany({
-      where: { organizationId, academicYear: ay, term },
-      include: {
-        student: {
-          select: {
-            id: true,
-            studentId: true,
-            fullName: true,
-          },
-        },
-      },
-    }),
-
-    prisma.collectionSetup.findMany({
-      where: { organizationId, academicYear: ay, term },
-      // Stable order determines deterministic tie-breaking for legacy cents.
-      orderBy: { id: 'asc' },
-    }),
-
-    prisma.cashierRemittance.findMany({
-      where: {
-        organizationId,
-        academicYear: ay,
-        term,
-        status: 'Remitted',
-      },
-    }),
-  ]);
+  const [collections, audits, cashAdvances, explicitCollectibles, initialFunds, students, enrollments, collectionSetups, cashierRecords] =
+    await withFinancialContextTransaction(tx => Promise.all([
+      tx.collection.findMany({
+            where: { organizationId, academicYear: ay, term },
+            include: { student: { select: { id: true, studentId: true, fullName: true } } },
+          }),
+      tx.audit.findMany({ where: { organizationId, academicYear: ay, term } }),
+      tx.cashAdvance.findMany({ where: { organizationId, academicYear: ay, term }, orderBy: { dateIssued: 'desc' } }),
+      tx.collectible.findMany({ where: { organizationId, academicYear: ay, term } }),
+      tx.fund.findMany({ where: { organizationId, academicYear: ay, term } }),
+      tx.student.findMany({ where: { organizationId }, select: { id: true, studentId: true, fullName: true } }),
+      tx.enrollment.findMany({
+            where: { organizationId, academicYear: ay, term },
+            include: { student: { select: { id: true, studentId: true, fullName: true } } },
+          }),
+      tx.collectionSetup.findMany({ where: { organizationId, academicYear: ay, term }, orderBy: { id: 'asc' } }),
+      tx.cashierRemittance.findMany({ where: { organizationId, academicYear: ay, term, status: 'Remitted' } })
+    ]), financialTenantContextForOfficer(organizationId, access, "tab-overview"));
 
   // 1. SAFEKEEPING MATH
 
