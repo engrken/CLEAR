@@ -3,7 +3,6 @@
 import { isValidClearAccountingDate } from "@/lib/clear-timezone";
 
 import { Prisma } from "@prisma/client";
-import { prisma } from "@/lib/prisma";
 import { requireTabAccess } from "@/lib/permissions";
 import { financialTenantContextForOfficer, withFinancialContextTransaction } from "@/lib/financial-transaction";
 import { revalidatePath } from "next/cache";
@@ -26,13 +25,10 @@ async function context(department: string) {
     throw new Error("Invalid department identifier.");
   }
   const officer = await requireTabAccess("tab-collectibles", slug);
-  const org = await prisma.organization.findUnique({
-    where: { subdomain: slug },
-    select: { id: true },
-  });
-  if (!org) throw new Error("Department not found.");
+  const organizationId = String(officer.organizationId || "").trim();
+  if (!organizationId) throw new Error("Department not found.");
   return {
-    slug, organizationId: org.id,
+    slug, organizationId,
     officerName: String(officer.fullName || officer.name || officer.email || "Officer"),
     officerIdentity: officer,
   };
