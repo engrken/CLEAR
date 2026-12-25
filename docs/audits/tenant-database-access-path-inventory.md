@@ -266,6 +266,12 @@ These additions still do not complete all 73 API routes, all 26 action modules, 
 These changes remove the earlier root-Prisma backup/restore worker gap. Remaining global/control-plane work includes tenant provisioning, maintenance, Global Super Admin lifecycle/session operations, and the full route/raw-SQL/nested-write inventory.
 
 
+## 12. Public registration provisioning context (2026-12-25; source/CI only)
+
+The public organization registration verification route has its own one-use provisioning capability. After the email-code proof is checked and the registration row is marked verified, the route passes only the registration ID and the server-held `verifiedAt` timestamp to the provisioning core. The separate `withVerifiedPublicOrganizationRegistrationTransaction` sets `app.current_public_organization_registration_id`, locks the matching registration row with `FOR SHARE`, and checks the exact verifiedAt, expiry, attempt limit and feature gate before creating the tenant and its first owner. The core also compares submitted organization name, subdomain, entity type, admin name/email, academic year and calendar mode to the locked row, and restricts this authority to `PUBLIC_VERIFIED_REGISTRATION` / Freemium defaults.
+
+This is not a Global Super Admin session, does not grant general platform reads, and cannot be used by ordinary authenticated tenant callers. A separate disposable PostgreSQL forced-RLS fixture verifies two-registration isolation, same-registration write success, cross-registration write denial, missing-context denial and pool cleanup. Future RLS must grant this context only the narrow registration-to-new-tenant/initial-owner operations, including a minimal reserved-global-admin email collision lookup; it must not become a general tenant or global bypass.
+
 ## 11. Global control-plane context adoption (2026-12-25; source/CI only)
 
 The branch now has a separate transaction scope for Global Super Admin. `withGlobalAdminContextTransaction` installs/verifies `app.current_global_admin_id` with bound values and checks the principal on the same transaction client. Database-backed admin rows are reselected with `FOR SHARE`, then email, active status and `sessionVersion` are verified while the row lock is held through commit. The bootstrap principal is accepted only while the explicit bootstrap switch and configured super-admin email both remain valid. `globalAdminPrincipalFromSession` rejects missing global IDs or missing/invalid version claims; it does not fall back to a generic user ID or invented version.
