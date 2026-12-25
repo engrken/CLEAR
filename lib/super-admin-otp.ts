@@ -74,7 +74,7 @@ async function findEligibleIdentity(email: string, digest: string): Promise<Glob
     };
   }
 
-  const candidate = await findPublicGlobalAdminOtpIdentityCandidate(email, digest);
+  const candidate = await findPublicGlobalAdminOtpIdentityCandidate(email);
   if (!candidate) return null;
   return {
     id: candidate.id,
@@ -127,7 +127,7 @@ export async function issueSuperAdminOtp(email: string) {
   const sendThrottleKey = sendKey(digest);
 
   const issued = await withPublicGlobalAdminOtpContextTransaction(
-    { purpose: 'issue', emailHash: digest, adminId: identity.id },
+    { purpose: 'issue', email: e, emailHash: digest, adminId: identity.id },
     async transaction => {
       if (!(await isIdentityStillEligible(transaction, identity, e, now))) {
         return { sent: false, reason: 'ineligible' as const };
@@ -219,7 +219,7 @@ export async function issueSuperAdminOtp(email: string) {
     console.error('[admin-otp] delivery failure (details suppressed)');
     try {
       await withPublicGlobalAdminOtpContextTransaction(
-        { purpose: 'delivery-cleanup', emailHash: digest, adminId: identity.id },
+        { purpose: 'delivery-cleanup', email: e, emailHash: digest, adminId: identity.id },
         transaction => withPublicGlobalAdminOtpTokenContextInTransaction(
           transaction,
           id,
@@ -253,6 +253,7 @@ export async function verifySuperAdminOtp(
   const key = guessKey(digest);
   const now = new Date();
   const preflight = await findPublicGlobalAdminOtpTokenCandidate({
+    email: e,
     emailHash: digest,
     adminId: identity.id,
     identifier: id
@@ -260,7 +261,7 @@ export async function verifySuperAdminOtp(
   if (!preflight || preflight.expires <= now) return { ok: false, message: FAIL };
 
   const outcome = await withPublicGlobalAdminOtpContextTransaction(
-    { purpose: 'verify', emailHash: digest, adminId: identity.id },
+    { purpose: 'verify', email: e, emailHash: digest, adminId: identity.id },
     transaction => withPublicGlobalAdminOtpThrottleContextInTransaction(
       transaction,
       key,
