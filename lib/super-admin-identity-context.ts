@@ -118,17 +118,21 @@ export async function findPublicReservedGlobalAdminEmails(
   return prisma.$transaction(async transaction => {
     await transaction.$executeRawUnsafe('SET TRANSACTION READ ONLY');
     const reserved: string[] = [];
-    for (const email of normalizedEmails) {
-      const candidate = await withTransactionLocalTenantContext<Prisma.TransactionClient, { email: string } | null>(
+    // Keep the transaction-local JSON selector comfortably below PostgreSQL's
+    // per-setting size limits while avoiding one query per roster email.
+    for (let offset = 0; offset < normalizedEmails.length; offset += 20) {
+      const batch = normalizedEmails.slice(offset, offset + 20);
+      const batchSelector = JSON.stringify(batch);
+      const rows = await withTransactionLocalTenantContext<Prisma.TransactionClient, Array<{ email: string }>>(
         async callback => callback(transaction),
-        email,
-        TENANT_CONTEXT_SETTING_NAMES.publicGlobalAdminIdentityEmail,
-        scopedTransaction => scopedTransaction.globalSuperAdmin.findUnique({
-          where: { email },
+        batchSelector,
+        TENANT_CONTEXT_SETTING_NAMES.publicGlobalAdminIdentityEmailList,
+        scopedTransaction => scopedTransaction.globalSuperAdmin.findMany({
+          where: { email: { in: batch } },
           select: { email: true }
         })
       );
-      if (candidate) reserved.push(normalizeEmail(candidate.email));
+      for (const row of rows) reserved.push(normalizeEmail(row.email));
     }
     return reserved;
   }, READ_ONLY_OPTIONS);
