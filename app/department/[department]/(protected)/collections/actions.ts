@@ -46,7 +46,10 @@ export async function recordPayment(department: string, data: {
 }) {
   const cleanDepartment = decodeURIComponent(department).trim().toLowerCase();
   const officer = await requireTabAccess("tab-payment", cleanDepartment);
-  return postAuthorizedPayment(cleanDepartment, data, officer);
+  return postAuthorizedPayment(cleanDepartment, data, officer, {
+    id: String(officer.organizationId),
+    subdomain: cleanDepartment,
+  });
 }
 
 /**
