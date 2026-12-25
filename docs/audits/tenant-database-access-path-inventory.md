@@ -27,8 +27,9 @@ This is a first-pass map, not a statement that every database call has been audi
 | `/api/mobile/global/**` | 14 | Global Super Admin operations. Some routes intentionally inspect a selected organization, including inactive/archived tenants; this requires an explicit audited global path. |
 | `/api/mobile/orgs` discovery | 1 | Organization discovery/bootstrap; do not treat as tenant data access. |
 | `/api/department/**` | 3 | Department OTP/onboarding/presence; identity and enrollment bootstrap paths. |
-| Backup / restore | 3 | Tenant-admin or Global Super Admin export/import plus automated backup cron. |
-| Auth, AI, entity-admin, health, internal identity, maintenance, public registration | 8 | Mixed identity, platform, operations, onboarding and public scopes. |
+| Backup / restore | 2 | Tenant-admin or Global Super Admin export/import; target tenant must be authorized. |
+| Cron workers | 2 | Scheduled encrypted backups and digital-receipt delivery across organizations. |
+| Auth, AI, entity-admin, health, internal identity, maintenance, public registration | 10 | Mixed identity, platform, operations, onboarding and public scopes. |
 | **Total** | **73** | |
 
 ## 3. Action-named module inventory
