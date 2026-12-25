@@ -1,3 +1,10 @@
+"use server";
+
+import { revalidatePath } from "next/cache";
+import { requireTenantMember } from "@/lib/permissions";
+import { financialTenantContextForMember, withFinancialContextTransaction } from "@/lib/financial-transaction";
+import { normalizePreferenceEmail } from "@/lib/transaction-email-preferences";
+
 export async function saveMyEmailPreferences(department: string, formData: FormData) {
   const dep = String(department).trim().toLowerCase();
   if (!/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(dep)) throw new Error("Invalid organization.");
