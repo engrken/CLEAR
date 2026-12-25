@@ -1,6 +1,9 @@
 import 'server-only';
 import type { Prisma } from '@prisma/client';
-import { withPublicMaintenanceStateContextTransaction } from '@/lib/tenant-context';
+import {
+  withPublicMaintenanceStateContextInTransaction,
+  withPublicMaintenanceStateContextTransaction,
+} from '@/lib/tenant-context';
 import { effectivePolicy, strongestScheduledWindow, combinePolicyWithScheduled,
   type MaintenanceMode, type MaintenanceSnapshot } from './rules';
 
