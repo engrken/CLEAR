@@ -1245,7 +1245,7 @@ test('Global Mobile Session bootstrap is read-only and revalidates the bearer se
   assert.ok(session.includes('findPublicGlobalMobileSessionCandidate(hashToken(token))'));
   assert.ok(session.includes('withGlobalAdminContextTransaction'));
   assert.ok(session.includes('FROM "GlobalMobileSession"'));
-  assert.ok(session.includes('FOR SHARE'));
+  assert.ok(session.includes('FOR NO KEY UPDATE'));
   assert.ok(session.includes('tx.globalSuperAdmin.findUnique'));
   assert.ok(session.includes('tx.globalMobileSession.updateMany'));
   assert.ok(session.indexOf('withGlobalAdminContextTransaction') < session.indexOf('FROM "GlobalMobileSession"'));
