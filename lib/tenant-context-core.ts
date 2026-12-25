@@ -8,7 +8,8 @@ export const TENANT_CONTEXT_SETTING_NAMES = Object.freeze({
   publicOrganizationRegistration: "app.current_public_organization_registration_id",
   publicMobileWebHandoffTicketHash: "app.current_public_mobile_web_handoff_ticket_hash",
   publicGlobalMobileSessionTokenHash: "app.current_public_global_mobile_session_token_hash",
-  publicMobileSessionTokenHash: "app.current_public_mobile_session_token_hash"
+  publicMobileSessionTokenHash: "app.current_public_mobile_session_token_hash",
+  publicMobileOrganizationSlug: "app.current_public_mobile_organization_slug"
 } as const);
 
 export type TenantContextSettingName =
