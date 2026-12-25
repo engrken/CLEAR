@@ -14,6 +14,8 @@
 
 import crypto from 'node:crypto';
 import { prisma } from '@/lib/prisma';
+import type { Prisma } from '@prisma/client';
+import { withOrganizationContextTransaction } from '@/lib/tenant-context';
 import { money } from '@/lib/utils';
 import { buildOutstandingPenaltyItems, isCanonicalPenaltyReceipt } from '@/lib/penalty-clearance-status';
 export { isClosedPenaltyStatus } from '@/lib/penalty-clearance-status';
@@ -264,9 +266,15 @@ export function evaluateStudentObligations(
  * obligations are part of the live clearance decision: if they cannot be
  * evaluated, fail closed rather than incorrectly marking a debtor cleared.
  */
-export async function loadHistoricalDebts(organizationId: string, ay: string, term: string, studentId?: string) {
+export async function loadHistoricalDebts(
+  organizationId: string,
+  ay: string,
+  term: string,
+  studentId?: string,
+  db: Pick<Prisma.TransactionClient, "penalty" | "collectible" | "academicPeriodConfig" | "academicPeriodTransition"> = prisma
+) {
   try {
-    return await listHistoricalDebts(prisma, organizationId, ay, term, studentId);
+    return await listHistoricalDebts(db, organizationId, ay, term, studentId);
   } catch {
     // An empty result would falsely certify some unpaid students as cleared.
     // Do not log identifiers or student/financial rows here.
@@ -284,10 +292,11 @@ export async function loadStudentObligationRecords(
   organizationId: string,
   student: { id: string; studentId: string; fullName: string },
   ay: string,
-  term: string
+  term: string,
+  db: Prisma.TransactionClient = prisma
 ) {
   const [collections, penalties, cashAdvances, collectibles, historicalDebts] = await Promise.all([
-    prisma.collection.findMany({
+    db.collection.findMany({
       where: {
         organizationId,
         academicYear: ay,
@@ -299,7 +308,7 @@ export async function loadStudentObligationRecords(
         ],
       },
     }),
-    prisma.penalty.findMany({
+    db.penalty.findMany({
       where: {
         organizationId,
         academicYear: ay,
@@ -307,15 +316,15 @@ export async function loadStudentObligationRecords(
         OR: [{ studentId: { equals: student.studentId, mode: 'insensitive' } }, { studentId: student.id }],
       },
     }),
-    prisma.cashAdvance.findMany({
+    db.cashAdvance.findMany({
       where: { organizationId, academicYear: ay, term, requestor: { contains: student.studentId, mode: 'insensitive' } },
     }),
-    prisma.collectible.findMany({
+    db.collectible.findMany({
       where: { organizationId, academicYear: ay, term,
         status: { contains: `|SID:${encodeURIComponent(student.studentId)}|`,
           mode: 'insensitive' as const } },
     }),
-    loadHistoricalDebts(organizationId, ay, term, student.studentId),
+    loadHistoricalDebts(organizationId, ay, term, student.studentId, db),
   ]);
   return { collections, penalties, cashAdvances, collectibles, historicalDebts };
 }
@@ -331,46 +340,51 @@ export async function getStudentClearance(
 ) {
   const q = String(query || '').trim();
   if (!q) return null;
-  const student = verifiedStudent ?? await prisma.student.findFirst({
-    where: {
-      organizationId,
-      OR: [{ studentId: { equals: q, mode: 'insensitive' } }, { email: { equals: q, mode: 'insensitive' } }],
-    },
-  });
-  if (!student) return null;
+  return withOrganizationContextTransaction(organizationId, async tx => {
+    // A verified session is still rechecked against the current tenant roster.
+    const student = verifiedStudent
+      ? await tx.student.findFirst({
+          where: {
+            id: verifiedStudent.id,
+            organizationId,
+            studentId: { equals: verifiedStudent.studentId, mode: 'insensitive' },
+          },
+        })
+      : await tx.student.findFirst({
+          where: {
+            organizationId,
+            OR: [{ studentId: { equals: q, mode: 'insensitive' } }, { email: { equals: q, mode: 'insensitive' } }],
+          },
+        });
+    if (!student) return null;
 
-  // An existing student directory entry is not evidence of enrollment in this term.
-  const [setups, enrollment, records] = await Promise.all([
-    prisma.collectionSetup.findMany({
-      where: { organizationId, academicYear: ay, term },
-      orderBy: { name: 'asc' },
-    }),
-    prisma.enrollment.findFirst({
-      where: { organizationId, academicYear: ay, term, studentId: student.id, enrollmentStatus: 'Enrolled' },
-      select: { id: true },
-    }),
-    loadStudentObligationRecords(organizationId, student, ay, term),
-  ]);
-  const termPkg = buildTermPackage(setups, term);
-  const unpaidItems = evaluateStudentObligations(
-    termPkg,
-    student,
-    records.collections,
-    records.penalties,
-    records.cashAdvances,
-    Boolean(enrollment),
-    records.collectibles,
-    records.historicalDebts
-  );
-  const isEnrolled = Boolean(enrollment);
-  const isCleared = isEnrolled && unpaidItems.length === 0;
-  return {
-    student,
-    unpaidItems,
-    isEnrolled,
-    isCleared,
-    signature: isCleared ? generateClearanceSignature(organizationId, student.studentId, ay, term) : null,
-  };
+    // Directory presence is not evidence of enrollment in the selected term.
+    const [setups, enrollment, records] = await Promise.all([
+      tx.collectionSetup.findMany({
+        where: { organizationId, academicYear: ay, term },
+        orderBy: { name: 'asc' },
+      }),
+      tx.enrollment.findFirst({
+        where: { organizationId, academicYear: ay, term, studentId: student.id, enrollmentStatus: 'Enrolled' },
+        select: { id: true },
+      }),
+      loadStudentObligationRecords(organizationId, student, ay, term, tx),
+    ]);
+    const termPkg = buildTermPackage(setups, term);
+    const unpaidItems = evaluateStudentObligations(
+      termPkg, student, records.collections, records.penalties, records.cashAdvances,
+      Boolean(enrollment), records.collectibles, records.historicalDebts
+    );
+    const isEnrolled = Boolean(enrollment);
+    const isCleared = isEnrolled && unpaidItems.length === 0;
+    return {
+      student,
+      unpaidItems,
+      isEnrolled,
+      isCleared,
+      signature: isCleared ? generateClearanceSignature(organizationId, student.studentId, ay, term) : null,
+    };
+  });
 }
 
 /** Path of Ken's verification page a clearance QR code points to (same query as his ~712). */

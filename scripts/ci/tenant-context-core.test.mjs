@@ -306,3 +306,29 @@ test('mobile collaboration presence and onboarding state use the verified organi
   assert.ok(!service.includes('prisma.officerPagePresence'));
   assert.ok(!service.includes('prisma.tenantUser'));
 });
+
+
+test('CLEAR student clearance calculation runs its full obligation lookup in one organization context', async () => {
+  const { readFileSync } = await import('node:fs');
+  const source = readFileSync(new URL('../../lib/clearance.ts', import.meta.url), 'utf8');
+  assert.ok(source.includes('withOrganizationContextTransaction(organizationId'));
+  assert.ok(source.includes('tx.student.findFirst'));
+  assert.ok(source.includes('tx.collectionSetup.findMany'));
+  assert.ok(source.includes('tx.enrollment.findFirst'));
+  assert.ok(source.includes('loadStudentObligationRecords(organizationId, student, ay, term, tx)'));
+  assert.ok(source.includes('loadHistoricalDebts(organizationId, ay, term, student.studentId, db)'));
+  assert.ok(!source.includes('prisma.student.findFirst'));
+  assert.ok(!source.includes('prisma.collectionSetup.findMany'));
+});
+
+test('CLEAR penalty settlement history accepts the existing organization transaction client', async () => {
+  const { readFileSync } = await import('node:fs');
+  const history = readFileSync(new URL('../../lib/penalty-clearance-history.ts', import.meta.url), 'utf8');
+  const route = readFileSync(new URL('../../app/api/mobile/orgs/[org]/clearance/route.ts', import.meta.url), 'utf8');
+  assert.ok(history.includes('db: Pick<Prisma.TransactionClient'));
+  assert.ok(history.includes('db.penalty.findMany'));
+  assert.ok(history.includes('db.penaltySettlementEvent.findMany'));
+  assert.ok(!history.includes('prisma.penalty.'));
+  assert.ok(route.includes('loadPenaltyClearanceHistory(org.id, result.student.id, result.student.studentId, tx)'));
+  assert.ok(route.includes('isAcademicPeriodClosed(tx, org.id, org.activeAy, org.activeTerm)'));
+});
