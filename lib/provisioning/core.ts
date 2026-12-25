@@ -8,6 +8,10 @@ import {
   type GlobalAdminTransactionPrincipal,
   type VerifiedPublicOrganizationRegistrationPrincipal,
 } from '@/lib/tenant-context';
+import {
+  TENANT_CONTEXT_SETTING_NAMES,
+  withTransactionLocalTenantContext,
+} from '@/lib/tenant-context-core';
 import { assertMaintenanceWritesAllowed } from '@/lib/maintenance/service';
 import { isConfiguredBootstrapAdminEmail } from '@/lib/super-admin';
 import { PRESET_ROLE_TABS } from '@/lib/role-permissions';
@@ -152,41 +156,51 @@ export async function provisionEntityWithTierCore(actor: string, data: {
       });
       createdId = entity.id;
 
-      // One calendar record per organization/year. Provisioning and calendar creation
-      // commit together; no tenant can start in an unintended 1st-semester default.
-      await tx.academicPeriodConfig.create({
-        data: {
-          organizationId: entity.id,
-          academicYear: initialAcademicYear,
-          mode: calendarMode,
-          includeSummer,
-        },
-      });
-
-      // Do not implicitly upgrade or downgrade EXISTING group members while provisioning.
-      // Changing a group's tier is a separate, explicit administrative action.
-
-      await tx.tenantUser.create({
-        data: {
-          organizationId: entity.id,
-          userId: `USR-${subdomain.toUpperCase()}-001`,
-          fullName: adminName,
-          username,
-          email: adminEmail,
-          role: 'admin',
-          allowedTabs: JSON.stringify(PRESET_ROLE_TABS.admin),
-          status: 'Active',
-        },
-      });
-
-      await tx.systemLog.create({
-        data: {
-          organizationId: entity.id,
-          user: actor,
-          action: 'PROVISION_ENTITY',
-          details: `Provisioned entity '${name}' (${subdomain}), group '${schoolGroup}', tier '${tier}', initial administrator '${adminEmail}'. Initial accounting calendar: ${initialAcademicYear} / ${calendarMode} / ${initialTerm} (summer: ${includeSummer}). Remaining setup: create fund pools and collection fees before collection operations.`,
-        },
-      });
+      // The new organization ID is generated and inserted in this transaction.
+      // Install it before any tenant-owned initial records are written so the
+      // same future RLS rules protect bootstrap data from the first row onward.
+      await withTransactionLocalTenantContext<Prisma.TransactionClient, void>(
+        async callback => callback(tx),
+        entity.id,
+        TENANT_CONTEXT_SETTING_NAMES.organization,
+        async tenantTx => {
+        // One calendar record per organization/year. Provisioning and calendar creation
+        // commit together; no tenant can start in an unintended 1st-semester default.
+        await tenantTx.academicPeriodConfig.create({
+          data: {
+            organizationId: entity.id,
+            academicYear: initialAcademicYear,
+            mode: calendarMode,
+            includeSummer,
+          },
+        });
+  
+        // Do not implicitly upgrade or downgrade EXISTING group members while provisioning.
+        // Changing a group's tier is a separate, explicit administrative action.
+  
+        await tenantTx.tenantUser.create({
+          data: {
+            organizationId: entity.id,
+            userId: `USR-${subdomain.toUpperCase()}-001`,
+            fullName: adminName,
+            username,
+            email: adminEmail,
+            role: 'admin',
+            allowedTabs: JSON.stringify(PRESET_ROLE_TABS.admin),
+            status: 'Active',
+          },
+        });
+  
+        await tenantTx.systemLog.create({
+          data: {
+            organizationId: entity.id,
+            user: actor,
+            action: 'PROVISION_ENTITY',
+            details: `Provisioned entity '${name}' (${subdomain}), group '${schoolGroup}', tier '${tier}', initial administrator '${adminEmail}'. Initial accounting calendar: ${initialAcademicYear} / ${calendarMode} / ${initialTerm} (summer: ${includeSummer}). Remaining setup: create fund pools and collection fees before collection operations.`,
+          },
+        });
+        }
+      );
     };
 
     const transactionOptions = {
