@@ -71,8 +71,10 @@ test('database redemption is consume-once under concurrent requests', () => {
   const store = source('lib/mobile/web-handoff-store.ts');
   assert.match(store, /updateMany\(/);
   assert.match(store, /consumedAt: null, revokedAt: null, expiresAt: \{ gt: now \}/);
-  assert.match(store, /changed\.count !== 1/);
-  assert.match(store, /\$transaction\(/);
+  assert.match(store, /claimed\.count !== 1/);
+  assert.match(store, /withOrganizationContextTransaction/);
+  assert.match(store, /withGlobalAdminContextTransaction/);
+  assert.match(store, /findPublicMobileWebHandoffCandidate/);
 });
 
 test('database schema constrains ticket lifetime and principal tenant separation', () => {
@@ -159,7 +161,7 @@ test('module-specific browser handoffs stay tenant-scoped and server allowlisted
   assert.match(issuer, /isAllowedOfficerHandoffDestination/);
   assert.match(officer, /OFFICER_WEB_PATHS.has\(webPath\)/);
   assert.match(officer, /readJson/);
-  assert.match(redeem, /isAllowedOfficerHandoffDestination\(record.destination, user.organization.subdomain\)/);
+  assert.match(store, /isAllowedOfficerHandoffDestination\(candidate.destination, organization.subdomain\)/);
   assert.match(auth, /token.handoffDestination/);
   assert.match(web, /ALLOWED_WEB_MODULE_PATHS.has\(path.slice\(base.length\)\)/);
   assert.match(mobile, /requestOfficerModuleWebHandoff/);
@@ -176,7 +178,7 @@ test('global administration and maintenance web shortcuts use independently scop
   const page = source('app/auth/mobile-handoff/page.tsx');
   assert.match(issuer, /GLOBAL_WEB_PATHS\.has\(input.destination\)/);
   assert.match(route, /GLOBAL_WEB_PATHS\.has\(destination\)/);
-  assert.match(redeem, /GLOBAL_WEB_PATHS\.has\(record.destination\)/);
+  assert.match(store, /GLOBAL_WEB_PATHS\.has\(candidate.destination\)/);
   assert.match(client, /requestGlobalModuleWebHandoff\(session, destination\)/);
   assert.match(client, /openGlobalModule\('\/dashboard\/provisions\/maintenance'\)/);
   assert.match(page, /GLOBAL_WEB_PATHS\.has\(user.handoffDestination\)/);
