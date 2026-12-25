@@ -144,3 +144,17 @@ test('mobile dashboard financial calculations and companion reads share one orga
   assert.ok(dashboard.includes('tx.collection.findMany'));
   assert.ok(dashboard.includes('tx.penalty.findMany'));
 });
+
+
+test('mobile bearer session bootstrap is narrow and membership is revalidated in organization context', async () => {
+  const { readFileSync } = await import('node:fs');
+  const source = readFileSync(new URL('../../lib/mobile/session.ts', import.meta.url), 'utf8');
+  assert.ok(source.includes('select: {'));
+  assert.ok(source.includes('organizationId: true'));
+  assert.ok(source.includes('withOrganizationContextTransaction('));
+  assert.ok(source.includes('tx.mobileSession.findFirst'));
+  assert.ok(source.includes('tx.tenantUser'));
+  assert.ok(source.includes('tx.organization'));
+  assert.ok(source.includes('hasTabAccess(officer.role, officer.allowedTabs, tab)'));
+  assert.ok(!source.includes('include: { TenantUser: true, Organization: true }')); // included only in transaction lookup
+});

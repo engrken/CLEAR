@@ -15,8 +15,8 @@ export const GET = handler(async (req, { params }: Ctx) => {
 
 export const DELETE = handler(async (req, { params }: Ctx) => {
   const { org: slug } = await params;
-  const { session } = await requireMobileOfficer(req, slug, null);
-  await revokeMobileSession(session.id);
+  const { officer, org, session } = await requireMobileOfficer(req, slug, null);
+  await revokeMobileSession(session.id, org.id, officer.id);
   return json(req, null, 204);
 });
 
