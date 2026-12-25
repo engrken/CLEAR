@@ -207,6 +207,13 @@ async function assertCurrentScopeInTransaction(
   scope: Scope
 ) {
   const now = new Date();
+  const organization = await transaction.organization.findUnique({
+    where: { id: scope.orgId },
+    select: { id: true, status: true },
+  });
+  if (!organization || String(organization.status || '').toLowerCase() !== 'active') {
+    throw new ApiFailure(403, 'forbidden', 'This department is no longer active.');
+  }
   if (scope.actor === 'student') {
     const student = await transaction.student.findFirst({
       where: {
