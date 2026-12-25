@@ -1371,9 +1371,13 @@ test('Global Super Admin OTP selector registry binds identity, purpose, admin, t
   }
 
   const helper = readFileSync(new URL('../../lib/tenant-context.ts', import.meta.url), 'utf8');
+  const identityContext = readFileSync(new URL('../../lib/super-admin-identity-context.ts', import.meta.url), 'utf8');
   const otp = readFileSync(new URL('../../lib/super-admin-otp.ts', import.meta.url), 'utf8');
   assert.ok(helper.includes('withPublicGlobalAdminOtpContextInTransaction'));
-  assert.ok(helper.includes('findPublicGlobalAdminOtpIdentityCandidate'));
   assert.ok(helper.includes('findPublicGlobalAdminOtpTokenCandidate'));
+  assert.ok(identityContext.includes('findPublicGlobalAdminIdentityCandidate'));
+  assert.ok(identityContext.includes('findPublicGlobalAdminSessionCandidate'));
+  assert.ok(identityContext.includes('findPublicReservedGlobalAdminEmails'));
+  assert.ok(otp.includes('findEligibleGlobalAdmin'));
   assert.doesNotMatch(otp, /\bprisma\./);
 });
