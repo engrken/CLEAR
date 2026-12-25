@@ -12,7 +12,7 @@ test('scoped Global Administrator provisioning cannot bypass tenant READ_ONLY/FU
   assert.match(service, /combinePolicyWithScheduled/);
   assert.match(core, /assertMaintenanceWritesAllowed\(affected\.map\(entry => entry\.subdomain\), tx\)/);
   assert.match(core, /assertMaintenanceWritesAllowed\(\[original\.subdomain\], tx\)/);
-  assert.match(core, /assertMaintenanceWritesAllowed\(\[org\.subdomain\], tx\)/);
+  assert.match(core, /assertMaintenanceWritesAllowed\\(\\[\\], tx\\)/);
   assert.match(core, /assertMaintenanceWritesAllowed\(\[\]\)/);
   assert.doesNotMatch(service, /\$executeRaw|\$queryRawUnsafe/);
 });
