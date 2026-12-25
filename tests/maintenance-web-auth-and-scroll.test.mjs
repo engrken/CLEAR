@@ -48,3 +48,29 @@ test('Global Administrator OTP completion uses fresh document navigation to prev
   assert.doesNotMatch(modal, /querySelectorAll\([\s\S]*?\.modal-backdrop/);
   assert.match(modal, /signIn\(/);
 });
+
+
+test('department OTP candidate, issue, verify and demo reviewer writes use exact organization/user/throttle selectors', () => {
+  const otp = read('lib/department-otp.ts');
+  const mobile = read('lib/mobile/otp.ts');
+  const context = read('lib/tenant-context.ts');
+  const core = read('lib/tenant-context-core.ts');
+  assert.doesNotMatch(otp, /\bprisma\./);
+  assert.doesNotMatch(mobile, /\bprisma\./);
+  assert.ok(otp.includes('findPublicDepartmentOtpUserCandidate'));
+  assert.ok(otp.includes('withPublicDepartmentOtpContextTransaction'));
+  assert.ok(otp.includes('withPublicDepartmentOtpThrottleContextInTransaction'));
+  assert.ok(otp.includes('departmentOtpEmailHash'));
+  assert.ok(otp.includes('isGlobalSuperAdminEmail(normalizedEmail)'));
+  assert.ok(otp.includes('issueSuperAdminOtp(normalizedEmail)'));
+  assert.ok(mobile.includes('withPublicDepartmentOtpContextTransaction'));
+  assert.ok(context.includes('withPublicDepartmentOtpContextInTransaction'));
+  assert.ok(context.includes('findPublicDepartmentOtpUserCandidate'));
+  for (const setting of [
+    'app.current_public_department_otp_purpose',
+    'app.current_public_department_otp_organization_id',
+    'app.current_public_department_otp_user_id',
+    'app.current_public_department_otp_email_hash',
+    'app.current_public_department_otp_throttle_key',
+  ]) assert.ok(core.includes(setting), setting);
+});
