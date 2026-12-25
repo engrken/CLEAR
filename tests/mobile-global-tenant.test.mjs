@@ -71,3 +71,28 @@ test('global tenant activity reconstructs legacy rounded hours in exact centavos
   assert.equal(String(4.4333 * 50), '221.665');
   assert.equal(Math.round(266 * 5000 / 60), 22167);
 });
+
+
+test('global mobile tenant data reads retain global principal and target organization in one transaction', () => {
+  const context = source('lib/tenant-context.ts');
+  const data = source('lib/mobile/data.ts');
+  const ledgerPage = source('lib/mobile/ledger-page.ts');
+  assert.ok(context.includes('withGlobalAdminOrganizationContextTransaction'));
+  assert.ok(context.includes('withGlobalAdminContextTransaction'));
+  assert.ok(context.includes('TENANT_CONTEXT_SETTING_NAMES.organization'));
+  for (const name of ['dashboard', 'students', 'ledger', 'ledger/page', 'remittances']) {
+    const route = source(`app/api/mobile/global/orgs/[org]/${name}/route.ts`);
+    assert.ok(route.includes('withGlobalAdminOrganizationContextTransaction'), name);
+    assert.ok(route.includes('identity.sessionVersion'), name);
+  }
+  assert.ok(data.includes('dashboardSummary(org: Organization, transaction?: Prisma.TransactionClient)'));
+  assert.ok(data.includes('listStudents(') && data.includes('includePrivateEmail = false, transaction?: Prisma.TransactionClient'));
+  assert.ok(data.includes('listLedger(') && data.includes('transaction?: Prisma.TransactionClient'));
+  assert.ok(ledgerPage.includes('transaction?: Prisma.TransactionClient'));
+  assert.ok(ledgerPage.includes('tx.collection.findMany'));
+  assert.ok(!ledgerPage.includes('prisma.collection.findMany'));
+  assert.ok(!ledgerPage.includes('prisma.onlineRemittance.findMany'));
+  assert.ok(!ledgerPage.includes('prisma.penalty.findMany'));
+  assert.ok(!ledgerPage.includes('prisma.cashAdvance.findMany'));
+  assert.ok(!ledgerPage.includes('prisma.cashierRemittance.findMany'));
+});
