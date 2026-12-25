@@ -43,10 +43,8 @@ export async function issueCashAdvance(
   const cleanDepartment = decodeURIComponent(department).trim().toLowerCase();
   const officer = await requireTabAccess("tab-advances", cleanDepartment);
   const officerName = String(officer.name || officer.fullName || officer.email || "System Administrator");
-  const organization = await prisma.organization.findUnique({
-    where: { subdomain: cleanDepartment }, select: { id: true },
-  });
-  if (!organization) throw new Error("Department not found.");
+  const organization = { id: String(officer.organizationId || "").trim() };
+  if (!organization.id) throw new Error("Department not found.");
 
   const ay = String(data.ay || "").trim();
   const term = String(data.term || "").trim();
