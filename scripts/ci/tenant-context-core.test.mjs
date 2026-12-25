@@ -127,3 +127,20 @@ test('shared mobile tenant read models use transaction-local organization contex
   assert.ok(!source.includes('prisma.student.findMany'));
   assert.ok(!source.includes('prisma.collectionSetup.findMany'));
 });
+
+
+test('mobile dashboard financial calculations and companion reads share one organization transaction', async () => {
+  const { readFileSync } = await import('node:fs');
+  const financials = readFileSync(new URL('../../lib/financials.ts', import.meta.url), 'utf8');
+  const data = readFileSync(new URL('../../lib/mobile/data.ts', import.meta.url), 'utf8');
+  assert.ok(financials.includes('db: Prisma.TransactionClient = prisma'));
+  assert.ok(financials.includes('db.collection.findMany'));
+  assert.ok(financials.includes('getPeriodLedger(db, organizationId, ay, term)'));
+  assert.ok(!financials.includes('prisma.collection.findMany'));
+  const dashboard = data.slice(data.indexOf('export async function dashboardSummary'), data.indexOf('export async function remittanceDetail'));
+  assert.ok(dashboard.includes('withOrganizationContextTransaction'));
+  assert.ok(dashboard.includes('computeDepartmentFinancials(org.id, ay, term, tx)'));
+  assert.ok(dashboard.includes('tx.onlineRemittance.findMany'));
+  assert.ok(dashboard.includes('tx.collection.findMany'));
+  assert.ok(dashboard.includes('tx.penalty.findMany'));
+});

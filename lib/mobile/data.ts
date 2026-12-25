@@ -335,21 +335,27 @@ function penaltiesOutstanding(rows: { studentId: string | null; studentName: str
 export async function dashboardSummary(org: Organization) {
   const ay = org.activeAy;
   const term = org.activeTerm;
-  const [fin, pending, todays, penalties] = await Promise.all([
-    computeDepartmentFinancials(org.id, ay, term),
-    prisma.onlineRemittance.findMany({
-      where: { organizationId: org.id, academicYear: ay, term, status: 'Pending Verification' },
-      select: { amountPaid: true },
-    }),
-    prisma.collection.findMany({
-      where: { organizationId: org.id, academicYear: ay, term, timestamp: { gte: startOfManilaDay() } },
-      select: { status: true, paymentType: true },
-    }),
-    prisma.penalty.findMany({
-      where: { organizationId: org.id, academicYear: ay, term },
-      select: { studentId: true, studentName: true, fineAmount: true, status: true },
-    }),
-  ]);
+  const { fin, pending, todays, penalties } = await withOrganizationContextTransaction(
+    org.id,
+    async tx => {
+      const [fin, pending, todays, penalties] = await Promise.all([
+        computeDepartmentFinancials(org.id, ay, term, tx),
+        tx.onlineRemittance.findMany({
+          where: { organizationId: org.id, academicYear: ay, term, status: 'Pending Verification' },
+          select: { amountPaid: true },
+        }),
+        tx.collection.findMany({
+          where: { organizationId: org.id, academicYear: ay, term, timestamp: { gte: startOfManilaDay() } },
+          select: { status: true, paymentType: true },
+        }),
+        tx.penalty.findMany({
+          where: { organizationId: org.id, academicYear: ay, term },
+          select: { studentId: true, studentName: true, fineAmount: true, status: true },
+        }),
+      ]);
+      return { fin, pending, todays, penalties };
+    }
+  );
   const pen = penaltiesOutstanding(penalties.map(p => ({ ...p, fineAmount: Number(p.fineAmount) })));
 
   return {
