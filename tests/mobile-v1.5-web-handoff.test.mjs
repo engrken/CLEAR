@@ -143,8 +143,8 @@ test('new ticket issuance revokes previously unconsumed tickets for the same mob
   assert.ok(issuer.includes('revokedAt: null'));
   assert.ok(issuer.includes('withOrganizationContextTransaction'));
   assert.ok(issuer.includes('withGlobalAdminContextTransaction'));
-  assert.ok(issuer.includes('FOR SHARE OF ms, tu, org'));
-  assert.ok(issuer.includes('FOR SHARE'));
+  assert.ok(issuer.includes('FOR UPDATE OF ms, tu, org'));
+  assert.ok(issuer.includes('FOR UPDATE'));
 });
 
 test('handoff browser response denies referrer leakage and indexing', () => {
