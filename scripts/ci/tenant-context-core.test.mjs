@@ -809,6 +809,9 @@ test('CLEAR global-admin control-plane read pages and mobile overview use verifi
   const audit = read('app/dashboard/provisions/security-audit/page.tsx');
   const maintenance = read('app/dashboard/provisions/maintenance/page.tsx');
   const mobileOverview = read('app/api/mobile/global/overview/route.ts');
+  const mobileMaintenance = read('app/api/mobile/global/maintenance/route.ts');
+  const entitySession = read('lib/entity-session.ts');
+  const entityPortal = read('app/dashboard/entity/portal/page.tsx');
 
   assert.ok(context.includes('globalAdminPrincipalFromSession'));
   assert.ok(context.includes('session?.globalAdminId'));
@@ -838,6 +841,22 @@ test('CLEAR global-admin control-plane read pages and mobile overview use verifi
   assert.ok(mobileOverview.includes('tx.organization.findMany'));
   assert.ok(mobileOverview.includes('tx.globalSuperAdmin.groupBy'));
   assert.ok(mobileOverview.includes('tx.tenantUser.groupBy'));
+
+  assert.ok(mobileMaintenance.includes('requireGlobalMobileAdmin(req)'));
+  assert.ok(mobileMaintenance.includes('withGlobalAdminContextTransaction(principal'));
+  assert.ok(!mobileMaintenance.includes('prisma.'));
+  assert.ok(mobileMaintenance.includes('tx.maintenanceNotice.findMany'));
+  assert.ok(mobileMaintenance.includes('tx.maintenanceAudit.create'));
+
+  assert.ok(entitySession.includes('financialTenantContextForMember'));
+  assert.ok(entitySession.includes('withFinancialContextTransaction(tx => tx.tenantUser.findFirst'));
+  assert.ok(!entitySession.includes('prisma.tenantUser.'));
+  assert.ok(entitySession.includes('globalAdminId: permitted.id'));
+  assert.ok(entitySession.includes('globalAdminVersion: permitted.sessionVersion'));
+  assert.ok(entityPortal.includes('globalAdminPrincipalFromSession(identity)'));
+  assert.ok(entityPortal.includes('withGlobalAdminContextTransaction'));
+  assert.ok(entityPortal.includes('financialTenantContextForMember'));
+  assert.ok(entityPortal.includes('group-scoped database context before RLS'));
 });
 
 test('CLEAR global admin lifecycle, provisioning and maintenance mutations use global context not root Prisma', async () => {
