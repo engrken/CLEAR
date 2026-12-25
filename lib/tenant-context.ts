@@ -93,6 +93,37 @@ export async function findPublicActiveOrganizationAccessCandidate(
 const PUBLIC_MAINTENANCE_STATE_PURPOSE = 'public-maintenance-state';
 const PUBLIC_MAINTENANCE_GLOBAL_ONLY_SCOPE = '__global__';
 
+function normalizedPublicMaintenanceScope(tenantSlug: string | null | undefined) {
+  const normalizedSlug = typeof tenantSlug === 'string' ? tenantSlug.trim().toLowerCase() : '';
+  if (normalizedSlug && !/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(normalizedSlug)) {
+    throw new Error('Invalid public maintenance tenant selector.');
+  }
+  return normalizedSlug || PUBLIC_MAINTENANCE_GLOBAL_ONLY_SCOPE;
+}
+
+/** Installs the exact public maintenance policy scope in an existing transaction. */
+export function withPublicMaintenanceStateContextInTransaction<TResult>(
+  transaction: Prisma.TransactionClient,
+  tenantSlug: string | null | undefined,
+  operation: (transaction: Prisma.TransactionClient) => Promise<TResult>
+): Promise<TResult> {
+  const scope = normalizedPublicMaintenanceScope(tenantSlug);
+  const runOnSameTransaction = <T>(callback: (tx: Prisma.TransactionClient) => Promise<T>) =>
+    callback(transaction);
+
+  return withTransactionLocalTenantContext<Prisma.TransactionClient, TResult>(
+    runOnSameTransaction,
+    PUBLIC_MAINTENANCE_STATE_PURPOSE,
+    TENANT_CONTEXT_SETTING_NAMES.publicMaintenancePurpose,
+    purposeTransaction => withTransactionLocalTenantContext<Prisma.TransactionClient, TResult>(
+      runOnSameTransaction,
+      scope,
+      TENANT_CONTEXT_SETTING_NAMES.publicMaintenanceTenantSlug,
+      scopedTransaction => operation(scopedTransaction)
+    )
+  );
+}
+
 /**
  * Read-only public maintenance status is constrained to GLOBAL plus one
  * requested tenant slug. No tenant directory or maintenance-policy listing is
@@ -102,25 +133,9 @@ export function withPublicMaintenanceStateContextTransaction<TResult>(
   tenantSlug: string | null | undefined,
   operation: (transaction: Prisma.TransactionClient) => Promise<TResult>
 ): Promise<TResult> {
-  const normalizedSlug = typeof tenantSlug === 'string' ? tenantSlug.trim().toLowerCase() : '';
-  if (normalizedSlug && !/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(normalizedSlug)) {
-    throw new Error('Invalid public maintenance tenant selector.');
-  }
-  const scope = normalizedSlug || PUBLIC_MAINTENANCE_GLOBAL_ONLY_SCOPE;
-
   return prisma.$transaction(async transaction => {
     await transaction.$executeRawUnsafe('SET TRANSACTION READ ONLY');
-    return withTransactionLocalTenantContext<Prisma.TransactionClient, TResult>(
-      async callback => callback(transaction),
-      PUBLIC_MAINTENANCE_STATE_PURPOSE,
-      TENANT_CONTEXT_SETTING_NAMES.publicMaintenancePurpose,
-      purposeTransaction => withTransactionLocalTenantContext<Prisma.TransactionClient, TResult>(
-        async callback => callback(purposeTransaction),
-        scope,
-        TENANT_CONTEXT_SETTING_NAMES.publicMaintenanceTenantSlug,
-        scopedTransaction => operation(scopedTransaction)
-      )
-    );
+    return withPublicMaintenanceStateContextInTransaction(transaction, tenantSlug, operation);
   }, TENANT_TRANSACTION_OPTIONS);
 }
 
