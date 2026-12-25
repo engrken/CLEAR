@@ -1,8 +1,8 @@
 "use server";
 
 import { Prisma } from "@prisma/client";
-import { prisma } from "@/lib/prisma";
 import { requireTabAccess } from "@/lib/permissions";
+import { withOrganizationContextTransaction } from "@/lib/tenant-context";
 import { financialTenantContextForOfficer, withFinancialContextTransaction } from "@/lib/financial-transaction";
 import { revalidatePath } from "next/cache";
 import {
@@ -23,15 +23,20 @@ export async function saveAcademicPeriodConfig(
   if (!isCalendarMode(mode)) throw new Error("Choose Full-Year, Semester, or Trimester.");
   const config: CalendarConfig = { mode, includeSummer: mode === "Semester" && includeSummer };
   const terms = periodsFor(config);
-  const organization = await prisma.organization.findUnique({
-    where: { subdomain: slug }, select: { id: true, activeAy: true, activeTerm: true },
-  });
+  const organizationId = String(officer.organizationId || "").trim();
+  if (!organizationId) throw new Error("Organization not found.");
+  const organization = await withOrganizationContextTransaction(organizationId, tx =>
+    tx.organization.findUnique({
+      where: { id: organizationId },
+      select: { id: true, activeAy: true, activeTerm: true },
+    })
+  );
   if (!organization) throw new Error("Organization not found.");
   const actor = String((officer as any).fullName || officer.name || officer.email || "Authorized Officer");
 
   const result = await withFinancialContextTransaction(async tx => {
     // Reject reconfiguration when it would strand existing financial data in an invalid term.
-    const where = { organizationId: organization.id, academicYear: ay };
+    const where = { organizationId: organizationId, academicYear: ay };
     const [funds, fees, receipts, dues, fines, advances, liquidations, cashier, remittances, enrollments, transfers] = await Promise.all([
       tx.fund.findMany({ where, select: { term: true } }),
       tx.collectionSetup.findMany({ where, select: { term: true } }),
@@ -54,23 +59,23 @@ export async function saveAcademicPeriodConfig(
       throw new Error(`Cannot switch calendar for ${ay}; existing records use ${incompatible.join(", ")}. Keep the original calendar for this year and configure a future academic year instead.`);
     }
     const previous = await tx.academicPeriodConfig.findUnique({ where: {
-      organizationId_academicYear: { organizationId: organization.id, academicYear: ay },
+      organizationId_academicYear: { organizationId: organizationId, academicYear: ay },
     } });
     const saved = await tx.academicPeriodConfig.upsert({
-      where: { organizationId_academicYear: { organizationId: organization.id, academicYear: ay } },
-      create: { organizationId: organization.id, academicYear: ay, mode: config.mode, includeSummer: config.includeSummer },
+      where: { organizationId_academicYear: { organizationId: organizationId, academicYear: ay } },
+      create: { organizationId: organizationId, academicYear: ay, mode: config.mode, includeSummer: config.includeSummer },
       update: { mode: config.mode, includeSummer: config.includeSummer },
     });
     // When configuring the active year, keep the activeTerm consistent with its calendar.
     if (organization.activeAy === ay && !terms.includes(organization.activeTerm)) {
-      await tx.organization.update({ where: { id: organization.id }, data: { activeTerm: terms[0] } });
+      await tx.organization.update({ where: { id: organizationId }, data: { activeTerm: terms[0] } });
     }
     await tx.systemLog.create({ data: {
-      organizationId: organization.id, user: actor, action: "ACADEMIC_CALENDAR_UPDATE",
+      organizationId: organizationId, user: actor, action: "ACADEMIC_CALENDAR_UPDATE",
       details: `${ay}: ${previous ? `${previous.mode} / Summer:${previous.includeSummer}` : "Legacy default"} -> ${config.mode} / Summer:${config.includeSummer}. Allowed terms: ${terms.join(", ")}`,
     }});
     return saved;
-  }, financialTenantContextForOfficer(organization.id, officer, "tab-setup"), {
+  }, financialTenantContextForOfficer(organizationId, officer, "tab-setup"), {
     isolationLevel: Prisma.TransactionIsolationLevel.Serializable,
     timeoutMs: 30000,
     maxWaitMs: 5000
