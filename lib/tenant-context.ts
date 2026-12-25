@@ -6,7 +6,8 @@ import {
   TENANT_CONTEXT_SETTING_NAMES,
   withTransactionLocalTenantContext,
   withTransactionLocalDigitalReceiptQueueContext,
-  withTransactionLocalGlobalAdminContext
+  withTransactionLocalGlobalAdminContext,
+  setTransactionLocalOrganizationGroupProvisioningContext
 } from './tenant-context-core';
 import { isConfiguredBootstrapAdminEmail, isSuperAdminEmail } from '@/lib/super-admin';
 
@@ -306,35 +307,5 @@ export async function setOrganizationGroupProvisioningContextInTransaction(
     childOrganizationId?: string | null;
   }
 ): Promise<void> {
-  const parentOrganizationId = String(input.parentOrganizationId || '').trim();
-  const schoolGroup = String(input.schoolGroup || '').trim();
-  const childOrganizationId = String(input.childOrganizationId || '').trim();
-  if (!parentOrganizationId || !schoolGroup || schoolGroup.length > 255 ||
-      childOrganizationId.length > 255) {
-    throw new Error('A valid parent organization and group are required for child provisioning.');
-  }
-
-  const entries = [
-    [TENANT_CONTEXT_SETTING_NAMES.organizationGroup, schoolGroup],
-    [TENANT_CONTEXT_SETTING_NAMES.organizationGroupParent, parentOrganizationId],
-    [TENANT_CONTEXT_SETTING_NAMES.organizationGroupChild, childOrganizationId],
-    [TENANT_CONTEXT_SETTING_NAMES.organizationGroupWriteIntent, 'child-entity-provisioning'],
-  ] as const;
-  for (const [settingName, value] of entries) {
-    const configured = await transaction.$queryRawUnsafe<Array<{ setting_value: string }>>(
-      'SELECT set_config($1, $2, true) AS setting_value',
-      settingName,
-      value
-    );
-    if (configured[0]?.setting_value !== value) {
-      throw new Error('PostgreSQL did not confirm the child-provisioning transaction context.');
-    }
-    const verified = await transaction.$queryRawUnsafe<Array<{ setting_value: string | null }>>(
-      'SELECT current_setting($1, true) AS setting_value',
-      settingName
-    );
-    if (verified[0]?.setting_value !== value) {
-      throw new Error('PostgreSQL did not retain the child-provisioning transaction context.');
-    }
-  }
+  return setTransactionLocalOrganizationGroupProvisioningContext(transaction, input);
 }
