@@ -4,7 +4,8 @@ import { prisma } from './prisma';
 import { hasTabAccess } from './roles';
 import {
   TENANT_CONTEXT_SETTING_NAMES,
-  withTransactionLocalTenantContext
+  withTransactionLocalTenantContext,
+  withTransactionLocalDigitalReceiptQueueContext
 } from './tenant-context-core';
 
 const TENANT_TRANSACTION_OPTIONS = {
@@ -86,4 +87,20 @@ export function withOrganizationPrincipalContextInTransaction<TResult>(
       return operation(contextualTransaction);
     }
   );
+}
+
+
+/**
+ * Opens a minimal worker-scoped transaction for candidate receipt queue metadata.
+ * The callback must not read message content or any other tenant-owned table;
+ * each candidate must be reloaded and processed with withOrganizationContextTransaction.
+ */
+export function withDigitalReceiptQueueContextTransaction<TResult>(
+  operation: (transaction: Prisma.TransactionClient) => Promise<TResult>
+): Promise<TResult> {
+  const runTransaction = <T>(
+    callback: (transaction: Prisma.TransactionClient) => Promise<T>
+  ) => prisma.$transaction(callback, TENANT_TRANSACTION_OPTIONS);
+
+  return withTransactionLocalDigitalReceiptQueueContext(runTransaction, operation);
 }
