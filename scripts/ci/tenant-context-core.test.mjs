@@ -615,3 +615,17 @@ test('receipt dispatch globally scans metadata only and processes content under 
   assert.ok(!source.includes('prisma.digitalReceiptDelivery'));
   assert.ok(!source.includes('prisma.collection'));
 });
+
+
+test('CLEAR web tenant permission guard revalidates active membership in organization context', async () => {
+  const { readFileSync } = await import('node:fs');
+  const source = readFileSync(new URL('../../lib/permissions.ts', import.meta.url), 'utf8');
+  const loadAccess = source.slice(source.indexOf('async function loadAccess'), source.indexOf('type Access ='));
+  assert.ok(loadAccess.includes('prisma.organization.findUnique'));
+  assert.ok(loadAccess.includes('assertTenantSessionScope(sessionUser.organizationId, org.id)'));
+  assert.ok(loadAccess.includes('financialTenantContextForMember(org.id, { id: tenantUserId })'));
+  assert.ok(loadAccess.includes('withFinancialContextTransaction(tx => tx.tenantUser.findFirst'));
+  assert.ok(loadAccess.includes('status: \'Active\''));
+  assert.ok(!loadAccess.includes('prisma.tenantUser'));
+  assert.ok(loadAccess.includes('if (isSuper)'));
+});
