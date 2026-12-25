@@ -724,7 +724,7 @@ export function withPublicOrganizationRegistrationRequestContextTransaction<TRes
   const timeout = options.timeoutMs ?? 20_000;
   const maxWait = options.maxWaitMs ?? 5_000;
   if (!['true', '1'].includes(String(process.env.PUBLIC_ORG_REGISTRATION_ENABLED || '').toLowerCase()) ||
-      !/^[^\\s@<>]+@[^\\s@<>]+\\.[^\\s@<>]+$/.test(adminEmail) || adminEmail.length > 254 ||
+      !/^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+$/.test(adminEmail) || adminEmail.length > 254 ||
       !/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(subdomain) ||
       !Number.isInteger(timeout) || timeout < 1_000 || timeout > 90_000 ||
       !Number.isInteger(maxWait) || maxWait < 1_000 || maxWait > 30_000) {
