@@ -57,6 +57,72 @@ export async function requireSuperAdmin(allowMaintenanceControl = false) {
   return session.user;
 }
 
+export type SessionOrganizationTarget = {
+  id: string;
+  subdomain: string;
+  name: string;
+  status: string;
+};
+
+/**
+ * Resolves a backup/restore target without an unscoped Organization query.
+ * Tenant sessions are pinned to their signed-in organization + department.
+ * Global Super Admins may select a target only inside their verified global
+ * control-plane transaction, including inactive or archived organizations.
+ */
+export async function resolveSessionOrganizationTarget(
+  sessionUser: any,
+  selectors: { organizationId?: string | null; department?: string | null }
+): Promise<SessionOrganizationTarget | null> {
+  if (!sessionUser?.email) return null;
+  const requestedId = String(selectors?.organizationId || '').trim();
+  let requestedSlug = '';
+  if (selectors?.department) {
+    try { requestedSlug = normalizeDepartment(String(selectors.department)); }
+    catch { return null; }
+  }
+
+  if (await isSignedInSuperAdmin(sessionUser)) {
+    if (!requestedId && !requestedSlug) return null;
+    const principal = globalAdminPrincipalFromSession(sessionUser);
+    const organization = await withGlobalAdminContextTransaction(
+      principal,
+      tx => requestedId
+        ? tx.organization.findUnique({
+          where: { id: requestedId },
+          select: { id: true, subdomain: true, name: true, status: true }
+        })
+        : tx.organization.findUnique({
+          where: { subdomain: requestedSlug },
+          select: { id: true, subdomain: true, name: true, status: true }
+        })
+    );
+    if (!organization || (requestedSlug && organization.subdomain.toLowerCase() !== requestedSlug)) {
+      return null;
+    }
+    return organization;
+  }
+
+  const email = String(sessionUser.email).trim().toLowerCase();
+  if (await isReservedGlobalAdminEmail(email)) {
+    throw new Error('403 Forbidden: Invalid Super Admin session.');
+  }
+
+  const sessionOrganizationId = String(sessionUser.organizationId || '').trim();
+  let sessionDepartment = '';
+  try { sessionDepartment = normalizeDepartment(String(sessionUser.department || '')); }
+  catch { return null; }
+  if (!sessionOrganizationId || !sessionDepartment ||
+      (requestedId && requestedId !== sessionOrganizationId) ||
+      (requestedSlug && requestedSlug !== sessionDepartment)) {
+    return null;
+  }
+
+  const organization = await findPublicActiveOrganizationAccessCandidate(sessionDepartment);
+  if (!organization || organization.id !== sessionOrganizationId) return null;
+  return organization;
+}
+
 async function loadAccess(department: string) {
   await assertActionMaintenanceWritable(department);
   const session = await auth();
