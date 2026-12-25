@@ -90,6 +90,39 @@ export async function findPublicActiveOrganizationAccessCandidate(
 }
 
 
+const GLOBAL_MOBILE_SESSION_SCHEMA_PROBE_PURPOSE = 'global-mobile-session-schema-probe';
+const GLOBAL_MOBILE_SESSION_SCHEMA_PROBE_ID = '__clear_diag_never_exists__';
+
+/**
+ * Read-only schema readiness probe for heavily gated deployment/preview
+ * diagnostics. It can query only one fixed, impossible session ID and returns
+ * no row data. Future RLS and column grants should permit only this exact
+ * purpose + ID on GlobalMobileSession.id, never general session enumeration.
+ */
+export function probeGlobalMobileSessionSchema() {
+  return prisma.$transaction(async transaction => {
+    await transaction.$executeRawUnsafe('SET TRANSACTION READ ONLY');
+    return withTransactionLocalTenantContext<Prisma.TransactionClient, boolean>(
+      async callback => callback(transaction),
+      GLOBAL_MOBILE_SESSION_SCHEMA_PROBE_PURPOSE,
+      TENANT_CONTEXT_SETTING_NAMES.schemaProbePurpose,
+      purposeTransaction => withTransactionLocalTenantContext<Prisma.TransactionClient, boolean>(
+        async callback => callback(purposeTransaction),
+        GLOBAL_MOBILE_SESSION_SCHEMA_PROBE_ID,
+        TENANT_CONTEXT_SETTING_NAMES.schemaProbeGlobalMobileSessionId,
+        async scopedTransaction => {
+          await scopedTransaction.globalMobileSession.findFirst({
+            where: { id: GLOBAL_MOBILE_SESSION_SCHEMA_PROBE_ID },
+            select: { id: true },
+          });
+          return true;
+        }
+      )
+    );
+  }, TENANT_TRANSACTION_OPTIONS);
+}
+
+
 export function listPublicMobileOrganizationDirectory(excludeSubdomain?: string | null) {
   const excluded = typeof excludeSubdomain === 'string' ? excludeSubdomain.trim().toLowerCase() : '';
   if (excluded && !/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(excluded)) {
