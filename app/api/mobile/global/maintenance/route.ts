@@ -36,6 +36,7 @@ type Payload={
 };
 export const POST=handler(async(req)=>{
  const {identity}=await requireGlobalMobileAdmin(req);
+ const principal={id:identity.id,email:identity.email,sessionVersion:identity.sessionVersion};
  if(!canRunMobileGlobalMaintenanceWrites(mobileTenantUserWriteEnvironment())) {
    throw new ApiFailure(403,'read_only','Mobile maintenance changes are not enabled. Use secure web recovery.');
  }
