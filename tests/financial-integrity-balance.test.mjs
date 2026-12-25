@@ -54,7 +54,8 @@ test('cashier must have an authorized, scoped balance lookup before submitting',
   const form = readFileSync(new URL('../app/department/[department]/(protected)/collections/CollectionsForm.tsx', import.meta.url), 'utf8');
   assert.ok(action.includes('export async function getStudentPaymentCredits('));
   assert.ok(action.includes('await requireTabAccess("tab-payment", slug)'));
-  assert.ok(action.includes('organizationId: org.id, academicYear: ay, term, studentId: student.id'));
+  assert.ok(action.includes('withOrganizationContextTransaction(organizationId'));
+  assert.ok(action.includes('organizationId, academicYear: ay, term, studentId: student.id'));
   assert.ok(form.includes('!balanceReady || !balancePreview'));
   assert.ok(form.includes('balancePreview.payableCents'));
   assert.ok(form.includes('getStudentPaymentCredits(department, { studentId, ay, term })'));
