@@ -1289,3 +1289,43 @@ test('binds public student clearance purposes and exact record keys to distinct 
   assert.ok(context.includes("SET TRANSACTION READ ONLY"));
   assert.doesNotMatch(auth, /\bprisma\./);
 });
+
+
+test('binds department OTP purpose, organization, user, email digest and throttle key independently', async () => {
+  const entries = [
+    ['publicDepartmentOtpPurpose', 'issue'],
+    ['publicDepartmentOtpOrganizationId', 'org-dept-otp-ci'],
+    ['publicDepartmentOtpUserId', 'tenant-user-ci'],
+    ['publicDepartmentOtpEmailHash', 'd'.repeat(64)],
+    ['publicDepartmentOtpThrottleKey', 'dept-otp-lock:tenant-user-ci'],
+  ];
+  const expected = {
+    publicDepartmentOtpPurpose: 'app.current_public_department_otp_purpose',
+    publicDepartmentOtpOrganizationId: 'app.current_public_department_otp_organization_id',
+    publicDepartmentOtpUserId: 'app.current_public_department_otp_user_id',
+    publicDepartmentOtpEmailHash: 'app.current_public_department_otp_email_hash',
+    publicDepartmentOtpThrottleKey: 'app.current_public_department_otp_throttle_key',
+  };
+  for (const [setting, value] of entries) {
+    assert.equal(TENANT_CONTEXT_SETTING_NAMES[setting], expected[setting]);
+    const fake = createFakeTransaction(value);
+    await withTransactionLocalTenantContext(
+      async work => work(fake.transaction),
+      value,
+      TENANT_CONTEXT_SETTING_NAMES[setting],
+      async transaction => assert.equal(transaction, fake.transaction)
+    );
+    assert.equal(fake.calls.length, 2);
+    assert.equal(fake.calls[0].values[0], expected[setting]);
+    assert.equal(fake.calls[0].values[1], value);
+    assert.equal(fake.calls[1].values[0], expected[setting]);
+  }
+  const context = readFileSync(new URL('../../lib/tenant-context.ts', import.meta.url), 'utf8');
+  const otp = readFileSync(new URL('../../lib/department-otp.ts', import.meta.url), 'utf8');
+  const mobile = readFileSync(new URL('../../lib/mobile/otp.ts', import.meta.url), 'utf8');
+  assert.ok(context.includes('findPublicDepartmentOtpUserCandidate'));
+  assert.ok(context.includes('withPublicDepartmentOtpContextTransaction'));
+  assert.ok(context.includes('withPublicDepartmentOtpThrottleContextInTransaction'));
+  assert.doesNotMatch(otp, /\bprisma\./);
+  assert.doesNotMatch(mobile, /\bprisma\./);
+});
