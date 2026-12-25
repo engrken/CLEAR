@@ -2,15 +2,19 @@ import { formatManilaDateTime24 } from '@/lib/clear-timezone';
 // /app/api/cron/backup/route.ts
 
 import { NextResponse } from 'next/server';
-import { prisma } from '@/lib/prisma';
-import { withOrganizationContextTransaction } from '@/lib/tenant-context';
+import { timingSafeEqual } from 'node:crypto';
+import { withOrganizationContextTransaction, listAutomatedBackupOrganizationCandidates } from '@/lib/tenant-context';
 import { put } from '@vercel/blob';
 import crypto from 'node:crypto';
 
 export async function GET(req: Request) {
   // 1. Verify Vercel Cron secret to prevent unauthorized public triggers
-  const authHeader = req.headers.get('authorization');
-  if (!process.env.CRON_SECRET || authHeader !== `Bearer ${process.env.CRON_SECRET}`) {
+  const authHeader = req.headers.get('authorization') || '';
+  const token = authHeader.replace(/^Bearer /i, '');
+  const cronSecret = process.env.CRON_SECRET || '';
+  if (!cronSecret || !token ||
+      Buffer.byteLength(cronSecret, 'utf8') !== Buffer.byteLength(token, 'utf8') ||
+      !timingSafeEqual(Buffer.from(cronSecret, 'utf8'), Buffer.from(token, 'utf8'))) {
     return NextResponse.json({ success: false, message: 'Unauthorized cron request.' }, { status: 401 });
   }
 
@@ -24,7 +28,7 @@ export async function GET(req: Request) {
     if (key.length !== 32) {
       return NextResponse.json({ success: false, message: 'BACKUP_ENCRYPTION_KEY must be configured (32 bytes).' }, { status: 503 });
     }
-    const organizations = await prisma.organization.findMany({ select: { id: true, subdomain: true } });
+    const organizations = await listAutomatedBackupOrganizationCandidates();
     const results = [];
 
     for (const org of organizations) {
