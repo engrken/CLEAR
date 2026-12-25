@@ -877,3 +877,41 @@ test('CLEAR global admin lifecycle, provisioning and maintenance mutations use g
   assert.equal((maintenance.match(/assertScopeExists\(tx,/g) || []).length, 3);
   assert.ok(!maintenance.includes('prisma.'));
 });
+
+
+test('CLEAR Global Mobile sessions use only token-hash bootstrap and global-context revalidation', async () => {
+  const { readFileSync } = await import('node:fs');
+  const session = readFileSync(new URL('../../lib/mobile/global-session.ts', import.meta.url), 'utf8');
+  const tenant = readFileSync(new URL('../../lib/mobile/global-tenant.ts', import.meta.url), 'utf8');
+  const route = readFileSync(new URL('../../app/api/mobile/global/auth/session/route.ts', import.meta.url), 'utf8');
+  assert.ok(session.includes('prisma.globalMobileSession.findUnique({'));
+  assert.ok(session.includes('where: { tokenHash: hashToken(token) }'));
+  assert.ok(session.includes('withGlobalAdminContextTransaction'));
+  assert.ok(session.includes('tx.globalMobileSession.findUnique'));
+  assert.ok(session.includes('tx.globalSuperAdmin.findUnique'));
+  assert.ok(session.includes('tx.globalMobileSession.updateMany'));
+  assert.ok(!session.includes('verifyGlobalAdminSession'));
+  assert.ok(!session.includes('prisma.globalMobileSession.create'));
+  assert.ok(!session.includes('prisma.globalMobileSession.update'));
+  assert.ok(tenant.includes('withGlobalAdminContextTransaction'));
+  assert.ok(!tenant.includes('prisma.'));
+  assert.ok(route.includes('revokeGlobalMobileSession(session.id,'));
+});
+
+test('CLEAR Global Mobile maintenance and cross-tenant read APIs use explicit global context', async () => {
+  const { readFileSync } = await import('node:fs');
+  const maintenance = readFileSync(new URL('../../app/api/mobile/global/maintenance/route.ts', import.meta.url), 'utf8');
+  const overview = readFileSync(new URL('../../app/api/mobile/global/overview/route.ts', import.meta.url), 'utf8');
+  const remittances = readFileSync(new URL('../../app/api/mobile/global/orgs/[org]/remittances/route.ts', import.meta.url), 'utf8');
+  assert.equal((maintenance.match(/withGlobalAdminContextTransaction\(/g) || []).length, 3);
+  assert.ok(maintenance.includes('tx.organization.findUnique'));
+  assert.ok(maintenance.includes('tx.maintenanceNotice.create'));
+  assert.ok(maintenance.includes('tx.maintenanceAudit.create'));
+  assert.ok(!maintenance.includes('prisma.'));
+  assert.ok(overview.includes('withGlobalAdminContextTransaction(principal'));
+  assert.ok(overview.includes('tx.organization.findMany'));
+  assert.ok(!overview.includes('prisma.'));
+  assert.ok(remittances.includes('withGlobalAdminContextTransaction('));
+  assert.ok(remittances.includes('tx.onlineRemittance.findMany'));
+  assert.ok(!remittances.includes('prisma.'));
+});
