@@ -183,9 +183,7 @@ export function withOrganizationGroupContextTransaction<TResult>(
           throw new OrganizationGroupPrincipalContextError();
         }
 
-        const schoolGroup = String(member.organization.schoolGroup || 'default-school')
-          .trim()
-          .toLowerCase();
+        const schoolGroup = String(member.organization.schoolGroup || 'default-school').trim();
         if (!schoolGroup || schoolGroup.length > 255) {
           throw new OrganizationGroupPrincipalContextError();
         }
