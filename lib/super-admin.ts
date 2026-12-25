@@ -46,13 +46,28 @@ export async function isGlobalSuperAdminEmail(email: string): Promise<boolean> {
   return (await findEligibleGlobalAdmin(email)) !== null;
 }
 
+/**
+ * Minimal identity-registry lookup used only to prevent a reserved global
+ * administrator email from being registered or promoted as a tenant officer.
+ * It returns matching email strings only; it is not a general global-admin
+ * data access capability and must not be used for tenant business queries.
+ */
+export async function findReservedGlobalAdminEmails(values: readonly unknown[]): Promise<Set<string>> {
+  const emails = [...new Set(values.map(normalizeGlobalAdminEmail).filter(Boolean))];
+  if (emails.length === 0) return new Set();
+  const reserved = new Set(emails.filter(isConfiguredBootstrapAdminEmail));
+  const rows = await prisma.globalSuperAdmin.findMany({
+    where: { email: { in: emails } },
+    select: { email: true },
+  });
+  for (const row of rows) reserved.add(normalizeGlobalAdminEmail(row.email));
+  return reserved;
+}
+
 export async function isReservedGlobalAdminEmail(email: unknown): Promise<boolean> {
   const clean = normalizeGlobalAdminEmail(email);
   if (!clean) return false;
-  if (isConfiguredBootstrapAdminEmail(clean)) return true;
-  return Boolean(await prisma.globalSuperAdmin.findUnique({
-    where: { email: clean }, select: { id: true },
-  }));
+  return (await findReservedGlobalAdminEmails([clean])).has(clean);
 }
 
 /** DB membership is revalidated on EVERY privileged request, not trusted from JWT alone. */
