@@ -21,13 +21,17 @@ export async function resendCollectionsReceipt(
   const organizationId = String(officer.organizationId || "").trim();
   if (!organizationId) throw new Error("Department not found.");
   const tenantContext = financialTenantContextForOfficer(organizationId, officer, "tab-payment");
-  const { rows, student } = await withFinancialContextTransaction(async tx => ({
-    rows: await getReceiptLines(organizationId, baseOr, tx),
-    student: await tx.student.findFirst({
-      where: { id: (await getReceiptLines(organizationId, baseOr, tx))[0]?.studentId || "", organizationId },
-      select: { email: true, fullName: true }
-    })
-  }), tenantContext);
+  const { rows, student } = await withFinancialContextTransaction(async tx => {
+    const rows = await getReceiptLines(organizationId, baseOr, tx);
+    const studentRecordId = rows[0]?.studentId;
+    const student = studentRecordId
+      ? await tx.student.findFirst({
+          where: { id: studentRecordId, organizationId },
+          select: { email: true, fullName: true }
+        })
+      : null;
+    return { rows, student };
+  }, tenantContext);
   if (!rows.length) throw new Error("Receipt not found for this department.");
   if (rows.filter((r) => r.orNumber.toUpperCase() === baseOr).length !== 1) {
     throw new Error("Multiple receipt headers share this OR. Reconcile legacy records before resending.");
@@ -58,7 +62,7 @@ export async function resendCollectionsReceipt(
     if (already) throw new Error("This receipt was already queued for resend recently. Please wait five minutes before requesting another copy.");
     // Recheck immediately before enqueue, in case the OR changed during processing.
     const lines = await tx.collection.findMany({ where: {
-      organizationId: org.id,
+      organizationId: organizationId,
       OR: [{ orNumber: baseOr }, { orNumber: { startsWith: `${baseOr}-P` } }],
     }, select: { orNumber: true, status: true, paymentType: true } });
     const exact = lines.filter((line) => line.orNumber.toUpperCase() === baseOr ||
@@ -68,7 +72,7 @@ export async function resendCollectionsReceipt(
     }
     const total = rows.reduce((sum, row) => sum + moneyCentavos(row.amountPaid), 0) / 100;
     const payload = await enqueueAccountingNotice(tx, {
-      organizationId: org.id,
+      organizationId: organizationId,
       eventKey,
       documentType: "Official Payment Receipt",
       referenceNo: baseOr,
@@ -89,7 +93,7 @@ export async function resendCollectionsReceipt(
       ],
     });
     await tx.systemLog.create({ data: {
-      organizationId: org.id,
+      organizationId: organizationId,
       user: String(officer.name || officer.email || "CLEAR Officer"),
       action: "RESEND_COLLECTIONS_RECEIPT",
       details: `Existing OR ${baseOr}; email copy queued for ${payload.queued} permitted recipient(s); no financial records changed.`,
@@ -126,7 +130,7 @@ export async function retryFailedCollectionsReceipt(
   }
   const retried = await withFinancialContextTransaction(async tx => {
     const candidates = await tx.digitalReceiptDelivery.findMany({
-      where: { organizationId: org.id, referenceNo: baseOr,
+      where: { organizationId: organizationId, referenceNo: baseOr,
         documentType: "Official Payment Receipt",
         status: { in: ["Failed", "Pending", "Sending"] }, attempts: { gt: 0 } },
       select: { id: true, eventKey: true, status: true, attempts: true },
@@ -135,7 +139,7 @@ export async function retryFailedCollectionsReceipt(
     const changed: typeof candidates = [];
     for (const item of candidates) {
       const update = await tx.digitalReceiptDelivery.updateMany({
-        where: { id: item.id, organizationId: org.id,
+        where: { id: item.id, organizationId: organizationId,
           status: item.status, attempts: item.attempts },
         data: { status: "Pending", attempts: 0, nextAttemptAt: new Date(), lastError: null },
       });
@@ -143,7 +147,7 @@ export async function retryFailedCollectionsReceipt(
     }
     if (!changed.length) return [];
     await tx.systemLog.create({ data: {
-      organizationId: org.id,
+      organizationId: organizationId,
       user: String(officer.name || officer.email || "CLEAR Officer"),
       action: "RETRY_FAILED_COLLECTIONS_RECEIPT",
       details: `Manual retry requested for existing OR ${baseOr}; ${changed.length} delivery record(s) requeued; no financial records changed.`,
