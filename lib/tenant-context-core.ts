@@ -81,8 +81,10 @@ export async function withTransactionLocalTenantContext<
     throw new Error("A non-empty tenant identifier is required.");
   }
 
-  if (normalizedTenantId.length > 255) {
-    throw new Error("Tenant identifier exceeds the supported length.");
+  const maxSelectorLength =
+    settingName === TENANT_CONTEXT_SETTING_NAMES.publicGlobalAdminIdentityEmailList ? 1_024 : 255;
+  if (normalizedTenantId.length > maxSelectorLength) {
+    throw new Error("Transaction-local selector exceeds the supported length.");
   }
 
   if (!Object.values(TENANT_CONTEXT_SETTING_NAMES).includes(settingName)) {
