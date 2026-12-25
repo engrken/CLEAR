@@ -75,7 +75,7 @@ WHERE audit."id" = chain."id";
 CREATE FUNCTION "assign_global_admin_audit_chain"()
 RETURNS TRIGGER
 LANGUAGE plpgsql
-AS $
+AS $audit$
 DECLARE
   latest_sequence BIGINT;
   latest_hash TEXT;
@@ -121,7 +121,7 @@ BEGIN
   NEW."entryHash" := calculated_hash;
   RETURN NEW;
 END;
-$;
+$audit$;
 
 CREATE TRIGGER "GlobalAdminAudit_assign_chain"
   BEFORE INSERT ON "GlobalAdminAudit"
