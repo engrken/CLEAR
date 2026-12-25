@@ -25,11 +25,12 @@ async function verifiedSuperAdmin() {
   // Checks BOTH the authenticated SuperAdmin role and current global session.
   const user = await requireSuperAdmin();
   const principal: GlobalAdminTransactionPrincipal = {
-    id: String((user as any).globalAdminId || user.id || '').trim(),
+    id: String((user as any).globalAdminId || '').trim(),
     email: String(user.email || '').trim().toLowerCase(),
-    sessionVersion: Number((user as any).globalAdminVersion ?? 1),
+    sessionVersion: (user as any).globalAdminVersion,
   };
-  if (!principal.id || !principal.email || !Number.isSafeInteger(principal.sessionVersion)) {
+  if (!principal.id || !principal.email ||
+      !Number.isSafeInteger(principal.sessionVersion) || principal.sessionVersion < 1) {
     throw new Error('Verified Global Super Admin identity is required.');
   }
   return { actorEmail: principal.email, principal };
