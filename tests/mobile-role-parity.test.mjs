@@ -42,7 +42,17 @@ test('department superadmin label is not converted to a global identity', () => 
   assert.match(serializer, /scope: 'department'/);
   assert.ok(serializer.includes('effectiveTabs(user.role, user.allowedTabs)'));
   const global = source('lib/mobile/global-session.ts');
-  assert.match(global, /verifyGlobalAdminSession/);
+  // Global authorization is issued only from a verified GlobalIdentity, then
+  // persisted with its immutable administrator ID and session version. Each
+  // bearer request revalidates those claims and the active DB row inside the
+  // separate global-admin transaction; it never calls tenant role serialization.
+  assert.match(global, /createGlobalMobileSession\(identity/);
+  assert.match(global, /withGlobalAdminContextTransaction\(principalFromIdentity\(identity\)/);
+  assert.match(global, /export async function requireGlobalMobileAdmin/);
+  assert.match(global, /principalFromSession\(bootstrap\)/);
+  assert.match(global, /record\.globalAdminId !== bootstrap\.globalAdminId/);
+  assert.match(global, /record\.globalAdminVersion !== bootstrap\.globalAdminVersion/);
+  assert.match(global, /admin\.sessionVersion !== record\.globalAdminVersion/);
   assert.match(global, /withGlobalAdminContextTransaction/);
 });
 
