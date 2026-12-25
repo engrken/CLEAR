@@ -201,3 +201,22 @@ test('shared organization permission guard resolves tenant slugs read-only and g
   const globalLookup = guard.indexOf('withGlobalAdminContextTransaction(');
   assert.ok(superCheck >= 0 && globalLookup > superCheck);
 });
+
+
+test('backup and restore resolve target organizations only from authenticated tenant/global context', () => {
+  const backup = read('app/api/backup/route.ts');
+  const restore = read('app/api/restore/route.ts');
+  const permissions = read('lib/permissions.ts');
+
+  for (const [name, source] of [['backup', backup], ['restore', restore]]) {
+    assert.doesNotMatch(source, /\bprisma\./, name + ' must not use root Prisma for target discovery');
+    assert.ok(source.includes('resolveSessionOrganizationTarget'), name + ' must use the session-bound target resolver');
+    assert.ok(source.includes('withFinancialContextTransaction'), name + ' must preserve tenant context for data work');
+  }
+  assert.ok(permissions.includes('resolveSessionOrganizationTarget'));
+  assert.ok(permissions.includes('globalAdminPrincipalFromSession(sessionUser)'));
+  assert.ok(permissions.includes('findPublicActiveOrganizationAccessCandidate(sessionDepartment)'));
+  assert.ok(backup.includes('encryptClearBackup'));
+  assert.ok(restore.includes('decryptClearBackup'));
+  assert.ok(restore.includes('Cross-tenant record collision'));
+});
