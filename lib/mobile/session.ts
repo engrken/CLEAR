@@ -6,8 +6,7 @@
 
 import crypto from 'node:crypto';
 import type { Organization, TenantUser } from '@prisma/client';
-import { prisma } from '@/lib/prisma';
-import { withOrganizationContextTransaction } from '@/lib/tenant-context';
+import { findPublicMobileSessionCandidate, withOrganizationContextTransaction } from '@/lib/tenant-context';
 import { hasTabAccess, isOrganizationActive, normalizeDepartmentSlug } from '@/lib/roles';
 import { ApiFailure } from '@/lib/mobile/http';
 
@@ -82,16 +81,7 @@ export async function requireMobileOfficer(
   if (!token) throw new ApiFailure(401, 'unauthorized', SESSION_ENDED);
 
   const tokenHash = hashToken(token);
-  const bootstrap = await prisma.mobileSession.findUnique({
-    where: { tokenHash },
-    select: {
-      id: true,
-      organizationId: true,
-      tenantUserId: true,
-      revokedAt: true,
-      expiresAt: true,
-    },
-  });
+  const bootstrap = await findPublicMobileSessionCandidate(tokenHash);
   if (!bootstrap || bootstrap.revokedAt || bootstrap.expiresAt <= new Date()) {
     throw new ApiFailure(401, 'unauthorized', SESSION_ENDED);
   }
@@ -99,6 +89,38 @@ export async function requireMobileOfficer(
   const resolution = await withOrganizationContextTransaction(
     bootstrap.organizationId,
     async (tx): Promise<MobileOfficerResolution> => {
+      const now = new Date();
+      // Mutations that disable an officer or organization also revoke sessions.
+      // Keep the same lock hierarchy for authorization: Organization -> TenantUser
+      // -> MobileSession. This serializes authentication against those changes
+      // without upgrading a shared session lock when lastUsedAt is refreshed.
+      const [organizationLock, officerLock, sessionLock] = await Promise.all([
+        tx.$queryRaw<Array<{ id: string }>>`
+          SELECT "id" FROM "Organization"
+          WHERE "id" = ${bootstrap.organizationId} AND "status" = 'Active'
+          FOR SHARE
+        `,
+        tx.$queryRaw<Array<{ id: string }>>`
+          SELECT "id" FROM "TenantUser"
+          WHERE "id" = ${bootstrap.tenantUserId}
+            AND "organizationId" = ${bootstrap.organizationId}
+            AND "status" = 'Active'
+          FOR SHARE
+        `,
+        tx.$queryRaw<Array<{ id: string }>>`
+          SELECT "id" FROM "MobileSession"
+          WHERE "id" = ${bootstrap.id}
+            AND "tokenHash" = ${tokenHash}
+            AND "organizationId" = ${bootstrap.organizationId}
+            AND "tenantUserId" = ${bootstrap.tenantUserId}
+            AND "revokedAt" IS NULL AND "expiresAt" > ${now}
+          FOR NO KEY UPDATE
+        `,
+      ]);
+      if (organizationLock.length !== 1 || officerLock.length !== 1 || sessionLock.length !== 1) {
+        return { ok: false, status: 401, code: 'unauthorized', message: SESSION_ENDED };
+      }
+
       const session = await tx.mobileSession.findFirst({
         where: {
           id: bootstrap.id,
@@ -154,7 +176,7 @@ export async function requireMobileOfficer(
       if (Date.now() - session.lastUsedAt.getTime() > TOUCH_INTERVAL_MS) {
         await tx.mobileSession.updateMany({
           where: { id: session.id, organizationId: org.id, revokedAt: null },
-          data: { lastUsedAt: new Date() },
+          data: { lastUsedAt: now },
         });
       }
 
