@@ -121,3 +121,13 @@ test('Global Super Admin OTP uses exact bootstrap, token and throttle contexts w
     'app.current_public_global_admin_otp_throttle_key',
   ]) assert.ok(core.includes(setting), setting);
 });
+
+
+test('Global Super Admin OTP serializes guess admission before re-reading the exact token', () => {
+  const otp = read('lib/super-admin-otp.ts');
+  const admission = otp.indexOf('const admitted = await scoped.authThrottle.updateMany');
+  const tokenRead = otp.indexOf('const liveToken = await withPublicGlobalAdminOtpTokenContextInTransaction');
+  assert.ok(admission >= 0 && tokenRead > admission);
+  assert.ok(otp.includes('Undo only its'));
+  assert.ok(otp.includes('failedCount: { decrement: 1 }'));
+});
