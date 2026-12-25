@@ -2,7 +2,12 @@
 // All writes are serializable and audited. This is NOT a financial transaction API.
 import 'server-only';
 import { Prisma } from '@prisma/client';
-import { withGlobalAdminContextTransaction, type GlobalAdminTransactionPrincipal } from '@/lib/tenant-context';
+import {
+  withGlobalAdminContextTransaction,
+  withVerifiedPublicOrganizationRegistrationTransaction,
+  type GlobalAdminTransactionPrincipal,
+  type VerifiedPublicOrganizationRegistrationPrincipal,
+} from '@/lib/tenant-context';
 import { assertMaintenanceWritesAllowed } from '@/lib/maintenance/service';
 import { isConfiguredBootstrapAdminEmail } from '@/lib/super-admin';
 import { PRESET_ROLE_TABS } from '@/lib/role-permissions';
@@ -75,7 +80,7 @@ export async function provisionEntityWithTierCore(actor: string, data: {
   initialAcademicYear: string;
   calendarMode: CalendarMode;
   includeSummer: boolean;
-}, globalPrincipal: GlobalAdminTransactionPrincipal) {
+}, authority: GlobalAdminTransactionPrincipal | VerifiedPublicOrganizationRegistrationPrincipal) {
   const name = normal(data?.name);
   const subdomain = assertIdentifier(data?.subdomain, 'Subdomain');
   const schoolGroup = assertIdentifier(data?.schoolGroup || 'default-school', 'School group');
@@ -111,7 +116,7 @@ export async function provisionEntityWithTierCore(actor: string, data: {
   let createdId = '';
 
   try {
-    await withGlobalAdminContextTransaction(globalPrincipal, async (tx) => {
+    const provisionInTransaction = async (tx: Prisma.TransactionClient) => {
       await assertMaintenanceWritesAllowed([], tx);
       if (isConfiguredBootstrapAdminEmail(adminEmail) || await tx.globalSuperAdmin.findUnique({ where: { email: adminEmail }, select: { id: true } })) {
         throw new Error('The system Super Admin cannot be provisioned as a tenant administrator.');
@@ -182,11 +187,42 @@ export async function provisionEntityWithTierCore(actor: string, data: {
           details: `Provisioned entity '${name}' (${subdomain}), group '${schoolGroup}', tier '${tier}', initial administrator '${adminEmail}'. Initial accounting calendar: ${initialAcademicYear} / ${calendarMode} / ${initialTerm} (summer: ${includeSummer}). Remaining setup: create fund pools and collection fees before collection operations.`,
         },
       });
-    }, {
+    };
+
+    const transactionOptions = {
       isolationLevel: Prisma.TransactionIsolationLevel.Serializable,
       maxWaitMs: 5_000,
       timeoutMs: 20_000,
-    });
+    } as const;
+
+    if ('registrationId' in authority) {
+      if (actor !== 'PUBLIC_VERIFIED_REGISTRATION') {
+        throw new Error('Verified public registration authority is required for this provisioning path.');
+      }
+      await withVerifiedPublicOrganizationRegistrationTransaction(
+        authority,
+        async (tx, registration) => {
+          const matches =
+            normal(registration.organizationName) === name &&
+            assertIdentifier(registration.subdomain, 'Subdomain') === subdomain &&
+            normal(registration.type) === type &&
+            normal(registration.adminName) === adminName &&
+            normal(registration.adminEmail).toLowerCase() === adminEmail &&
+            normal(registration.academicYear) === initialAcademicYear &&
+            registration.calendarMode === calendarMode &&
+            schoolGroup === subdomain &&
+            tier === 'Freemium' &&
+            includeSummer === false;
+          if (!matches) {
+            throw new Error('Provisioning data does not match the verified public registration.');
+          }
+          await provisionInTransaction(tx);
+        },
+        transactionOptions,
+      );
+    } else {
+      await withGlobalAdminContextTransaction(authority, provisionInTransaction, transactionOptions);
+    }
   } catch (error) { handleDbError(error); }
 
   return {
