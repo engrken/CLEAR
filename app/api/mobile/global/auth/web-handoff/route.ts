@@ -10,6 +10,7 @@ export const POST = handler(async (req) => {
   if (typeof destination !== 'string' || !GLOBAL_WEB_PATHS.has(destination))
     throw new ApiFailure(400, 'invalid', 'Unrecognized Global Administrator destination.');
   return issueWebHandoff({ principalType: 'global', principalId: identity.id,
-    organizationId: null, mobileSessionId: session.id, destination });
+    organizationId: null, mobileSessionId: session.id, destination,
+    globalAdminPrincipal: { id: identity.id, email: identity.email, sessionVersion: identity.sessionVersion } });
 });
 export const OPTIONS = preflight;
