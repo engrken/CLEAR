@@ -21,7 +21,7 @@ function bearerToken(req: Request): string | null {
   return match ? match[1] : null;
 }
 
-export async function createMobileSession(user: TenantUser, org: Organization, userAgent: string | null) {
+export async function createMobileSession(user: TenantUser, org: Pick<Organization, 'id'>, userAgent: string | null) {
   if (user.organizationId !== org.id) {
     throw new ApiFailure(403, 'forbidden', 'Officer organization membership is inconsistent.');
   }
