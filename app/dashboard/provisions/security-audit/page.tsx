@@ -20,7 +20,7 @@ export default async function GlobalAdministratorAuditPage({
 }: {
   searchParams: Promise<{ page?: string }>;
 }) {
-  let principal;
+  let principal: ReturnType<typeof globalAdminPrincipalFromSession>;
   try {
     principal = globalAdminPrincipalFromSession(await requireSuperAdmin());
   } catch {
