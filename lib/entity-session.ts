@@ -4,7 +4,6 @@ import 'server-only';
 import crypto from 'node:crypto';
 import { cookies, headers } from 'next/headers';
 import { maintenanceForTenant } from '@/lib/maintenance/service';
-import { prisma } from '@/lib/prisma';
 import { financialTenantContextForMember, withFinancialContextTransaction } from '@/lib/financial-transaction';
 import { isReservedGlobalAdminEmail, verifyGlobalAdminSession } from '@/lib/super-admin';
 
