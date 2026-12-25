@@ -212,6 +212,32 @@ test('rejects an unsupported context setting', async () => {
 });
 
 
+test('public organization registration uses a one-use verified context, not Global Super Admin authority', async () => {
+  const { readFileSync } = await import('node:fs');
+  const wrapper = readFileSync(new URL('../../lib/tenant-context.ts', import.meta.url), 'utf8');
+  const core = readFileSync(new URL('../../lib/provisioning/core.ts', import.meta.url), 'utf8');
+  const route = readFileSync(new URL('../../app/api/public/organization-registration/verify/route.ts', import.meta.url), 'utf8');
+  const helperStart = wrapper.indexOf('export function withVerifiedPublicOrganizationRegistrationTransaction');
+  const helperEnd = wrapper.indexOf('\nexport type GlobalAdminTransactionPrincipal', helperStart);
+  assert.ok(helperStart >= 0 && helperEnd > helperStart);
+  const helper = wrapper.slice(helperStart, helperEnd);
+  assert.ok(helper.includes('PUBLIC_ORG_REGISTRATION_ENABLED'));
+  assert.ok(helper.includes('withTransactionLocalTenantContext'));
+  assert.ok(helper.includes('TENANT_CONTEXT_SETTING_NAMES.publicOrganizationRegistration'));
+  assert.ok(helper.includes('FOR SHARE'));
+  assert.ok(helper.includes('verifiedAt: verifiedAt'));
+  assert.ok(helper.includes('expiresAt: { gt: new Date() }'));
+  assert.ok(helper.includes('registration.attempts > 5'));
+  assert.ok(core.includes('withVerifiedPublicOrganizationRegistrationTransaction'));
+  assert.ok(core.includes("actor !== 'PUBLIC_VERIFIED_REGISTRATION'"));
+  assert.ok(core.includes('registration.organizationName'));
+  assert.ok(core.includes('registration.adminEmail'));
+  assert.ok(core.includes('withGlobalAdminContextTransaction(authority'));
+  assert.ok(route.includes('registrationId: id'));
+  assert.ok(route.includes('verifiedAt: lockTime'));
+  assert.ok(!route.includes('withGlobalAdminContextTransaction'));
+});
+
 test('global administrator context is bound and verified on the same transaction client', async () => {
   const calls = [];
   let currentValue = null;
