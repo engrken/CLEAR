@@ -120,8 +120,8 @@ export async function findPublicReservedGlobalAdminEmails(
     const reserved: string[] = [];
     // Keep the transaction-local JSON selector comfortably below PostgreSQL's
     // per-setting size limits while avoiding one query per roster email.
-    for (let offset = 0; offset < normalizedEmails.length; offset += 20) {
-      const batch = normalizedEmails.slice(offset, offset + 20);
+    for (let offset = 0; offset < normalizedEmails.length; offset += 3) {
+      const batch = normalizedEmails.slice(offset, offset + 3);
       const batchSelector = JSON.stringify(batch);
       const rows = await withTransactionLocalTenantContext<Prisma.TransactionClient, Array<{ email: string }>>(
         async callback => callback(transaction),
