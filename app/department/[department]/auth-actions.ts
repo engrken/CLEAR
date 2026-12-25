@@ -32,9 +32,14 @@ export async function updateUserAccountStatus(
 
   const targetBootstrap = await prisma.tenantUser.findUnique({
     where: { id: String(targetUserId) },
-    select: { organizationId: true },
+    select: { organizationId: true, email: true },
   });
   if (!targetBootstrap) throw new Error('User not found.');
+  // This is an identity bootstrap lookup outside tenant RLS. Never call the
+  // root-client global-admin registry helper from inside a tenant transaction.
+  if (await isReservedGlobalAdminEmail(targetBootstrap.email)) {
+    throw new Error('Global Super Admin accounts cannot be modified as tenant users.');
+  }
 
   const org = await prisma.organization.findUnique({
     where: { id: targetBootstrap.organizationId },
@@ -54,8 +59,8 @@ export async function updateUserAccountStatus(
       where: { id: String(targetUserId), organizationId: org.id },
     });
     if (!target) throw new Error('User not found.');
-    if (await isReservedGlobalAdminEmail(target.email)) {
-      throw new Error('Global Super Admin accounts cannot be modified as tenant users.');
+    if (target.email !== targetBootstrap.email) {
+      throw new Error('The target account identity changed. Reload and try again.');
     }
     if (target.id === actor.id && newStatus !== 'Active') {
       throw new Error('You cannot deactivate or block your own account.');
