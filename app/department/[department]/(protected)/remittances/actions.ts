@@ -3,7 +3,6 @@
 "use server";
 
 import { moneyNumber } from "@/lib/money-precision";
-import { prisma } from '@/lib/prisma';
 import { requireTabAccess } from '@/lib/permissions';
 import { revalidatePath } from 'next/cache';
 import { headers } from 'next/headers';
@@ -16,6 +15,11 @@ import { applyPaymentToStudentCollectibles } from '../collectibles/due-link';
 import { enqueuePaymentReceipt, enqueueAccountingNotice, scheduleDigitalReceiptDispatch } from '@/lib/digital-receipts';
 import { selectConfiguredRemittanceFee, isRemittancePackageDescription } from '@/lib/remittance-fee-policy';
 import { ingressClientIp, normalizePublicPaymentChannel } from '@/lib/public-remittance-security';
+import {
+  findPublicActiveOrganizationAccessCandidate,
+  withPublicRemittanceThrottleContextTransaction,
+  withPublicRemittanceContextInTransaction,
+} from '@/lib/tenant-context';
 
 // =========================================================================
 // SECURITY CONFIGURATIONS FOR PUBLIC SUBMISSION
@@ -293,13 +297,8 @@ export async function submitOnlineRemittance(
 ) {
   const cleanDepartment = decodeURIComponent(department).trim().toLowerCase();
 
-  const organization = await prisma.organization.findUnique({
-    where: { subdomain: cleanDepartment }
-  });
-  if (!organization) throw new Error(`Organization "${cleanDepartment}" not found.`);
-  if (String(organization.status || '').toLowerCase() !== 'active') {
-    throw new Error('This department is not currently accepting payment proofs.');
-  }
+  const organization = await findPublicActiveOrganizationAccessCandidate(cleanDepartment);
+  if (!organization) throw new Error(`Organization "${cleanDepartment}" not found or is not active.`);
   const orgId = organization.id;
 
   // =========================================================
@@ -316,7 +315,10 @@ export async function submitOnlineRemittance(
   const now = new Date();
   const nowIso = now.toISOString();
   const windowStartIso = new Date(now.getTime() - RATE_LIMIT_WINDOW_MS).toISOString();
-  const throttleRows = await prisma.$queryRaw<{ failedCount: number }[]>`
+  const throttleRows = await withPublicRemittanceThrottleContextTransaction(
+    orgId,
+    throttleKey,
+    tx => tx.$queryRaw<{ failedCount: number }[]> `
     INSERT INTO "AuthThrottle" ("key", "failedCount", "lastSentAt", "updatedAt")
     VALUES (${throttleKey}, 1,
       (${nowIso}::timestamptz),
@@ -330,7 +332,8 @@ export async function submitOnlineRemittance(
         THEN "AuthThrottle"."lastSentAt" ELSE EXCLUDED."lastSentAt" END,
       "updatedAt" = EXCLUDED."updatedAt"
     RETURNING "failedCount"
-  `;
+  `
+  );
   if (Number(throttleRows[0]?.failedCount ?? 0) > MAX_SUBMISSIONS_IN_WINDOW) {
     throw new Error('Too many payment proof submissions from your network. Please wait 10 minutes before trying again.');
   }
@@ -410,8 +413,9 @@ export async function submitOnlineRemittance(
   // The unique-reference check and insert must share the same serializable
   // transaction. Parallel requests for one channel/reference can no longer
   // both pass the check and write duplicate Pending submissions.
-  await withFinancialTransaction(async (tx) => {
-    const student = await tx.student.findFirst({
+  await withFinancialTransaction(async (publicTx) =>
+    withPublicRemittanceContextInTransaction(publicTx, orgId, 'submit', async publicTx => {
+    const student = await publicTx.student.findFirst({
       where: {
         organizationId: orgId,
         studentId: { equals: targetStudentId, mode: 'insensitive' },
@@ -422,21 +426,21 @@ export async function submitOnlineRemittance(
       throw new Error(`Student ID "${targetStudentId}" is not registered under this department. Please verify your student ID.`);
     }
 
-    await assertOpenCollectionPeriod(tx, orgId, data.ay, data.term);
-    const ledger = await getPeriodLedger(tx, orgId, data.ay, data.term);
+    await assertOpenCollectionPeriod(publicTx, orgId, data.ay, data.term);
+    const ledger = await getPeriodLedger(publicTx, orgId, data.ay, data.term);
     if (ledger.activeRollover) {
       throw new Error('The selected term has been closed; new proof submissions are unavailable.');
     }
     // Resolve the actual fee from this tenant's Fee Setup before storing proof.
     // Packages MUST contain the selected category, never every package category.
-    const configuredSetups = await tx.collectionSetup.findMany({ where: {
+    const configuredSetups = await publicTx.collectionSetup.findMany({ where: {
       organizationId: orgId, academicYear: data.ay, term: data.term,
     } });
     const resolvedFee = selectConfiguredRemittanceFee(configuredSetups.map(f => ({ ...f, amount: moneyNumber(f.amount) })), {
       category: String(data.category || ''),
       itemDescription: String(data.particulars || '').trim(),
     });
-    const duplicate = await tx.onlineRemittance.findFirst({
+    const duplicate = await publicTx.onlineRemittance.findFirst({
       where: {
         organizationId: orgId,
         paymentChannel: { equals: paymentChannel, mode: 'insensitive' },
@@ -449,7 +453,7 @@ export async function submitOnlineRemittance(
       throw new Error("This payment reference has already been submitted for verification.");
     }
 
-    await tx.onlineRemittance.create({
+    await publicTx.onlineRemittance.create({
       data: {
         organizationId: orgId,
         submissionId,
@@ -471,7 +475,7 @@ export async function submitOnlineRemittance(
       },
     });
 
-    await tx.systemLog.create({
+    await publicTx.systemLog.create({
       data: {
         organizationId: orgId,
         user: "Public Submission",
@@ -479,7 +483,7 @@ export async function submitOnlineRemittance(
         details: `Received ₱${amount.toFixed(2)} online payment proof from registered student ${student.studentId} via ${paymentChannel}.`,
       },
     });
-  }, { tenantContext: { organizationId: orgId, authority: { kind: "public" } } });
+    }), { tenantContext: { organizationId: orgId, authority: { kind: "public" } } });
 
   revalidatePath(`/department/${cleanDepartment}/remittances`);
   revalidatePath(`/department/${cleanDepartment}/clearance`);
