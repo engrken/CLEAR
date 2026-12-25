@@ -3,6 +3,7 @@
 import { prisma } from '@/lib/prisma';
 import { redirect } from 'next/navigation';
 import { globalAdminPrincipalFromSession, withGlobalAdminContextTransaction } from '@/lib/tenant-context';
+import { financialTenantContextForMember, withFinancialContextTransaction } from '@/lib/financial-transaction';
 import Link from 'next/link';
 import {
   getAuthenticatedEntityAdmin,
@@ -36,10 +37,13 @@ export default async function EntityPortalPage() {
   const superAdmin = identity.isSuperAdmin;
 
   const primaryOrg =
-    !superAdmin && identity.organizationId
-      ? await prisma.organization.findUnique({
-          where: { id: identity.organizationId },
-        })
+    !superAdmin && identity.organizationId && identity.tenantUserId
+      ? await withFinancialContextTransaction(
+          tx => tx.organization.findUnique({
+            where: { id: identity.organizationId! },
+          }),
+          financialTenantContextForMember(identity.organizationId, { id: identity.tenantUserId }),
+        )
       : null;
 
   if (
@@ -71,9 +75,11 @@ export default async function EntityPortalPage() {
     },
   } as const;
 
-  // Super Admin can inspect every tenant.
-  // Tenant admins are restricted to their current group.
-  // default-school is ungrouped, so show only the authenticated root tenant.
+  // Super Admin can inspect every tenant inside the separately verified global context.
+  // Tenant admins are restricted to their current group. The default-school
+  // single-tenant read uses the organization's member context. Non-default
+  // groups intentionally have shared visibility across sibling organizations;
+  // that requires a separately designed group-scoped database context before RLS.
   const entityGroupOrgs = superAdmin
     ? await withGlobalAdminContextTransaction(globalAdminPrincipalFromSession(identity), tx => tx.organization.findMany({
         orderBy: [
@@ -83,13 +89,14 @@ export default async function EntityPortalPage() {
         include: entityQueryInclude,
       }))
     : schoolGroup === DEFAULT_GROUP
-      ? await prisma.organization.findMany({
-          where: {
-            id: primaryOrg!.id,
-          },
-          orderBy: { name: 'asc' },
-          include: entityQueryInclude,
-        })
+      ? await withFinancialContextTransaction(
+          tx => tx.organization.findMany({
+            where: { id: primaryOrg!.id },
+            orderBy: { name: 'asc' },
+            include: entityQueryInclude,
+          }),
+          financialTenantContextForMember(identity.organizationId!, { id: identity.tenantUserId! }),
+        )
       : await prisma.organization.findMany({
           where: {
             schoolGroup,
