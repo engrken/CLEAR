@@ -48,7 +48,7 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: 'Invalid request.' }, { status: 400 });
   }
 
-  if (!/^[0-9a-f-]{36}$/i.test(id) || !/^[0-9]{6}$/.test(code)) {
+  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(id) || !/^[0-9]{6}$/.test(code)) {
     return NextResponse.json({ error: 'Invalid verification code.' }, { status: 400 });
   }
 
