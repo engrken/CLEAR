@@ -4,7 +4,6 @@ import { PrismaClient } from '@prisma/client';
 import { withTransactionLocalTenantContext } from '../../lib/tenant-context-core.ts';
 
 const settingName = 'app.current_organization_id';
-const runtimeRole = 'clear_tenant_context_runtime_test';
 
 test('transaction-local organization context enforces synthetic RLS and clears on commit/rollback', {
   skip: process.env.CI !== 'true'
