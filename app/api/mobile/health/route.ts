@@ -2,7 +2,7 @@
 // No bearer tokens, credentials, personal records, counts, or database hosts
 // are returned. This route must not appear on Production main.
 import { NextResponse } from 'next/server';
-import { prisma } from '@/lib/prisma';
+import { probeGlobalMobileSessionSchema } from '@/lib/tenant-context';
 
 export const dynamic = 'force-dynamic';
 export const revalidate = 0;
@@ -25,10 +25,7 @@ export async function GET() {
   try {
     // Verifies actual PostgreSQL connectivity and that the isolated
     // global-mobile-session migration exists, without reading account data.
-    await prisma.globalMobileSession.findFirst({
-      select: { id: true },
-      take: 1,
-    });
+    await probeGlobalMobileSessionSchema();
     return response({
       service: 'CLEAR Android Preview',
       status: 'ready',
