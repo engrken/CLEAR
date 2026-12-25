@@ -2,9 +2,9 @@
 // All writes are serializable and audited. This is NOT a financial transaction API.
 import 'server-only';
 import { Prisma } from '@prisma/client';
-import { prisma } from '@/lib/prisma';
+import { withGlobalAdminContextTransaction, type GlobalAdminTransactionPrincipal } from '@/lib/tenant-context';
 import { assertMaintenanceWritesAllowed } from '@/lib/maintenance/service';
-import { isReservedGlobalAdminEmail } from '@/lib/super-admin';
+import { isConfiguredBootstrapAdminEmail } from '@/lib/super-admin';
 import { PRESET_ROLE_TABS } from '@/lib/role-permissions';
 import { academicYearStart, isCalendarMode, periodsFor, type CalendarMode } from '@/lib/academic-periods';
 
@@ -75,8 +75,7 @@ export async function provisionEntityWithTierCore(actor: string, data: {
   initialAcademicYear: string;
   calendarMode: CalendarMode;
   includeSummer: boolean;
-}) {
-  await assertMaintenanceWritesAllowed([]);
+}, globalPrincipal: GlobalAdminTransactionPrincipal) {
   const name = normal(data?.name);
   const subdomain = assertIdentifier(data?.subdomain, 'Subdomain');
   const schoolGroup = assertIdentifier(data?.schoolGroup || 'default-school', 'School group');
@@ -101,9 +100,6 @@ export async function provisionEntityWithTierCore(actor: string, data: {
     throw new Error('A valid administrator email address is required.');
   }
   if (!adminName || adminName.length > 150) throw new Error('Administrator name must be between 1 and 150 characters.');
-  if (await isReservedGlobalAdminEmail(adminEmail)) {
-    throw new Error('The system Super Admin cannot be provisioned as a tenant administrator.');
-  }
 
   // New tenants have one initial owner, never a duplicate system-level SuperAdmin account.
   const baseUsername = adminEmail.split('@')[0].replace(/[^a-z0-9_-]/g, '') || 'admin';
@@ -115,7 +111,11 @@ export async function provisionEntityWithTierCore(actor: string, data: {
   let createdId = '';
 
   try {
-    await prisma.$transaction(async (tx) => {
+    await withGlobalAdminContextTransaction(globalPrincipal, async (tx) => {
+      await assertMaintenanceWritesAllowed([], tx);
+      if (isConfiguredBootstrapAdminEmail(adminEmail) || await tx.globalSuperAdmin.findUnique({ where: { email: adminEmail }, select: { id: true } })) {
+        throw new Error('The system Super Admin cannot be provisioned as a tenant administrator.');
+      }
       const existing = await tx.organization.findUnique({
         where: { subdomain }, select: { id: true },
       });
@@ -183,9 +183,7 @@ export async function provisionEntityWithTierCore(actor: string, data: {
         },
       });
     }, {
-      isolationLevel: Prisma.TransactionIsolationLevel.Serializable,
-      maxWait: 5000, timeout: 20000,
-    });
+    }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable, maxWaitMs: 5000, timeoutMs: 20000 });
   } catch (error) { handleDbError(error); }
 
   return {
@@ -198,12 +196,12 @@ export async function provisionEntityWithTierCore(actor: string, data: {
   };
 }
 
-export async function updateOrganizationTierCore(actor: string, orgId: string, newTier: SubscriptionTier) {
+export async function updateOrganizationTierCore(actor: string, orgId: string, newTier: SubscriptionTier, globalPrincipal: GlobalAdminTransactionPrincipal) {
   const id = assertOrgId(orgId);
   const tier = assertTier(newTier);
 
   try {
-    await prisma.$transaction(async (tx) => {
+    await withGlobalAdminContextTransaction(globalPrincipal, async (tx) => {
       const org = await tx.organization.findUnique({ where: { id } });
       if (!org) throw new Error('Organization not found.');
 
@@ -227,17 +225,17 @@ export async function updateOrganizationTierCore(actor: string, orgId: string, n
           details: `Changed subscription tier to ${tier} for school group '${org.schoolGroup}'.`,
         })),
       });
-    }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable, timeout: 20000 });
+    }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable, timeoutMs: 20000 });
   } catch (error) { handleDbError(error); }
   return { success: true };
 }
 
-export async function updateOrganizationStatusCore(actor: string, orgId: string, newStatus: OrganizationStatus) {
+export async function updateOrganizationStatusCore(actor: string, orgId: string, newStatus: OrganizationStatus, globalPrincipal: GlobalAdminTransactionPrincipal) {
   const id = assertOrgId(orgId);
   const status = assertStatus(newStatus);
 
   try {
-    await prisma.$transaction(async (tx) => {
+    await withGlobalAdminContextTransaction(globalPrincipal, async (tx) => {
       const original = await tx.organization.findUnique({ where: { id }, select: { id: true, status: true, subdomain: true } });
       if (!original) throw new Error('Organization not found.');
       await assertMaintenanceWritesAllowed([original.subdomain], tx);
@@ -249,17 +247,17 @@ export async function updateOrganizationStatusCore(actor: string, orgId: string,
           details: `Changed '${original.subdomain}' from '${original.status}' to '${status}'.`,
         },
       });
-    }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable, timeout: 20000 });
+    }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable, timeoutMs: 20000 });
   } catch (error) { handleDbError(error); }
   return { success: true };
 }
 
-export async function updateOrganizationSchoolGroupCore(actor: string, orgId: string, newGroup: string) {
+export async function updateOrganizationSchoolGroupCore(actor: string, orgId: string, newGroup: string, globalPrincipal: GlobalAdminTransactionPrincipal) {
   const id = assertOrgId(orgId);
   const schoolGroup = assertIdentifier(newGroup || 'default-school', 'School group');
 
   try {
-    await prisma.$transaction(async (tx) => {
+    await withGlobalAdminContextTransaction(globalPrincipal, async (tx) => {
       const org = await tx.organization.findUnique({ where: { id } });
       if (!org) throw new Error('Organization not found.');
       await assertMaintenanceWritesAllowed([org.subdomain], tx);
@@ -288,7 +286,7 @@ export async function updateOrganizationSchoolGroupCore(actor: string, orgId: st
           details: `Moved '${org.subdomain}' from '${org.schoolGroup}' to '${schoolGroup}' (tier '${targetTier}').`,
         },
       });
-    }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable, timeout: 20000 });
+    }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable, timeoutMs: 20000 });
   } catch (error) { handleDbError(error); }
   return { success: true };
 }
