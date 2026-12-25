@@ -9,10 +9,12 @@ const cashierCore = () => read('lib/financial/authorized-payment.ts');
 test('web cashier retains authorization before delegating to shared posting core', () => {
   const webAction = read('app/department/[department]/(protected)/collections/actions.ts');
   assert.match(webAction, /await requireTabAccess\("tab-payment", cleanDepartment\)/);
-  assert.match(webAction, /return postAuthorizedPayment\(cleanDepartment, data, officer\)/);
+  assert.match(webAction, /return postAuthorizedPayment\(cleanDepartment, data, officer, \{/);
+  assert.match(webAction, /id: String\(officer\.organizationId\)/);
+  assert.match(webAction, /subdomain: cleanDepartment/);
   const mobileRoute = read('app/api/mobile/orgs/[org]/payments/route.ts');
   assert.match(mobileRoute, /requireMobileOfficer\(req, slug, 'tab-payment'\)/);
-  assert.match(mobileRoute, /postAuthorizedPayment\(org\.subdomain/);
+  assert.match(mobileRoute, /postAuthorizedPayment\(org\.subdomain[\s\S]*?officer, \{ id: org\.id, subdomain: org\.subdomain \}\)/);
 });
 
 test('both posting paths allocate receipts on the server', () => {
