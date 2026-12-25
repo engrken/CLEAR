@@ -599,11 +599,18 @@ test('digital receipt worker callback fails closed when scope verification fails
 test('receipt dispatch globally scans metadata only and processes content under organization context', async () => {
   const { readFileSync } = await import('node:fs');
   const source = readFileSync(new URL('../../lib/digital-receipts.ts', import.meta.url), 'utf8');
+  const preferences = readFileSync(new URL('../../lib/transaction-email-preferences.ts', import.meta.url), 'utf8');
+  const metadataSelect = source.slice(source.indexOf('const select = {'), source.indexOf('} as const;', source.indexOf('const select = {')));
   assert.ok(source.includes('withDigitalReceiptQueueContextTransaction(tx =>'));
   assert.ok(source.includes('withOrganizationContextTransaction(candidate.organizationId'));
   assert.ok(source.includes('tx.digitalReceiptDelivery.findFirst'));
-  assert.ok(source.includes('tx.transactionEmailPreference'));
+  assert.ok(preferences.includes('tx.transactionEmailPreference.findUnique'));
   assert.ok(source.includes('tx.collection.findMany'));
+  assert.ok(metadataSelect.includes('organizationId: true'));
+  assert.ok(metadataSelect.includes('attempts: true'));
+  assert.ok(!metadataSelect.includes('recipientEmail'));
+  assert.ok(!metadataSelect.includes('subject:'));
+  assert.ok(!metadataSelect.includes('html:'));
   assert.ok(source.includes('sendEmail({'));
   assert.ok(!source.includes('prisma.digitalReceiptDelivery'));
   assert.ok(!source.includes('prisma.collection'));
