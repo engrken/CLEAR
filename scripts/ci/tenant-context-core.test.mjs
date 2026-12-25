@@ -966,6 +966,111 @@ test('native mobile financial review reads use only the authenticated organizati
   }
 });
 
+test('public remittance worker selectors are purpose-bound and use the same transaction client', async () => {
+  const { withPublicRemittanceContextInTransaction } = await import('../../lib/tenant-context.ts');
+  const calls = [];
+  const transaction = {
+    async $queryRawUnsafe(sql, ...values) {
+      calls.push({ sql, values });
+      return [{ tenant_id: values.length > 1 ? values[1] : values[0] }];
+    },
+  };
+  let callbackTransaction = null;
+  const result = await withPublicRemittanceContextInTransaction(
+    transaction,
+    'org-public-a',
+    'submit',
+    async scoped => {
+      callbackTransaction = scoped;
+      return 'scoped-submit';
+    }
+  );
+  assert.equal(result, 'scoped-submit');
+  assert.equal(callbackTransaction, transaction);
+  assert.equal(calls.length, 4);
+  assert.deepEqual(calls.map(call => call.values), [
+    ['app.current_public_remittance_purpose', 'submit'],
+    ['app.current_public_remittance_purpose'],
+    ['app.current_public_remittance_organization_id', 'org-public-a'],
+    ['app.current_public_remittance_organization_id'],
+  ]);
+});
+
+test('public remittance uses an Active slug bootstrap, exact rate-limit key and scoped write transaction', () => {
+  const route = readFileSync(new URL('../../app/department/[department]/(protected)/remittances/actions.ts', import.meta.url), 'utf8');
+  const context = readFileSync(new URL('../../lib/tenant-context.ts', import.meta.url), 'utf8');
+  const core = readFileSync(new URL('../../lib/tenant-context-core.ts', import.meta.url), 'utf8');
+
+  assert.ok(!route.includes('prisma.'));
+  assert.ok(route.includes('findPublicActiveOrganizationAccessCandidate(cleanDepartment)'));
+  assert.ok(route.includes('withPublicRemittanceThrottleContextTransaction('));
+  assert.ok(route.includes('withPublicRemittanceContextInTransaction(tx, orgId, \'submit\''));
+  assert.ok(route.includes('MAX_SUBMISSIONS_IN_WINDOW = 5'));
+  assert.ok(route.includes('RATE_LIMIT_WINDOW_MS = 10 * 60 * 1000'));
+  assert.ok(route.includes('ON CONFLICT ("key") DO UPDATE'));
+  assert.ok(context.includes('withPublicRemittanceContextInTransaction'));
+  assert.ok(context.includes('withPublicRemittanceThrottleContextTransaction'));
+  assert.ok(context.includes("isolationLevel: Prisma.TransactionIsolationLevel.Serializable"));
+  assert.ok(core.includes('app.current_public_remittance_purpose'));
+  assert.ok(core.includes('app.current_public_remittance_organization_id'));
+  assert.ok(core.includes('app.current_public_remittance_throttle_key'));
+});
+
+test('tenant-sensitive legacy Server Actions derive the organization from verified access', () => {
+  const read = path => readFileSync(new URL('../../' + path, import.meta.url), 'utf8');
+  const paths = [
+    'app/department/[department]/(protected)/cashier-remittance/actions.ts',
+    'app/department/[department]/(protected)/collectibles/actions.ts',
+    'app/department/[department]/(protected)/collections/arrears/actions.ts',
+    'app/department/[department]/(protected)/liquidations/actions.ts',
+    'app/department/[department]/(protected)/students/actions.ts',
+    'app/department/[department]/(protected)/void/actions.ts',
+    'app/department/[department]/(protected)/remittances/actions.ts',
+  ];
+  for (const path of paths) {
+    const source = read(path);
+    assert.ok(!source.includes('prisma.'), path + ' must not use root Prisma model delegates');
+  }
+  const academic = read('app/department/[department]/(protected)/setup/academic-period-actions.ts');
+  const setup = read('app/department/[department]/(protected)/setup/actions.ts');
+  const logoForm = read('app/department/[department]/(protected)/setup/EditLogoForm.tsx');
+  const setupClient = read('app/department/[department]/(protected)/setup/SetupClient.tsx');
+  const voidAction = read('app/department/[department]/(protected)/void/actions.ts');
+  const liquidations = read('app/department/[department]/(protected)/liquidations/actions.ts');
+  const students = read('app/department/[department]/(protected)/students/actions.ts');
+
+  assert.ok(academic.includes('withOrganizationContextTransaction(organizationId'));
+  assert.ok(academic.includes('financialTenantContextForOfficer(organizationId, officer, "tab-setup")'));
+  assert.ok(setup.includes('const organizationId = String(user.organizationId || "").trim()'));
+  assert.ok(!setup.includes('prisma.'));
+  assert.ok(setup.includes('withFinancialContextTransaction('));
+  assert.ok(logoForm.includes('updateEntityLogo(department, formData)'));
+  assert.ok(!logoForm.includes('formData.append("organizationId"'));
+  assert.ok(setupClient.includes('<EditLogoForm'));
+  assert.ok(setupClient.includes('department={department}'));
+  assert.ok(voidAction.includes('String(officer.organizationId || "").trim()'));
+  assert.ok(liquidations.includes('String(actor.organizationId || "").trim()'));
+  assert.ok(students.includes('String((actor as any).organizationId || "").trim()'));
+});
+
+test('arrears reconciliation and shared department access remain in scoped transactions', () => {
+  const report = readFileSync(new URL('../../app/department/[department]/(protected)/reports/arrears-reconciliation-actions.ts', import.meta.url), 'utf8');
+  const actions = readFileSync(new URL('../../app/department/[department]/actions.ts', import.meta.url), 'utf8');
+  const legacyAuth = readFileSync(new URL('../../app/department/[department]/auth-actions.ts', import.meta.url), 'utf8');
+
+  assert.ok(!report.includes('prisma.'));
+  assert.ok(report.includes('withFinancialContextTransaction(async (tx)'));
+  assert.ok(report.includes('financialTenantContextForOfficer(organizationId, officer, "tab-reports")'));
+  assert.ok(report.includes('isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead'));
+  assert.ok(actions.includes('withGlobalAdminOrganizationContextTransaction'));
+  assert.ok(actions.includes('withOrganizationContextTransaction(normalizedOrganizationId'));
+  assert.ok(actions.includes('requireTenantMember(cleanDept)'));
+  assert.ok(!actions.includes('await prisma.organization.findUnique'));
+  assert.ok(!actions.includes('await prisma.tenantUser.findFirst'));
+  assert.ok(!legacyAuth.includes('prisma.'));
+  assert.ok(legacyAuth.includes('issueDepartmentOtp'));
+});
+
 test('receipt dispatch globally scans metadata only and processes content under organization context', async () => {
   const { readFileSync } = await import('node:fs');
   const source = readFileSync(new URL('../../lib/digital-receipts.ts', import.meta.url), 'utf8');
