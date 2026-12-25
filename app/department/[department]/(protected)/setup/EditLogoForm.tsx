@@ -7,12 +7,12 @@ import { useRouter } from "next/navigation";
 import { updateEntityLogo } from "./actions";
 import OrganizationLogo from "@/components/OrganizationLogo";
 
-export default function EditLogoForm({ 
-  organizationId, 
-  currentLogo 
-}: { 
-  organizationId: string, 
-  currentLogo?: string | null 
+export default function EditLogoForm({
+  department,
+  currentLogo
+}: {
+  department: string;
+  currentLogo?: string | null;
 }) {
   const router = useRouter();
   const [loading, setLoading] = useState(false);
@@ -24,9 +24,7 @@ export default function EditLogoForm({
     setMessage(null);
 
     const formData = new FormData(e.currentTarget);
-    // Securely attach the organization ID to the form data
-    formData.append("organizationId", organizationId); 
-    
+
     // Keep payload below Next.js Server Actions default 1 MB body limit.
     const logoFile = formData.get('logo') as File | null;
     if (logoFile && logoFile.size > 850 * 1024) {
@@ -36,7 +34,7 @@ export default function EditLogoForm({
     }
     
     try {
-      const res = await updateEntityLogo(formData);
+      const res = await updateEntityLogo(department, formData);
       setMessage({ text: res.message, type: res.success ? "success" : "error" });
       
       // If successful, reset the file input
