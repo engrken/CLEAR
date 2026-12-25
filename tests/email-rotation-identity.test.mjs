@@ -151,3 +151,13 @@ test('email rotation reads and writes use exact organization, account, token and
     'app.current_public_email_rotation_throttle_key',
   ]) assert.ok(selectors.includes(setting), setting);
 });
+
+
+test('email rotation revalidates its live source session and current-email marker inside the final transaction', () => {
+  const engine = source('lib/email-rotation.ts');
+  assert.ok(engine.includes('assertCurrentScopeInTransaction(tx, scope)'));
+  assert.ok(engine.includes('transaction.mobileSession.findFirst'));
+  assert.ok(engine.includes('sessionIdentifier = \'clear-student:session:\' + scope.sessionKey'));
+  assert.ok(engine.includes('verified.token !== digest(\'approved\', basis(scope))'));
+  assert.ok(engine.includes('Prisma.TransactionIsolationLevel.Serializable'));
+});
