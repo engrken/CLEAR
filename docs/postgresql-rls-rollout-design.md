@@ -116,15 +116,15 @@ RLS policy rollout is fail-closed. If an endpoint fails after a policy is enable
 
 ## Current blockers / non-claims
 
-- This document is a design, not an implementation or evidence that RLS is enabled.
+- The application-table pilot exists on this feature branch, but it is not validated until the manual PostgreSQL workflow passes.
 - The Production runtime database role has not been attested; Vercel environment values were not decrypted.
 - The 28-model direct-`organizationId` list is a schema scan, not a complete inventory of indirect relations, raw SQL, jobs, or all authorization call sites.
-- No RLS migration, database role, CI workflow, or Production setting was changed.
+- The migration has not been executed; no database role, Production setting, or deployed database policy was changed.
 
 
-## Synthetic RLS pilot harness
+## OfficerPagePresence application-table RLS pilot harness
 
-A separate manual-only workflow, `.github/workflows/postgresql-rls-pilot.yml`, runs `scripts/ci/postgresql-rls-pilot.sql` on a disposable PostgreSQL 16 service. The harness creates one synthetic table and a `NOBYPASSRLS`, non-superuser runtime role. It checks:
+A manual-only workflow, `.github/workflows/postgresql-rls-pilot.yml`, runs `scripts/ci/postgresql-rls-pilot.sql` on a disposable PostgreSQL 16 service. The harness creates the CLEAR `Organization`, `TenantUser`, and `OfficerPagePresence` table shapes, applies the exact application migration, and tests through a separate non-owner, `NOBYPASSRLS`, non-superuser runtime role. It checks:
 
 - Tenant A and Tenant B see only their own rows.
 - A tenant cannot update/delete another tenant's row or insert a forged row for the other tenant.

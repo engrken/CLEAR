@@ -1,4 +1,4 @@
-\\set ON_ERROR_STOP on
+\set ON_ERROR_STOP on
 
 -- Disposable PostgreSQL only. This fixture mirrors the CLEAR model columns
 -- and the organization-scoped TenantUser composite foreign key. The exact
@@ -57,7 +57,7 @@ INSERT INTO public."OfficerPagePresence" ("id", "organizationId", "tenantUserId"
   ('00000000-0000-4000-8000-000000000001', 'tenant-a', 'user-a', 'students'),
   ('00000000-0000-4000-8000-000000000002', 'tenant-b', 'user-b', 'students');
 
-\\ir ../../prisma/migrations/20261226000100_officer_page_presence_rls/migration.sql
+\ir ../../prisma/migrations/20261226000100_officer_page_presence_rls/migration.sql
 
 GRANT USAGE ON SCHEMA public TO clear_rls_presence_runtime;
 GRANT SELECT ON public."TenantUser" TO clear_rls_presence_runtime;
