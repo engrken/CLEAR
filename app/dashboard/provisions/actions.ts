@@ -4,7 +4,7 @@ import { Prisma } from '@prisma/client';
 import { cookies } from 'next/headers';
 import { revalidatePath } from 'next/cache';
 import { signOut } from '@/auth';
-import { prisma } from '@/lib/prisma';
+import { withGlobalAdminContextTransaction, type GlobalAdminTransactionPrincipal } from '@/lib/tenant-context';
 import { assertMaintenanceWritesAllowed } from '@/lib/maintenance/service';
 import { requireSuperAdmin } from '@/lib/permissions';
 import { provisionEntityWithTierCore, updateOrganizationTierCore, updateOrganizationStatusCore, updateOrganizationSchoolGroupCore } from '@/lib/provisioning/core';
@@ -21,10 +21,18 @@ function assertOrgId(id: unknown): string {
   return result;
 }
 
-async function verifiedSuperAdminEmail(): Promise<string> {
-  // Checks BOTH an authenticated SuperAdmin role and the configured master email.
+async function verifiedSuperAdmin() {
+  // Checks BOTH the authenticated SuperAdmin role and current global session.
   const user = await requireSuperAdmin();
-  return String(user.email).trim().toLowerCase();
+  const principal: GlobalAdminTransactionPrincipal = {
+    id: String((user as any).globalAdminId || user.id || '').trim(),
+    email: String(user.email || '').trim().toLowerCase(),
+    sessionVersion: Number((user as any).globalAdminVersion ?? 1),
+  };
+  if (!principal.id || !principal.email || !Number.isSafeInteger(principal.sessionVersion)) {
+    throw new Error('Verified Global Super Admin identity is required.');
+  }
+  return { actorEmail: principal.email, principal };
 }
 
 function refreshProvisioning() {
@@ -44,33 +52,37 @@ function handleDbError(error: unknown): never {
 
 /** Shared provisioning core: the web and mobile apply the same checks. */
 export async function provisionEntityWithTier(data: Parameters<typeof provisionEntityWithTierCore>[1]) {
-  const result = await provisionEntityWithTierCore(await verifiedSuperAdminEmail(), data);
+  const { actorEmail, principal } = await verifiedSuperAdmin();
+  const result = await provisionEntityWithTierCore(actorEmail, data, principal);
   refreshProvisioning();
   return result;
 }
 export async function updateOrganizationTier(orgId: string, newTier: SubscriptionTier) {
-  const result = await updateOrganizationTierCore(await verifiedSuperAdminEmail(), orgId, newTier);
+  const { actorEmail, principal } = await verifiedSuperAdmin();
+  const result = await updateOrganizationTierCore(actorEmail, orgId, newTier, principal);
   refreshProvisioning();
   return result;
 }
 export async function updateOrganizationStatus(orgId: string, newStatus: OrganizationStatus) {
-  const result = await updateOrganizationStatusCore(await verifiedSuperAdminEmail(), orgId, newStatus);
+  const { actorEmail, principal } = await verifiedSuperAdmin();
+  const result = await updateOrganizationStatusCore(actorEmail, orgId, newStatus, principal);
   refreshProvisioning();
   return result;
 }
 export async function updateOrganizationSchoolGroup(orgId: string, newGroup: string) {
-  const result = await updateOrganizationSchoolGroupCore(await verifiedSuperAdminEmail(), orgId, newGroup);
+  const { actorEmail, principal } = await verifiedSuperAdmin();
+  const result = await updateOrganizationSchoolGroupCore(actorEmail, orgId, newGroup, principal);
   refreshProvisioning();
   return result;
 }
 
 /** Only completely unused entities can be deleted. Archive all entities with operational records. */
 export async function deleteOrganization(orgId: string) {
-  await verifiedSuperAdminEmail();
+  const { actorEmail, principal } = await verifiedSuperAdmin();
   const id = assertOrgId(orgId);
 
   try {
-    await prisma.$transaction(async (tx) => {
+    await withGlobalAdminContextTransaction(principal, async tx => {
       const org = await tx.organization.findUnique({ where: { id }, select: { id: true, subdomain: true } });
       if (!org) throw new Error('Organization not found.');
       await assertMaintenanceWritesAllowed([org.subdomain], tx);
@@ -92,12 +104,19 @@ export async function deleteOrganization(orgId: string) {
         tx.cashierRemittance.count({ where: scope }),
         tx.voidTransaction.count({ where: scope }),
       ]);
-      if (counts.some((count) => count > 0)) {
+      if (counts.some(count => count > 0)) {
         throw new Error('Cannot permanently delete an organization with existing student or financial records. Change its status to Archived instead.');
       }
-      // A pristine entity contains only its initial administrator, branding and provisioning log.
+      await tx.globalAdminAudit.create({
+        data: {
+          actorEmail,
+          targetEmail: `organization:${org.id}`,
+          action: 'DELETE_UNUSED_ORGANIZATION',
+          details: `Permanently deleted unused organization ${org.subdomain}.`,
+        },
+      });
       await tx.organization.delete({ where: { id } });
-    }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable, timeout: 30000 });
+    }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable, timeoutMs: 30_000, maxWaitMs: 5_000 });
   } catch (error) { handleDbError(error); }
   refreshProvisioning();
   return { success: true, message: 'Unused entity permanently deleted.' };
