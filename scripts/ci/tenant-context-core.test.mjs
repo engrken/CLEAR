@@ -1329,3 +1329,45 @@ test('binds department OTP purpose, organization, user, email digest and throttl
   assert.doesNotMatch(otp, /\bprisma\./);
   assert.doesNotMatch(mobile, /\bprisma\./);
 });
+
+
+test('Global Super Admin OTP selector registry binds identity, purpose, admin, token and throttle keys', async () => {
+  const entries = [
+    ['publicGlobalAdminIdentityEmailHash', 'a'.repeat(64)],
+    ['publicGlobalAdminOtpPurpose', 'verify'],
+    ['publicGlobalAdminOtpEmailHash', 'b'.repeat(64)],
+    ['publicGlobalAdminOtpAdminId', 'global-admin-ci'],
+    ['publicGlobalAdminOtpTokenIdentifier', 'clear-global-admin:otp:' + 'c'.repeat(64)],
+    ['publicGlobalAdminOtpThrottleKey', 'clear-global-admin:guess:' + 'd'.repeat(64)],
+  ];
+  const expected = {
+    publicGlobalAdminIdentityEmailHash: 'app.current_public_global_admin_identity_email_hash',
+    publicGlobalAdminOtpPurpose: 'app.current_public_global_admin_otp_purpose',
+    publicGlobalAdminOtpEmailHash: 'app.current_public_global_admin_otp_email_hash',
+    publicGlobalAdminOtpAdminId: 'app.current_public_global_admin_otp_admin_id',
+    publicGlobalAdminOtpTokenIdentifier: 'app.current_public_global_admin_otp_token_identifier',
+    publicGlobalAdminOtpThrottleKey: 'app.current_public_global_admin_otp_throttle_key',
+  };
+
+  for (const [setting, value] of entries) {
+    assert.equal(TENANT_CONTEXT_SETTING_NAMES[setting], expected[setting]);
+    const fake = createFakeTransaction(value);
+    await withTransactionLocalTenantContext(
+      async work => work(fake.transaction),
+      value,
+      TENANT_CONTEXT_SETTING_NAMES[setting],
+      async transaction => assert.equal(transaction, fake.transaction)
+    );
+    assert.equal(fake.calls.length, 2);
+    assert.equal(fake.calls[0].values[0], expected[setting]);
+    assert.equal(fake.calls[0].values[1], value);
+    assert.equal(fake.calls[1].values[0], expected[setting]);
+  }
+
+  const helper = readFileSync(new URL('../../lib/tenant-context.ts', import.meta.url), 'utf8');
+  const otp = readFileSync(new URL('../../lib/super-admin-otp.ts', import.meta.url), 'utf8');
+  assert.ok(helper.includes('withPublicGlobalAdminOtpContextInTransaction'));
+  assert.ok(helper.includes('findPublicGlobalAdminOtpIdentityCandidate'));
+  assert.ok(helper.includes('findPublicGlobalAdminOtpTokenCandidate'));
+  assert.doesNotMatch(otp, /\bprisma\./);
+});
