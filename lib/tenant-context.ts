@@ -446,6 +446,35 @@ export function withGlobalAdminContextTransaction<TResult>(
 
 
 /**
+ * Runs a Global Super Admin cross-tenant read or write with both the verified
+ * global principal and one exact target organization installed in the SAME
+ * PostgreSQL transaction. Do not use this for ordinary tenant users; their
+ * separate organization-principal helper must continue to validate membership.
+ */
+export function withGlobalAdminOrganizationContextTransaction<TResult>(
+  principal: GlobalAdminTransactionPrincipal,
+  organizationId: string,
+  operation: (transaction: Prisma.TransactionClient) => Promise<TResult>,
+  options: { timeoutMs?: number; maxWaitMs?: number; isolationLevel?: Prisma.TransactionIsolationLevel } = {}
+): Promise<TResult> {
+  const normalizedOrganizationId = typeof organizationId === 'string' ? organizationId.trim() : '';
+  if (!normalizedOrganizationId || normalizedOrganizationId.length > 255) {
+    throw new Error('A valid target organization is required for global administrator access.');
+  }
+  return withGlobalAdminContextTransaction(
+    principal,
+    transaction => withTransactionLocalTenantContext<Prisma.TransactionClient, TResult>(
+      async callback => callback(transaction),
+      normalizedOrganizationId,
+      TENANT_CONTEXT_SETTING_NAMES.organization,
+      operation
+    ),
+    options
+  );
+}
+
+
+/**
  * Installs a narrowly scoped child-entity provisioning intent into an
  * already-authorized parent-organization transaction. The organization ID and
  * group must be derived/revalidated from the active parent member in that same
