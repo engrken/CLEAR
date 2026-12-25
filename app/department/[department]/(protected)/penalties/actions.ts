@@ -69,15 +69,6 @@ function refreshPenaltyViews(department: string) {
   }
 }
 
-async function getOrganization(department: string) {
-  const org = await prisma.organization.findUnique({
-    where: { subdomain: department },
-    select: { id: true },
-  });
-  if (!org) throw new Error("Department organization was not found.");
-  return org;
-}
-
 async function requireOpenPeriod(
   tx: Prisma.TransactionClient,
   organizationId: string,
@@ -107,7 +98,8 @@ export async function recordPenalty(department: string, data: {
   const dept = cleanDepartment(department);
   const officer = await requireTabAccess("tab-penalties", dept);
   const officerName = norm((officer as any)?.fullName || officer?.name || officer?.email) || "Authorized Officer";
-  const org = await getOrganization(dept);
+  const org = { id: String(officer.organizationId || "").trim() };
+  if (!org.id) throw new Error("Department organization was not found.");
   const ay = norm(data.ay);
   const term = norm(data.term);
   const studentId = norm(data.studentId);
@@ -195,7 +187,8 @@ export async function settlePenaltyCommunityService(department: string, data: {
   const dept = cleanDepartment(department);
   const officer = await requireTabAccess("tab-penalties", dept);
   const officerName = norm((officer as any)?.fullName || officer?.name || officer?.email) || "Authorized Officer";
-  const org = await getOrganization(dept);
+  const org = { id: String(officer.organizationId || "").trim() };
+  if (!org.id) throw new Error("Department organization was not found.");
   const penaltyId = norm(data.penaltyId);
   const ay = norm(data.ay);
   const term = norm(data.term);
@@ -281,7 +274,8 @@ export async function reconcileLegacyCashSettlement(department: string, data: {
   const { requireOrgAdmin } = await import("@/lib/permissions");
   const actor = await requireOrgAdmin(dept);
   const actorName = norm((actor as any)?.fullName || actor?.name || actor?.email) || "Administrator";
-  const org = await getOrganization(dept);
+  const org = { id: String(actor.organizationId || "").trim() };
+  if (!org.id) throw new Error("Department organization was not found.");
   const reference = norm(data.penaltyId);
   const ay = norm(data.ay);
   const term = norm(data.term);
@@ -374,7 +368,8 @@ export async function deletePenalty(department: string, recordId: string, reason
   }
   const officer = await requireTabAccess("tab-void", dept);
   const officerName = norm((officer as any)?.fullName || officer?.name || officer?.email) || "Authorized Officer";
-  const org = await getOrganization(dept);
+  const org = { id: String(officer.organizationId || "").trim() };
+  if (!org.id) throw new Error("Department organization was not found.");
   const result = await serializable(async tx => {
     const penalty = await tx.penalty.findFirst({ where: {
       organizationId: org.id, id: norm(recordId),
