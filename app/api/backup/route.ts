@@ -4,8 +4,7 @@ import { manilaDateInput } from '@/lib/clear-timezone';
 
 import { NextResponse } from 'next/server';
 import { auth } from '@/auth';
-import { prisma } from '@/lib/prisma';
-import { requireOrgAdmin } from '@/lib/permissions';
+import { requireOrgAdmin, resolveSessionOrganizationTarget } from '@/lib/permissions';
 import { financialTenantContextForOfficer, withFinancialContextTransaction } from '@/lib/financial-transaction';
 import { encryptClearBackup, MissingBackupKeyError } from '@/lib/backup-security';
 
@@ -22,39 +21,28 @@ export async function GET(req: Request) {
     const cleanEmail = String(user.email).trim().toLowerCase();
 
     const { searchParams } = new URL(req.url);
-    let orgId = searchParams.get('orgId');
+    const requestedOrgId = searchParams.get('orgId');
     const deptParam = searchParams.get('department');
-
-    // Allow lookup by department subdomain (e.g., /api/backup?department=coe)
-    if (!orgId && deptParam) {
-      const orgBySubdomain = await prisma.organization.findFirst({
-        where: { subdomain: { equals: deptParam.trim().toLowerCase(), mode: 'insensitive' } },
-        select: { id: true },
-      });
-      orgId = orgBySubdomain?.id || null;
-    }
-
-    // Fallback to the logged-in user's organizationId if neither parameter is passed
-    if (!orgId && user.organizationId) {
-      orgId = String(user.organizationId);
-    }
-
-    if (!orgId) {
+    if (!requestedOrgId && !deptParam && !user.organizationId) {
       return NextResponse.json(
         { success: false, message: 'Missing orgId or department parameter' },
         { status: 400 }
       );
     }
 
-    // Organization lookup is a narrow registry bootstrap used only to resolve
-    // the target slug. The actual tenant export is reauthorized and read in context.
-    const organizationBootstrap = await prisma.organization.findUnique({
-      where: { id: orgId },
-      select: { id: true, subdomain: true },
-    });
+    // Resolve a tenant target only from the signed-in tenant identity. A
+    // Global Super Admin resolves an explicit target inside global context.
+    const organizationBootstrap = await resolveSessionOrganizationTarget(
+      user,
+      { organizationId: requestedOrgId, department: deptParam }
+    );
     if (!organizationBootstrap) {
-      return NextResponse.json({ success: false, message: 'Organization not found' }, { status: 404 });
+      return NextResponse.json(
+        { success: false, message: 'Forbidden: the requested organization is outside your authorized scope.' },
+        { status: 403 }
+      );
     }
+    const orgId = organizationBootstrap.id;
 
     let access: Awaited<ReturnType<typeof requireOrgAdmin>>;
     try {
