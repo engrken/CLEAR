@@ -783,6 +783,26 @@ test('CLEAR digital receipt queue keeps global discovery metadata-only and uses 
 });
 
 
+test('CLEAR User Management uses tenant/global transaction authority and a minimal reserved-email lookup', async () => {
+  const { readFileSync } = await import('node:fs');
+  const page = readFileSync(new URL('../../app/department/[department]/(protected)/users/page.tsx', import.meta.url), 'utf8');
+  const identity = readFileSync(new URL('../../lib/super-admin.ts', import.meta.url), 'utf8');
+  assert.ok(page.includes('withFinancialContextTransaction'));
+  assert.ok(page.includes('financialTenantContextForMember'));
+  assert.ok(page.includes('currentAdmin.role'));
+  assert.ok(page.includes('withGlobalAdminContextTransaction'));
+  assert.ok(page.includes('globalAdminPrincipalFromSession(access)'));
+  assert.ok(page.includes('findReservedGlobalAdminEmails(dbUsers.map(u => u.email))'));
+  assert.ok(!page.includes('prisma.'));
+  const helperStart = identity.indexOf('export async function findReservedGlobalAdminEmails');
+  const helperEnd = identity.indexOf('\n}', helperStart);
+  assert.ok(helperStart >= 0 && helperEnd > helperStart);
+  const helper = identity.slice(helperStart, helperEnd);
+  assert.ok(helper.includes('select: { email: true }'));
+  assert.ok(helper.includes('isConfiguredBootstrapAdminEmail'));
+  assert.ok(!helper.includes('select: { id: true, email: true'));
+});
+
 test('CLEAR global-admin transaction context is distinct, row-locked, and session-version verified', async () => {
   const { readFileSync } = await import('node:fs');
   const core = readFileSync(new URL('../../lib/tenant-context-core.ts', import.meta.url), 'utf8');
