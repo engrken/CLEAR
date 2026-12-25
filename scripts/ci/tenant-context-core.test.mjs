@@ -23,6 +23,32 @@ function createFakeTransaction(configuredValue = 'org-a') {
   return { transaction, calls };
 }
 
+test('binds organization group context as a separate transaction-local setting', async () => {
+  const fake = createFakeTransaction('group-a');
+  let receivedTransaction;
+  const result = await withTransactionLocalTenantContext(
+    async work => work(fake.transaction),
+    ' group-a ',
+    TENANT_CONTEXT_SETTING_NAMES.organizationGroup,
+    async transaction => {
+      receivedTransaction = transaction;
+      return 'read-only-group';
+    }
+  );
+  assert.equal(result, 'read-only-group');
+  assert.equal(receivedTransaction, fake.transaction);
+  assert.deepEqual(fake.calls, [
+    {
+      sql: 'SELECT set_config($1, $2, true) AS tenant_id',
+      values: ['app.current_organization_group', 'group-a']
+    },
+    {
+      sql: 'SELECT current_setting($1, true) AS tenant_id',
+      values: ['app.current_organization_group']
+    }
+  ]);
+});
+
 test('rejects empty tenant identifiers before opening a transaction', async () => {
   let opened = false;
   await assert.rejects(
@@ -876,7 +902,17 @@ test('CLEAR global-admin control-plane read pages and mobile overview use verifi
   assert.ok(entityPortal.includes('globalAdminPrincipalFromSession(identity)'));
   assert.ok(entityPortal.includes('withGlobalAdminContextTransaction'));
   assert.ok(entityPortal.includes('financialTenantContextForMember'));
-  assert.ok(entityPortal.includes('group-scoped database context before RLS'));
+  assert.ok(entityPortal.includes('withOrganizationGroupContextTransaction'));
+  assert.ok(!entityPortal.includes('prisma.'));
+  const groupStart = context.indexOf('export type OrganizationGroupTransactionPrincipal');
+  const groupEnd = context.indexOf('export type GlobalAdminTransactionPrincipal', groupStart);
+  const groupContext = context.slice(groupStart, groupEnd);
+  assert.ok(groupContext.includes('SET TRANSACTION READ ONLY'));
+  assert.ok(groupContext.includes('withTransactionLocalTenantContext'));
+  assert.ok(groupContext.includes('tenantUser.findFirst'));
+  assert.ok(groupContext.includes('member.organization.schoolGroup'));
+  assert.ok(groupContext.includes('TENANT_CONTEXT_SETTING_NAMES.organizationGroup'));
+  assert.ok(groupContext.includes("['admin', 'administrator']"));
 });
 
 test('CLEAR global admin lifecycle, provisioning and maintenance mutations use global context not root Prisma', async () => {
