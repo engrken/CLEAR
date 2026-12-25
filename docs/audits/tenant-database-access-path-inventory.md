@@ -260,3 +260,13 @@ These additions still do not complete all 73 API routes, all 26 action modules, 
 - **Still outstanding web control plane:** the authenticated global-admin bootstrap/session checks, tenant provisioning, maintenance policy reads/writes, and selected-tenant global backup/restore need explicit least-privilege system/global authority. The routine tenant `TenantUser` lookup is no longer a root-Prisma access path in `loadAccess()`.
 
 The source regression suite now asserts the web permission bootstrap boundary in addition to finance, roster, setup and mobile path coverage.
+
+
+### Backup worker and manual export/restore implementation (2026-12-25)
+
+- The automated backup cron now enumerates only Organization IDs/subdomains in its authenticated scheduler control-plane step. For each selected organization it opens a context-bearing transaction, reloads the Organization and every exported tenant table, and commits the read snapshot before encryption/blob upload. The post-upload backup audit write is a separate context-bearing transaction. Root Prisma no longer reads tenant-owned backup tables.
+- Manual backup export now resolves the target organization through a minimal registry bootstrap, requires `requireOrgAdmin` (tenant administrator or verified Global Super Admin), and reads the Organization + all backup tables and writes its audit through `withFinancialContextTransaction` using the target organization authority.
+- Restore now uses the same target-admin/global-admin guard and executes the complete allowlisted merge, foreign-key checks, collision checks and import audit through one organization-context transaction with the existing extended timeout. The encrypted-file verification and request-size guard remain outside the database transaction.
+- Regression assertions cover the registry-only cron bootstrap, context-bearing snapshot/export/restore queries, and the digital-receipt queue's metadata-only worker capability.
+
+These changes remove the earlier root-Prisma backup/restore worker gap. Remaining global/control-plane work includes tenant provisioning, maintenance, Global Super Admin lifecycle/session operations, and the full route/raw-SQL/nested-write inventory.
