@@ -55,6 +55,64 @@ export function withOrganizationContextTransaction<TResult>(
 
 
 
+
+export type PublicMobileOrganization = {
+  id: string;
+  subdomain: string;
+  name: string;
+  status: string;
+  type: string;
+  logo: string | null;
+  activeAy: string;
+  activeTerm: string;
+};
+
+/**
+ * Public organization metadata is resolved only by one normalized slug. The
+ * transaction is read-only and the callback shares it for additional public
+ * mobile reads (e.g. current fee items or period-closed status).
+ */
+export async function withPublicMobileOrganizationContextTransaction<TResult>(
+  slug: string,
+  operation: (organization: PublicMobileOrganization, transaction: Prisma.TransactionClient) => Promise<TResult>
+): Promise<TResult | null> {
+  const normalizedSlug = typeof slug === 'string' ? slug.trim().toLowerCase() : '';
+  if (!/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(normalizedSlug)) return null;
+
+  return prisma.$transaction(async transaction => {
+    await transaction.$executeRawUnsafe('SET TRANSACTION READ ONLY');
+    return withTransactionLocalTenantContext<Prisma.TransactionClient, TResult | null>(
+      async callback => callback(transaction),
+      normalizedSlug,
+      TENANT_CONTEXT_SETTING_NAMES.publicMobileOrganizationSlug,
+      async scopedTransaction => {
+        const organization = await scopedTransaction.organization.findFirst({
+          where: { subdomain: normalizedSlug, status: 'Active' },
+          select: {
+            id: true,
+            subdomain: true,
+            name: true,
+            status: true,
+            type: true,
+            logo: true,
+            activeAy: true,
+            activeTerm: true,
+          },
+        });
+        if (!organization) return null;
+        return operation(organization, scopedTransaction);
+      }
+    );
+  }, TENANT_TRANSACTION_OPTIONS);
+}
+
+/** Read-only exact public slug lookup, returning only public mobile metadata. */
+export async function findPublicMobileOrganizationBySlug(
+  slug: string
+): Promise<PublicMobileOrganization | null> {
+  return withPublicMobileOrganizationContextTransaction(slug, async organization => organization);
+}
+
 export type PublicMobileSessionCandidate = {
   id: string;
   organizationId: string;
