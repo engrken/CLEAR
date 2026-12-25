@@ -112,3 +112,18 @@ test('mobile roster changes install tenant context and revalidate officer permis
   assert.ok(writer.includes('withOrganizationPrincipalContextInTransaction(rawTransaction'));
   assert.ok(writer.includes('TransactionIsolationLevel.Serializable'));
 });
+
+
+test('shared mobile tenant read models use transaction-local organization context', async () => {
+  const { readFileSync } = await import('node:fs');
+  const source = readFileSync(new URL('../../lib/mobile/data.ts', import.meta.url), 'utf8');
+  assert.ok(source.includes('withOrganizationContextTransaction'));
+  assert.ok(source.includes('tx.fundTransfer.findMany'));
+  assert.ok(source.includes('tx.collection.findMany'));
+  assert.ok(source.includes('tx.student.findMany'));
+  assert.ok(source.includes('tx.collectionSetup.findMany'));
+  assert.ok(source.includes('tx.onlineRemittance.findFirst'));
+  assert.ok(!source.includes('prisma.collection.findMany'));
+  assert.ok(!source.includes('prisma.student.findMany'));
+  assert.ok(!source.includes('prisma.collectionSetup.findMany'));
+});

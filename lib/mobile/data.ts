@@ -10,6 +10,7 @@
 
 import type { Organization } from '@prisma/client';
 import { prisma } from '@/lib/prisma';
+import { withOrganizationContextTransaction } from '@/lib/tenant-context';
 import { computeDepartmentFinancials, isVoidedRecord } from '@/lib/financials';
 import { isOrganizationActive, normalizeDepartmentSlug } from '@/lib/roles';
 import { ApiFailure } from '@/lib/mobile/http';
@@ -37,25 +38,27 @@ export async function getOrgOr404(slug: string) {
  * activeRollover, without loading the period's money tables.
  */
 export async function isPeriodClosed(organizationId: string, ay: string, term: string) {
-  const [transfers, reversals, formalClosure] = await Promise.all([
-    prisma.fundTransfer.findMany({
-      where: { organizationId, sourceFund: { contains: 'rollover', mode: 'insensitive' } },
-      select: { id: true, sourceFund: true },
-    }),
-    prisma.voidTransaction.findMany({
-      where: { organizationId, transactionType: 'ROLLOVER_REVERSAL' },
-      select: { referenceId: true },
-    }),
-    prisma.academicPeriodTransition.findFirst({
-      where: { organizationId, sourceAY: ay, sourceTerm: term, status: 'Closed' },
-      select: { id: true },
-    }),
-  ]);
-  if (formalClosure) return true;
-  const reversed = new Set(reversals.map((r) => String(r.referenceId ?? '').trim()));
-  return transfers.some(
-    (t) => isRolloverSource(t.sourceFund) && !reversed.has(String(t.id)) && matchesRolloverSource(t.sourceFund, ay, term)
-  );
+  return withOrganizationContextTransaction(organizationId, async tx => {
+    const [transfers, reversals, formalClosure] = await Promise.all([
+      tx.fundTransfer.findMany({
+        where: { organizationId, sourceFund: { contains: 'rollover', mode: 'insensitive' } },
+        select: { id: true, sourceFund: true },
+      }),
+      tx.voidTransaction.findMany({
+        where: { organizationId, transactionType: 'ROLLOVER_REVERSAL' },
+        select: { referenceId: true },
+      }),
+      tx.academicPeriodTransition.findFirst({
+        where: { organizationId, sourceAY: ay, sourceTerm: term, status: 'Closed' },
+        select: { id: true },
+      }),
+    ]);
+    if (formalClosure) return true;
+    const reversed = new Set(reversals.map((r) => String(r.referenceId ?? '').trim()));
+    return transfers.some(
+      (t) => isRolloverSource(t.sourceFund) && !reversed.has(String(t.id)) && matchesRolloverSource(t.sourceFund, ay, term)
+    );
+  });
 }
 
 export type LedgerEntry = {
@@ -174,13 +177,14 @@ export async function listLedger(org: Organization, opts: { status?: string | nu
   const where = { organizationId: org.id, academicYear: org.activeAy, term: org.activeTerm };
   const take = limit;
 
-  const [collections, remittances, penalties, advances, cashier] = await Promise.all([
-    prisma.collection.findMany({ where, orderBy: { timestamp: 'desc' }, take }),
-    prisma.onlineRemittance.findMany({ where, orderBy: { timestamp: 'desc' }, take }),
-    prisma.penalty.findMany({ where, orderBy: { date: 'desc' }, take }),
-    prisma.cashAdvance.findMany({ where, orderBy: { dateIssued: 'desc' }, take }),
-    prisma.cashierRemittance.findMany({ where, orderBy: { date: 'desc' }, take }),
-  ]);
+  const [collections, remittances, penalties, advances, cashier] =
+    await withOrganizationContextTransaction(org.id, async tx => Promise.all([
+      tx.collection.findMany({ where, orderBy: { timestamp: 'desc' }, take }),
+      tx.onlineRemittance.findMany({ where, orderBy: { timestamp: 'desc' }, take }),
+      tx.penalty.findMany({ where, orderBy: { date: 'desc' }, take }),
+      tx.cashAdvance.findMany({ where, orderBy: { dateIssued: 'desc' }, take }),
+      tx.cashierRemittance.findMany({ where, orderBy: { date: 'desc' }, take }),
+    ]));
 
   // Convert each record only after the authorized, tenant/period-scoped reads.
   // Never silently round, replace a malformed amount with zero, or return a
@@ -245,7 +249,7 @@ export async function listStudents(
   includePrivateEmail = false,
 ) {
   const q = String(query || '').trim().slice(0, 120);
-  const students = await prisma.student.findMany({
+  const students = await withOrganizationContextTransaction(org.id, async tx => tx.student.findMany({
     where: {
       organizationId: org.id,
       ...(missingEmailOnly ? { AND: [{ OR: [{ email: null }, { email: '' }] }] } : {}),
@@ -269,7 +273,7 @@ export async function listStudents(
         take: 1,
       },
     },
-  });
+  }));
   // Never call an incomplete remediation result a full missing-email list.
   if (missingEmailOnly && students.length > 500) {
     throw new ApiFailure(422, 'narrow_search', 'Too many students need email registration; use the authorized paginated web Students Roster.');
@@ -291,10 +295,10 @@ export async function listStudents(
 }
 
 export async function listFeeItems(org: Organization) {
-  const items = await prisma.collectionSetup.findMany({
+  const items = await withOrganizationContextTransaction(org.id, async tx => tx.collectionSetup.findMany({
     where: { organizationId: org.id, academicYear: org.activeAy, term: org.activeTerm },
     orderBy: [{ category: 'asc' }, { name: 'asc' }],
-  });
+  }));
   return items.map((i) => ({
     id: i.id,
     category: i.category,
@@ -396,7 +400,9 @@ export async function dashboardSummary(org: Organization) {
 }
 
 export async function remittanceDetail(org: Organization, id: string) {
-  const r = await prisma.onlineRemittance.findFirst({ where: { id, organizationId: org.id } });
+  const r = await withOrganizationContextTransaction(org.id, tx =>
+    tx.onlineRemittance.findFirst({ where: { id, organizationId: org.id } })
+  );
   if (!r) throw new ApiFailure(404, 'not_found', 'Online remittance record not found.');
   return {
     ...remittanceEntry(r),
