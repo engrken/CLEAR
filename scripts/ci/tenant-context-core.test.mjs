@@ -970,8 +970,16 @@ test('Entity Portal child provisioning uses one verified tenant transaction for 
   assert.ok(source.includes('tx.organization.count'));
   assert.ok(source.includes('tx.organization.update'));
   assert.ok(source.includes('tx.organization.create'));
+  assert.ok(source.includes('randomUUID()'));
+  assert.ok(source.includes('const childOrganizationId = randomUUID()'));
+  assert.ok(source.includes('setOrganizationGroupProvisioningContextInTransaction(tx, {'));
+  assert.ok(source.includes('childOrganizationId,'));
+  assert.ok(source.includes('id: childOrganizationId'));
   assert.ok(source.includes('tx.tenantUser.create'));
   assert.ok(source.includes('tx.systemLog.create'));
+  assert.ok(source.indexOf('setOrganizationGroupProvisioningContextInTransaction(tx, {') <
+    source.indexOf('tx.organization.create'));
+  assert.ok(source.includes('newOrganization.id !== childOrganizationId'));
   assert.ok(source.includes('Prisma.TransactionIsolationLevel.Serializable'));
   assert.ok(!source.includes('prisma.'));
   assert.ok(!source.includes('await assertMaintenanceWritesAllowed(session.subdomain ? [session.subdomain] : [])'));
