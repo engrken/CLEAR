@@ -781,3 +781,39 @@ test('CLEAR digital receipt queue keeps global discovery metadata-only and uses 
   assert.ok(context.includes('withTransactionLocalDigitalReceiptQueueContext'));
   assert.ok(context.includes('candidate receipt queue metadata'));
 });
+
+
+test('CLEAR global-admin transaction context is distinct, row-locked, and session-version verified', async () => {
+  const { readFileSync } = await import('node:fs');
+  const core = readFileSync(new URL('../../lib/tenant-context-core.ts', import.meta.url), 'utf8');
+  const wrapper = readFileSync(new URL('../../lib/tenant-context.ts', import.meta.url), 'utf8');
+  assert.ok(core.includes('app.current_global_admin_id'));
+  assert.ok(core.includes('withTransactionLocalGlobalAdminContext'));
+  assert.ok(core.includes('current_setting($1, true)'));
+  assert.ok(wrapper.includes('withGlobalAdminContextTransaction'));
+  assert.ok(wrapper.includes('FOR SHARE'));
+  assert.ok(wrapper.includes("row.status !== 'Active'"));
+  assert.ok(wrapper.includes('row.sessionVersion !== sessionVersion'));
+  assert.ok(wrapper.includes('isConfiguredBootstrapAdminEmail(email)'));
+  assert.ok(wrapper.includes('isSuperAdminEmail(email)'));
+  assert.ok(wrapper.includes('GlobalAdminPrincipalContextError'));
+});
+
+test('CLEAR global admin lifecycle, provisioning and maintenance mutations use global context not root Prisma', async () => {
+  const { readFileSync } = await import('node:fs');
+  const lifecycle = readFileSync(new URL('../../app/dashboard/provisions/super-admin-actions.ts', import.meta.url), 'utf8');
+  const provisioning = readFileSync(new URL('../../lib/provisioning/core.ts', import.meta.url), 'utf8');
+  const provisioningActions = readFileSync(new URL('../../app/dashboard/provisions/actions.ts', import.meta.url), 'utf8');
+  const maintenance = readFileSync(new URL('../../app/dashboard/provisions/maintenance/actions.ts', import.meta.url), 'utf8');
+  assert.equal((lifecycle.match(/withGlobalAdminContextTransaction\(principal/g) || []).length, 3);
+  assert.ok(!lifecycle.includes('prisma.'));
+  assert.equal((provisioning.match(/withGlobalAdminContextTransaction\(globalPrincipal/g) || []).length, 4);
+  assert.ok(!provisioning.includes('prisma.'));
+  assert.ok(provisioningActions.includes('provisionEntityWithTierCore(actorEmail, data, principal)'));
+  assert.ok(provisioningActions.includes('updateOrganizationTierCore(actorEmail, orgId, newTier, principal)'));
+  assert.ok(provisioningActions.includes('withGlobalAdminContextTransaction(principal'));
+  assert.ok(!provisioningActions.includes('prisma.'));
+  assert.equal((maintenance.match(/withGlobalAdminContextTransaction\(principal/g) || []).length, 3);
+  assert.equal((maintenance.match(/assertScopeExists\(tx,/g) || []).length, 3);
+  assert.ok(!maintenance.includes('prisma.'));
+});
