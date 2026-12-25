@@ -1,6 +1,7 @@
 'use server';
 
 import { prisma } from '@/lib/prisma';
+import { appendGlobalAdminAudit } from '@/lib/global-admin-audit';
 import { requireSuperAdmin } from '@/lib/permissions';
 import { isConfiguredBootstrapAdminEmail, isReservedGlobalAdminEmail, normalizeGlobalAdminEmail } from '@/lib/super-admin';
 import { revalidatePath } from 'next/cache';
@@ -133,13 +134,13 @@ export async function inviteGlobalAdmin(
         });
       }
 
-      await tx.globalAdminAudit.create({ data: {
+      await appendGlobalAdminAudit(tx, {
         actorEmail, targetEmail: email,
         action: promoteTenant ? 'PROMOTE_TENANT_TO_GLOBAL_ADMIN' : 'INVITE_GLOBAL_ADMIN',
         details: promoteTenant
           ? 'Tenant memberships preserved; tenant OTPs and mobile sessions invalidated. First global OTP activation required.'
           : 'Invitation awaits first verified email OTP; expires in seven days.',
-      } });
+      });
       return { fullName, promoted: promoteTenant };
     });
 
@@ -175,9 +176,9 @@ export async function renewGlobalAdminInvitation(formData: FormData) {
     });
     if (changed.count !== 1) throw new Error('Invitation changed concurrently.');
     await tx.verificationToken.deleteMany({ where: { identifier: found.email } });
-    await tx.globalAdminAudit.create({ data: {
+    await appendGlobalAdminAudit(tx, {
       actorEmail, targetEmail: found.email, action: 'RENEW_GLOBAL_ADMIN_INVITATION',
-    } });
+    });
     return found;
   });
   await sendGlobalAdminInvitation(target.email, target.fullName);
@@ -220,11 +221,11 @@ export async function updateGlobalAdminStatus(formData: FormData) {
     });
     if (changed.count !== 1) throw new Error('Account changed concurrently; reload and retry.');
     await tx.verificationToken.deleteMany({ where: { identifier: target.email } });
-    await tx.globalAdminAudit.create({ data: {
+    await appendGlobalAdminAudit(tx, {
       actorEmail, targetEmail: target.email,
       action: command === 'disable' ? 'DISABLE_GLOBAL_ADMIN' :
         command === 'enable' ? 'ENABLE_GLOBAL_ADMIN' : 'REVOKE_GLOBAL_ADMIN',
-    } });
+    });
   });
   refresh();
 }

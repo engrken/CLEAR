@@ -560,12 +560,15 @@ model GlobalSuperAdmin {
 }
 
 model GlobalAdminAudit {
-  id          String   @id @default(cuid())
-  actorEmail  String
-  targetEmail String
-  action      String
-  details     String?
-  createdAt   DateTime @default(now()) @db.Timestamptz(3)
+  id             String   @id @default(cuid())
+  sequenceNumber BigInt   @unique
+  previousHash   String?
+  entryHash      String   @unique
+  actorEmail     String
+  targetEmail    String
+  action         String
+  details        String?
+  createdAt      DateTime @default(now()) @db.Timestamptz(3)
   @@index([createdAt])
   @@index([targetEmail, createdAt])
 }

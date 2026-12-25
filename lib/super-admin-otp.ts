@@ -3,6 +3,7 @@
 import 'server-only';
 import crypto from 'node:crypto';
 import { prisma } from '@/lib/prisma';
+import { appendGlobalAdminAudit } from '@/lib/global-admin-audit';
 import { sendEmail } from '@/lib/mailer';
 import { findEligibleGlobalAdmin, isSuperAdminEmail, type GlobalIdentity } from '@/lib/super-admin';
 
@@ -182,9 +183,9 @@ export async function verifySuperAdminOtp(
     if (consumed.count !== 1) return null;
 
     if (isSuperAdminEmail(e)) {
-      await tx.globalAdminAudit.create({ data: {
+      await appendGlobalAdminAudit(tx, {
         actorEmail: e, targetEmail: e, action: 'BOOTSTRAP_GLOBAL_SIGN_IN',
-      } });
+      });
       return {
         id: 'bootstrap', email: e, fullName: 'Primary Super Admin',
         sessionVersion: 1, source: 'bootstrap',
@@ -204,9 +205,9 @@ export async function verifySuperAdminOtp(
       },
     });
     if (activated.count !== 1) return null;
-    await tx.globalAdminAudit.create({
-      data: { actorEmail: e, targetEmail: e,
-        action: account.status === 'Pending' ? 'ACTIVATE_GLOBAL_ADMIN' : 'GLOBAL_ADMIN_SIGN_IN' },
+    await appendGlobalAdminAudit(tx, {
+      actorEmail: e, targetEmail: e,
+      action: account.status === 'Pending' ? 'ACTIVATE_GLOBAL_ADMIN' : 'GLOBAL_ADMIN_SIGN_IN',
     });
     return { id: account.id, email: e, fullName: account.fullName,
       sessionVersion: account.sessionVersion, source: 'database' };

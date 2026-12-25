@@ -2,6 +2,7 @@ import Link from 'next/link';
 import { redirect } from 'next/navigation';
 import { prisma } from '@/lib/prisma';
 import { requireSuperAdmin } from '@/lib/permissions';
+import { verifyGlobalAdminAuditChain } from '@/lib/global-admin-audit-core';
 
 export const dynamic = 'force-dynamic';
 const PAGE_SIZE = 25;
@@ -25,6 +26,14 @@ export default async function GlobalAdministratorAuditPage({
 
   const params = await searchParams;
   const requestedPage = parsedPage(params.page);
+  const integrityRows = await prisma.globalAdminAudit.findMany({
+    orderBy: { sequenceNumber: 'asc' },
+    select: {
+      id: true, sequenceNumber: true, previousHash: true, entryHash: true,
+      actorEmail: true, targetEmail: true, action: true, details: true, createdAt: true,
+    },
+  });
+  const integrityVerified = verifyGlobalAdminAuditChain(integrityRows);
   const total = await prisma.globalAdminAudit.count();
   const pages = Math.max(1, Math.ceil(total / PAGE_SIZE));
   const page = Math.min(requestedPage, pages);
@@ -48,9 +57,14 @@ export default async function GlobalAdministratorAuditPage({
     </nav>
     <header className="p-4 rounded-4 border border-secondary mb-4" style={{ backgroundColor: '#1e293b' }}>
       <h1 className="h3 fw-bold text-white mb-2">Global Administrator Security Audit</h1>
-      <p className="text-secondary mb-0">
+      <p className="text-secondary mb-2">
         Restricted, read-only history of administrator invitations, account changes and security events.
-        Records cannot be modified or deleted from this interface.
+        Database triggers reject ordinary update, delete and truncate attempts.
+      </p>
+      <p role="status" className={integrityVerified ? 'small text-success mb-0' : 'small text-danger mb-0'}>
+        {integrityVerified
+          ? 'SHA-256 audit chain verified.'
+          : 'AUDIT INTEGRITY FAILURE — stop privileged changes and investigate the database history.'}
       </p>
     </header>
     <section className="card bg-dark border-secondary p-3 p-md-4" aria-label="Recent security log entries">
