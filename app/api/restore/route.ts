@@ -1,8 +1,7 @@
 // Authenticated, tenant-scoped MERGE restore. Never imports tenant credentials or rewrites SystemLogs.
 import { NextResponse } from 'next/server';
 import { auth } from '@/auth';
-import { prisma } from '@/lib/prisma';
-import { requireOrgAdmin } from '@/lib/permissions';
+import { requireOrgAdmin, resolveSessionOrganizationTarget } from '@/lib/permissions';
 import { financialTenantContextForOfficer, withFinancialContextTransaction } from '@/lib/financial-transaction';
 import { decryptClearBackup, InvalidBackupError, MissingBackupKeyError } from '@/lib/backup-security';
 import { isSameOriginRequest, readRequestBodyBytesLimited, RequestBodyTooLargeError } from '@/lib/request-body';
@@ -97,8 +96,8 @@ export async function POST(req: Request) {
     if (!(file instanceof File) || file.size === 0 || file.size > MAX_BYTES || !orgId) {
       return response('Choose an encrypted CLEAR backup no larger than 12 MB and a valid target organization.', 400);
     }
-    const organization = await prisma.organization.findUnique({ where: { id: orgId }, select: { id: true, name: true, subdomain: true } });
-    if (!organization) return response('Target organization not found.', 404);
+    const organization = await resolveSessionOrganizationTarget(caller, { organizationId: orgId });
+    if (!organization) return response('Target organization is outside your authorized scope.', 403);
 
     let access: Awaited<ReturnType<typeof requireOrgAdmin>>;
     try {
