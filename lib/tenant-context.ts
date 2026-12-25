@@ -6,6 +6,7 @@ import {
   TENANT_CONTEXT_SETTING_NAMES,
   withTransactionLocalTenantContext,
   withTransactionLocalDigitalReceiptQueueContext,
+  withTransactionLocalAutomatedBackupOrganizationInventoryContext,
   withTransactionLocalGlobalAdminContext,
   setTransactionLocalOrganizationGroupProvisioningContext
 } from './tenant-context-core';
@@ -551,6 +552,24 @@ export function withDigitalReceiptQueueContextTransaction<TResult>(
   ) => prisma.$transaction(callback, TENANT_TRANSACTION_OPTIONS);
 
   return withTransactionLocalDigitalReceiptQueueContext(runTransaction, operation);
+}
+
+/**
+ * Lists only the minimal organization metadata needed by the authenticated
+ * scheduled backup job. The transaction is read-only and carries a distinct
+ * worker scope; it cannot be reused for backup contents or any write.
+ */
+export function listAutomatedBackupOrganizationCandidates() {
+  return prisma.$transaction(async transaction => {
+    await transaction.$executeRawUnsafe('SET TRANSACTION READ ONLY');
+    return withTransactionLocalAutomatedBackupOrganizationInventoryContext(
+      async callback => callback(transaction),
+      scopedTransaction => scopedTransaction.organization.findMany({
+        select: { id: true, subdomain: true },
+        orderBy: { id: 'asc' },
+      })
+    );
+  }, TENANT_TRANSACTION_OPTIONS);
 }
 
 
