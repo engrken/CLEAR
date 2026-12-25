@@ -226,7 +226,7 @@ export async function dispatchDigitalReceipts(options: {
 
   for (const candidate of due) {
     const leaseUntil = new Date(Date.now() + 3 * 60 * 1000);
-    const claim = await withOrganizationContextTransaction(candidate.organizationId, async tx: Promise<ReceiptClaim> => {
+    const claim = await withOrganizationContextTransaction(candidate.organizationId, async (tx): Promise<ReceiptClaim> => {
       const candidateWhere = {
         id: candidate.id,
         organizationId: candidate.organizationId,
