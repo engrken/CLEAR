@@ -5,13 +5,13 @@ import crypto from 'node:crypto';
 import { Prisma } from '@prisma/client';
 import { sendEmail } from '@/lib/mailer';
 import {
-  findPublicGlobalAdminOtpIdentityCandidate,
   findPublicGlobalAdminOtpTokenCandidate,
   withPublicGlobalAdminOtpContextTransaction,
   withPublicGlobalAdminOtpThrottleContextInTransaction,
   withPublicGlobalAdminOtpTokenContextInTransaction
 } from '@/lib/tenant-context';
 import {
+  findEligibleGlobalAdmin,
   isConfiguredBootstrapAdminEmail,
   isSuperAdminEmail,
   type GlobalIdentity
@@ -60,51 +60,6 @@ function safeEqual(a: string, b: string) {
   return A.length === B.length && crypto.timingSafeEqual(A, B);
 }
 
-async function findEligibleIdentity(email: string, digest: string): Promise<GlobalIdentity | null> {
-  // The configured bootstrap identity deliberately has no GlobalSuperAdmin row.
-  // A reserved bootstrap email must never fall through to a database account.
-  if (isConfiguredBootstrapAdminEmail(email)) {
-    if (!isSuperAdminEmail(email)) return null;
-    return {
-      id: 'bootstrap',
-      email,
-      fullName: 'Primary Super Admin',
-      sessionVersion: 1,
-      source: 'bootstrap'
-    };
-  }
-
-  const candidate = await findPublicGlobalAdminOtpIdentityCandidate(email);
-  if (!candidate) return null;
-  return {
-    id: candidate.id,
-    email,
-    fullName: candidate.fullName,
-    sessionVersion: candidate.sessionVersion,
-    source: 'database'
-  };
-}
-
-async function isIdentityStillEligible(
-  transaction: Prisma.TransactionClient,
-  identity: GlobalIdentity,
-  email: string,
-  now: Date
-): Promise<boolean> {
-  if (identity.source === 'bootstrap') {
-    return identity.id === 'bootstrap' && isConfiguredBootstrapAdminEmail(email) && isSuperAdminEmail(email);
-  }
-  if (identity.id === 'bootstrap') return false;
-  const account = await transaction.globalSuperAdmin.findUnique({
-    where: { id: identity.id },
-    select: { id: true, email: true, status: true, invitationExpiresAt: true }
-  });
-  return !!account &&
-    norm(account.email) === email &&
-    (account.status === 'Active' ||
-      (account.status === 'Pending' && account.invitationExpiresAt > now));
-}
-
 // ------------------------------------------------------------------ ISSUE
 export async function issueSuperAdminOtp(email: string) {
   const generic = { success: true as const, message: SENT_MESSAGE };
@@ -112,7 +67,7 @@ export async function issueSuperAdminOtp(email: string) {
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(e) || e.length > 254) return generic;
 
   const digest = emailDigest(e);
-  const identity = await findEligibleIdentity(e, digest);
+  const identity = await findEligibleGlobalAdmin(e);
   if (!identity) {
     if (isPreviewOtp()) console.info('[admin-otp] preview request suppressed: identity not eligible');
     return generic;
