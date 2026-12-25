@@ -4,7 +4,8 @@ import {
   TENANT_CONTEXT_SETTING_NAMES,
   GLOBAL_ADMIN_CONTEXT_SETTING_NAME,
   withTransactionLocalTenantContext,
-  withTransactionLocalGlobalAdminContext
+  withTransactionLocalGlobalAdminContext,
+  setTransactionLocalOrganizationGroupProvisioningContext
 } from '../../lib/tenant-context-core.ts';
 
 function createFakeTransaction(configuredValue = 'org-a') {
@@ -47,6 +48,48 @@ test('binds organization group context as a separate transaction-local setting',
       values: ['app.current_organization_group']
     }
   ]);
+});
+
+test('child provisioning intent requires the verified parent organization context', async () => {
+  const calls = [];
+  const transaction = {
+    async $queryRawUnsafe(sql, ...values) {
+      calls.push({ sql, values });
+      if (sql.includes('current_setting')) {
+        return [{ parent_organization_id: '00000000-0000-4000-8000-000000000001' }];
+      }
+      return [{ setting_value: values[1] }];
+    }
+  };
+
+  await assert.rejects(
+    setTransactionLocalOrganizationGroupProvisioningContext(transaction, {
+      parentOrganizationId: '00000000-0000-4000-8000-000000000002',
+      schoolGroup: 'fcu-group',
+      childOrganizationId: '00000000-0000-4000-8000-000000000003',
+    }),
+    /must match the verified parent organization context/
+  );
+  assert.equal(calls.length, 1, 'No group/write-intent setting may be installed for a mismatched parent.');
+});
+
+test('child provisioning intent requires a server-generated child UUID', async () => {
+  let calls = 0;
+  const transaction = {
+    async $queryRawUnsafe() {
+      calls++;
+      return [{ parent_organization_id: '00000000-0000-4000-8000-000000000001' }];
+    }
+  };
+  await assert.rejects(
+    setTransactionLocalOrganizationGroupProvisioningContext(transaction, {
+      parentOrganizationId: '00000000-0000-4000-8000-000000000001',
+      schoolGroup: 'fcu-group',
+      childOrganizationId: 'client-controlled-id',
+    }),
+    /valid parent organization, child organization UUID/
+  );
+  assert.equal(calls, 0, 'Invalid IDs must be rejected before any PostgreSQL query.');
 });
 
 test('rejects empty tenant identifiers before opening a transaction', async () => {
