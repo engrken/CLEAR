@@ -1149,7 +1149,7 @@ test('CLEAR web tenant permission guard revalidates active membership in organiz
   assert.ok(loadAccess.includes('financialTenantContextForMember(org.id, { id: tenantUserId })'));
   assert.ok(loadAccess.includes('withFinancialContextTransaction(tx => tx.tenantUser.findFirst'));
   assert.ok(loadAccess.includes('status: \'Active\''));
-  assert.ok(loadAccess.includes('withFinancialContextTransaction(tx => tx.tenantUser.findFirst'));
+
   assert.ok(!loadAccess.includes('prisma.'));
   assert.ok(loadAccess.includes('if (isSuper)'));
 });
