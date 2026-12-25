@@ -468,3 +468,31 @@ test('CLEAR shared department Server Actions keep legacy tenant writes and finan
   assert.ok(report.includes('tx.organization.update'));
   assert.ok(report.includes('tx.systemLog.create'));
 });
+
+
+test('CLEAR legacy department actions scope signatory, student, profile, and report writes', async () => {
+  const { readFileSync } = await import('node:fs');
+  const source = readFileSync(new URL('../../app/department/[department]/actions.ts', import.meta.url), 'utf8');
+  const signatories = source.slice(source.indexOf('export async function saveSignatories'), source.indexOf('// =========================================================================\n// COLLECTION'));
+  const upsert = source.slice(source.indexOf('export async function upsertStudent'), source.indexOf('// Central action retained for older callers.'));
+  const email = source.slice(source.indexOf('export async function updateMyEmail'), source.indexOf('// =========================================================================\n// FINANCIAL ENGINE'));
+  const financials = source.slice(source.indexOf('export async function getDepartmentFinancials'), source.indexOf('// =========================================================================\n// REPORT HEADER SETTINGS'));
+  const report = source.slice(source.indexOf('export async function saveReportSettings'), source.indexOf('// =========================================================================\n// COLLECTION SETUP'));
+  assert.ok(signatories.includes('financialTenantContextForOfficer(organizationId, officer, "tab-report")'));
+  assert.ok(signatories.includes('tx.signatory.deleteMany'));
+  assert.ok(signatories.includes('tx.signatory.createMany'));
+  assert.ok(upsert.includes('financialTenantContextForOfficer(organizationId, officer, "tab-students")'));
+  assert.ok(upsert.includes('tx.student.findFirst'));
+  assert.ok(upsert.includes('tx.collection.updateMany'));
+  assert.ok(upsert.includes('tx.enrollment.deleteMany'));
+  assert.ok(email.includes('financialTenantContextForOfficer(organizationId, access, "tab-overview")'));
+  assert.ok(email.includes('tx.tenantUser.update'));
+  assert.ok(financials.includes('withFinancialContextTransaction'));
+  for (const model of ['collection', 'audit', 'cashAdvance', 'collectible', 'fund', 'student', 'enrollment', 'collectionSetup', 'cashierRemittance']) {
+    assert.ok(financials.includes('tx.' + model + '.'));
+  }
+  assert.ok(report.includes('tx.organization.findUnique'));
+  assert.ok(report.includes('tx.organization.update'));
+  assert.ok(report.includes('tx.systemLog.create'));
+  assert.ok(!report.includes('prisma.organization'));
+});
