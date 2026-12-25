@@ -252,7 +252,7 @@ export function withVerifiedPublicOrganizationRegistrationTransaction<TResult>(
   const timeout = options.timeoutMs ?? 20_000;
   const maxWait = options.maxWaitMs ?? 5_000;
   const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
-  if (process.env.PUBLIC_ORG_REGISTRATION_ENABLED !== 'true' ||
+  if (!['true', '1'].includes(String(process.env.PUBLIC_ORG_REGISTRATION_ENABLED || '').toLowerCase()) ||
       !uuidPattern.test(registrationId) ||
       !(verifiedAt instanceof Date) || !Number.isFinite(verifiedAt.getTime()) ||
       !Number.isInteger(timeout) || timeout < 1_000 || timeout > 90_000 ||
@@ -273,8 +273,13 @@ export function withVerifiedPublicOrganizationRegistrationTransaction<TResult>(
         );
         if (locked.length !== 1) throw new PublicOrganizationRegistrationContextError();
 
-        const registration = await contextualTx.publicOrganizationRegistration.findUnique({
-          where: { id: registrationId },
+        const registration = await contextualTx.publicOrganizationRegistration.findFirst({
+          where: {
+            id: registrationId,
+            verifiedAt,
+            expiresAt: { gt: new Date() },
+            attempts: { lte: 5 },
+          },
           select: {
             id: true,
             organizationName: true,
