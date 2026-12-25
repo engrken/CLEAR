@@ -50,9 +50,9 @@ export const POST = handler(async (req: Request, { params }: Ctx) => {
     const standardRate = packageId
       ? packageItems.reduce((sum, item) => sum + toCents(item.amount), 0) / 100
       : Number(setup.amount);
-    return { student, setup, packageItems, accountingDate, standardRate };
+    return { student, setup, accountingDate, standardRate };
   });
-  const { student, setup, packageItems, accountingDate, standardRate } = preflight;
+  const { student, setup, accountingDate, standardRate } = preflight;
   let result;
   try {
     result = await postAuthorizedPayment(org.subdomain, {
