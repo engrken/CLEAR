@@ -392,3 +392,51 @@ test('CLEAR receipt history uses the transaction client for receipt and student 
   assert.ok(data.includes('db: Pick<Prisma.TransactionClient, "collection">'));
   assert.ok(data.includes('db.collection.findMany'));
 });
+
+
+test('CLEAR web Students Roster actions revalidate tenant membership inside all write transactions', async () => {
+  const { readFileSync } = await import('node:fs');
+  const source = readFileSync(new URL('../../app/department/[department]/(protected)/students/actions.ts', import.meta.url), 'utf8');
+  assert.equal((source.match(/withFinancialContextTransaction\(async tx =>/g) || []).length, 6);
+  assert.equal((source.match(/financialTenantContextForOfficer\(orgId, officerIdentity, "tab-students"\)/g) || []).length, 6);
+  assert.ok(source.includes('tx.student.findFirst'));
+  assert.ok(source.includes('tx.enrollment.upsert'));
+  assert.ok(source.includes('tx.systemLog.create'));
+  assert.ok(!source.includes('prisma.$transaction'));
+  assert.ok(!source.includes('prisma.student'));
+  assert.ok(!source.includes('prisma.enrollment'));
+});
+
+test('CLEAR web Tenant User administration revalidates the admin authority in each write unit', async () => {
+  const { readFileSync } = await import('node:fs');
+  const source = readFileSync(new URL('../../app/department/[department]/(protected)/users/actions.ts', import.meta.url), 'utf8');
+  assert.equal((source.match(/await withFinancialContextTransaction\(async tx =>/g) || []).length, 3);
+  assert.equal((source.match(/financialTenantContextForOfficer\(organizationId, access, "tab-users"\)/g) || []).length, 3);
+  assert.ok(source.includes('preventLastAdminRemoval(tx, organizationId'));
+  assert.ok(source.includes('tx.tenantUser.updateMany'));
+  assert.ok(source.includes('tx.tenantUser.deleteMany'));
+  assert.ok(source.includes('tx.systemLog.create'));
+  assert.ok(!source.includes('prisma.tenantUser'));
+});
+
+test('CLEAR web Setup actions scope opening funds, rollover reversal, and logo metadata to tenant context', async () => {
+  const { readFileSync } = await import('node:fs');
+  const source = readFileSync(new URL('../../app/department/[department]/(protected)/setup/actions.ts', import.meta.url), 'utf8');
+  assert.ok(source.includes('tx.academicPeriodConfig.findMany'));
+  assert.ok(!source.includes('prisma.academicPeriodConfig'));
+  assert.equal((source.match(/withFinancialContextTransaction\(/g) || []).length, 4);
+  assert.ok(source.includes('financialTenantContextForOfficer(organization.id, officerIdentity, "tab-setup")'));
+  assert.ok(source.includes('tx.organization.update'));
+  assert.ok(source.includes('tx.fundTransfer.findFirst'));
+  assert.ok(!source.includes('prisma.$transaction'));
+});
+
+test('CLEAR academic calendar action uses a context-bearing Serializable transaction', async () => {
+  const { readFileSync } = await import('node:fs');
+  const source = readFileSync(new URL('../../app/department/[department]/(protected)/setup/academic-period-actions.ts', import.meta.url), 'utf8');
+  assert.ok(source.includes('withFinancialContextTransaction'));
+  assert.ok(source.includes('financialTenantContextForOfficer(organization.id, officer, "tab-setup")'));
+  assert.ok(source.includes('tx.academicPeriodConfig.upsert'));
+  assert.ok(source.includes('TransactionIsolationLevel.Serializable'));
+  assert.ok(!source.includes('prisma.$transaction'));
+});
