@@ -54,6 +54,49 @@ export function withOrganizationContextTransaction<TResult>(
 }
 
 
+
+export type PublicMobileSessionCandidate = {
+  id: string;
+  organizationId: string;
+  tenantUserId: string;
+  expiresAt: Date;
+  revokedAt: Date | null;
+};
+
+/**
+ * Read-only exact bearer-token bootstrap for an officer mobile session.
+ * Only the SHA-256 token digest is accepted; the raw bearer token is never
+ * placed in a GUC or returned. Membership, organization and tab grants must
+ * be revalidated under the organization transaction before use.
+ */
+export async function findPublicMobileSessionCandidate(
+  tokenHash: string
+): Promise<PublicMobileSessionCandidate | null> {
+  const normalizedHash = typeof tokenHash === 'string' ? tokenHash.trim().toLowerCase() : '';
+  if (!/^[a-f0-9]{64}$/.test(normalizedHash)) {
+    throw new Error('A valid officer mobile session token digest is required.');
+  }
+
+  return prisma.$transaction(async transaction => {
+    await transaction.$executeRawUnsafe('SET TRANSACTION READ ONLY');
+    return withTransactionLocalTenantContext<Prisma.TransactionClient, PublicMobileSessionCandidate | null>(
+      async callback => callback(transaction),
+      normalizedHash,
+      TENANT_CONTEXT_SETTING_NAMES.publicMobileSessionTokenHash,
+      scopedTransaction => scopedTransaction.mobileSession.findUnique({
+        where: { tokenHash: normalizedHash },
+        select: {
+          id: true,
+          organizationId: true,
+          tenantUserId: true,
+          expiresAt: true,
+          revokedAt: true,
+        },
+      })
+    );
+  }, TENANT_TRANSACTION_OPTIONS);
+}
+
 export class OrganizationPrincipalContextError extends Error {
   constructor() {
     super('The authenticated organization membership or permission is no longer valid.');
