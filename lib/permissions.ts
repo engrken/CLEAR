@@ -3,11 +3,11 @@ import 'server-only';
 import { auth } from '@/auth';
 import { headers } from 'next/headers';
 import { maintenanceForTenant } from '@/lib/maintenance/service';
-import { prisma } from '@/lib/prisma';
 import { isSuperAdminEmail, isReservedGlobalAdminEmail, verifyGlobalAdminSession } from '@/lib/super-admin';
 import { PRESET_ROLE_TABS, parseAllowedTabs } from '@/lib/role-permissions';
 import { assertTenantSessionScope } from '@/lib/tenant-session-scope';
 import { financialTenantContextForMember, withFinancialContextTransaction } from '@/lib/financial-transaction';
+import { findPublicActiveOrganizationAccessCandidate, globalAdminPrincipalFromSession, withGlobalAdminContextTransaction } from '@/lib/tenant-context';
 
 export { isSuperAdminEmail, isReservedGlobalAdminEmail, PRESET_ROLE_TABS, parseAllowedTabs };
 
@@ -68,10 +68,15 @@ async function loadAccess(department: string) {
   if ((await isReservedGlobalAdminEmail(email)) && !isSuper) throw new Error('403 Forbidden: Invalid Super Admin session.');
 
   const slug = normalizeDepartment(department);
-  const org = await prisma.organization.findUnique({
-    where: { subdomain: slug },
-    select: { id: true, name: true, status: true },
-  });
+  const org = isSuper
+    ? await withGlobalAdminContextTransaction(
+        globalAdminPrincipalFromSession(sessionUser),
+        tx => tx.organization.findUnique({
+          where: { subdomain: slug },
+          select: { id: true, name: true, status: true },
+        })
+      )
+    : await findPublicActiveOrganizationAccessCandidate(slug);
   if (!org) throw new Error('Organization not found.');
   if (String(org.status ?? '').toLowerCase() !== 'active' && !isSuper) {
     throw new Error('This organization is currently inactive or archived.');
