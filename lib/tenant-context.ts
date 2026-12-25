@@ -90,6 +90,41 @@ export async function findPublicActiveOrganizationAccessCandidate(
 }
 
 
+const PUBLIC_MAINTENANCE_STATE_PURPOSE = 'public-maintenance-state';
+const PUBLIC_MAINTENANCE_GLOBAL_ONLY_SCOPE = '__global__';
+
+/**
+ * Read-only public maintenance status is constrained to GLOBAL plus one
+ * requested tenant slug. No tenant directory or maintenance-policy listing is
+ * exposed; policy and notices are queried on this same scoped transaction.
+ */
+export function withPublicMaintenanceStateContextTransaction<TResult>(
+  tenantSlug: string | null | undefined,
+  operation: (transaction: Prisma.TransactionClient) => Promise<TResult>
+): Promise<TResult> {
+  const normalizedSlug = typeof tenantSlug === 'string' ? tenantSlug.trim().toLowerCase() : '';
+  if (normalizedSlug && !/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(normalizedSlug)) {
+    throw new Error('Invalid public maintenance tenant selector.');
+  }
+  const scope = normalizedSlug || PUBLIC_MAINTENANCE_GLOBAL_ONLY_SCOPE;
+
+  return prisma.$transaction(async transaction => {
+    await transaction.$executeRawUnsafe('SET TRANSACTION READ ONLY');
+    return withTransactionLocalTenantContext<Prisma.TransactionClient, TResult>(
+      async callback => callback(transaction),
+      PUBLIC_MAINTENANCE_STATE_PURPOSE,
+      TENANT_CONTEXT_SETTING_NAMES.publicMaintenancePurpose,
+      purposeTransaction => withTransactionLocalTenantContext<Prisma.TransactionClient, TResult>(
+        async callback => callback(purposeTransaction),
+        scope,
+        TENANT_CONTEXT_SETTING_NAMES.publicMaintenanceTenantSlug,
+        scopedTransaction => operation(scopedTransaction)
+      )
+    );
+  }, TENANT_TRANSACTION_OPTIONS);
+}
+
+
 const GLOBAL_MOBILE_SESSION_SCHEMA_PROBE_PURPOSE = 'global-mobile-session-schema-probe';
 const GLOBAL_MOBILE_SESSION_SCHEMA_PROBE_ID = '__clear_diag_never_exists__';
 
