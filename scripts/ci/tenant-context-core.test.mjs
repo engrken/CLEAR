@@ -5,7 +5,8 @@ import {
   GLOBAL_ADMIN_CONTEXT_SETTING_NAME,
   withTransactionLocalTenantContext,
   withTransactionLocalGlobalAdminContext,
-  setTransactionLocalOrganizationGroupProvisioningContext
+  setTransactionLocalOrganizationGroupProvisioningContext,
+  ORGANIZATION_GROUP_PROVISIONING_INTENT
 } from '../../lib/tenant-context-core.ts';
 
 function createFakeTransaction(configuredValue = 'org-a') {
@@ -48,6 +49,45 @@ test('binds organization group context as a separate transaction-local setting',
       values: ['app.current_organization_group']
     }
   ]);
+});
+
+test('child provisioning intent binds and verifies exact parent, group and child UUID', async () => {
+  const parentOrganizationId = '11111111-1111-4111-8111-111111111111';
+  const childOrganizationId = '22222222-2222-4222-8222-222222222222';
+  const calls = [];
+  const settings = new Map();
+  const transaction = {
+    async $queryRawUnsafe(sql, ...values) {
+      calls.push({ sql, values });
+      if (sql.includes('current_setting') && values[0] === TENANT_CONTEXT_SETTING_NAMES.organization) {
+        return [{ parent_organization_id: parentOrganizationId }];
+      }
+      if (sql.includes('set_config')) {
+        settings.set(values[0], values[1]);
+        return [{ setting_value: values[1] }];
+      }
+      if (sql.includes('current_setting')) {
+        return [{ setting_value: settings.get(values[0]) ?? null }];
+      }
+      throw new Error('Unexpected test SQL');
+    }
+  };
+
+  await setTransactionLocalOrganizationGroupProvisioningContext(transaction, {
+    parentOrganizationId,
+    schoolGroup: 'group-a',
+    childOrganizationId,
+  });
+
+  assert.equal(settings.get('app.current_organization_group'), 'group-a');
+  assert.equal(settings.get('app.current_organization_group_parent_id'), parentOrganizationId);
+  assert.equal(settings.get('app.current_organization_group_child_id'), childOrganizationId);
+  assert.equal(settings.get('app.current_organization_group_write_intent'), ORGANIZATION_GROUP_PROVISIONING_INTENT);
+  assert.equal(calls.length, 9, 'Verify the active parent and each bound setting before continuing.');
+  for (const call of calls.slice(1)) {
+    assert.ok(!call.sql.includes('group-a') && !call.sql.includes(parentOrganizationId) &&
+      !call.sql.includes(childOrganizationId), 'Tenant claims must remain bound parameters.');
+  }
 });
 
 test('child provisioning intent requires the verified parent organization context', async () => {
