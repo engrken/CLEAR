@@ -10,9 +10,9 @@
 
 import type { Organization, Prisma } from '@prisma/client';
 import { prisma } from '@/lib/prisma';
-import { withOrganizationContextTransaction } from '@/lib/tenant-context';
+import { findPublicMobileOrganizationBySlug, withOrganizationContextTransaction } from '@/lib/tenant-context';
 import { computeDepartmentFinancials, isVoidedRecord } from '@/lib/financials';
-import { isOrganizationActive, normalizeDepartmentSlug } from '@/lib/roles';
+
 import { ApiFailure } from '@/lib/mobile/http';
 import { toCentavos } from '@/lib/mobile/serialize';
 import { LedgerReadIntegrityError, ledgerCentavos, legacyPenaltyAssessedCentavos } from '@/lib/mobile/ledger-precision';
@@ -24,11 +24,11 @@ import {
 
 /** Public lookups: inactive and archived departments look unregistered to the app. */
 export async function getOrgOr404(slug: string) {
-  const org = await prisma.organization.findUnique({ where: { subdomain: normalizeDepartmentSlug(slug) } });
-  if (!org || !isOrganizationActive(org)) {
+  const organization = await findPublicMobileOrganizationBySlug(slug);
+  if (!organization) {
     throw new ApiFailure(404, 'not_found', 'This department is not registered in CLEAR.');
   }
-  return org;
+  return organization;
 }
 
 /**
@@ -37,8 +37,13 @@ export async function getOrgOr404(slug: string) {
  * (app/department/[department]/(protected)/realign/ledger.ts) derives
  * activeRollover, without loading the period's money tables.
  */
-export async function isPeriodClosed(organizationId: string, ay: string, term: string) {
-  return withOrganizationContextTransaction(organizationId, async tx => {
+export async function isPeriodClosed(
+  organizationId: string,
+  ay: string,
+  term: string,
+  transaction?: Prisma.TransactionClient
+) {
+  const read = async (tx: Prisma.TransactionClient) => {
     const [transfers, reversals, formalClosure] = await Promise.all([
       tx.fundTransfer.findMany({
         where: { organizationId, sourceFund: { contains: 'rollover', mode: 'insensitive' } },
@@ -58,7 +63,8 @@ export async function isPeriodClosed(organizationId: string, ay: string, term: s
     return transfers.some(
       (t) => isRolloverSource(t.sourceFund) && !reversed.has(String(t.id)) && matchesRolloverSource(t.sourceFund, ay, term)
     );
-  });
+  };
+  return transaction ? read(transaction) : withOrganizationContextTransaction(organizationId, read);
 }
 
 export type LedgerEntry = {
