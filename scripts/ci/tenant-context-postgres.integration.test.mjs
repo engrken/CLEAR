@@ -6,6 +6,8 @@ import {
   TENANT_CONTEXT_SETTING_NAMES,
   withTransactionLocalTenantContext,
   withTransactionLocalGlobalAdminContext,
+  withTransactionLocalDigitalReceiptQueueContext,
+  withTransactionLocalAutomatedBackupOrganizationInventoryContext,
   setTransactionLocalOrganizationGroupProvisioningContext
 } from '../../lib/tenant-context-core.ts';
 
@@ -92,6 +94,21 @@ test('transaction-local organization context enforces synthetic RLS and clears o
       await transaction.$executeRawUnsafe('ALTER TABLE pg_temp.public_registration_context_probe FORCE ROW LEVEL SECURITY');
       await transaction.$executeRawUnsafe(
         "CREATE POLICY public_registration_context_probe_isolation ON pg_temp.public_registration_context_probe USING (registration_id = NULLIF(current_setting('app.current_public_organization_registration_id', true), '')) WITH CHECK (registration_id = NULLIF(current_setting('app.current_public_organization_registration_id', true), ''))"
+      );
+
+      await transaction.$executeRawUnsafe(
+        'CREATE TEMP TABLE backup_worker_inventory_probe (organization_id text NOT NULL, subdomain text NOT NULL, tenant_payload text NOT NULL) ON COMMIT PRESERVE ROWS'
+      );
+      await transaction.$executeRawUnsafe(
+        "INSERT INTO pg_temp.backup_worker_inventory_probe (organization_id, subdomain, tenant_payload) VALUES ('org-a', 'alpha', 'A tenant payload'), ('org-b', 'bravo', 'B tenant payload')"
+      );
+      await transaction.$executeRawUnsafe(
+        'GRANT SELECT (organization_id, subdomain) ON backup_worker_inventory_probe TO clear_tenant_context_runtime_test'
+      );
+      await transaction.$executeRawUnsafe('ALTER TABLE pg_temp.backup_worker_inventory_probe ENABLE ROW LEVEL SECURITY');
+      await transaction.$executeRawUnsafe('ALTER TABLE pg_temp.backup_worker_inventory_probe FORCE ROW LEVEL SECURITY');
+      await transaction.$executeRawUnsafe(
+        "CREATE POLICY backup_worker_inventory_probe_policy ON pg_temp.backup_worker_inventory_probe USING (current_setting('app.current_worker_scope', true) = 'automated-backup-organization-inventory')"
       );
 
       await transaction.$executeRawUnsafe('DROP TABLE IF EXISTS public.organization_group_context_probe');
@@ -306,6 +323,56 @@ test('transaction-local organization context enforces synthetic RLS and clears o
       'Missing organization-group context must expose no rows under the synthetic RLS policy.');
     assert.ok(groupUnscoped.schoolGroup === null || groupUnscoped.schoolGroup === '',
       'Transaction-local organization-group context must not leak into the next pooled transaction.');
+
+    const withBackupInventory = operation => prisma.$transaction(async transaction => {
+      await transaction.$executeRawUnsafe('SET TRANSACTION READ ONLY');
+      return withTransactionLocalAutomatedBackupOrganizationInventoryContext(
+        async work => work(transaction),
+        async scopedTransaction => {
+          await scopedTransaction.$executeRawUnsafe('SET LOCAL ROLE clear_tenant_context_runtime_test');
+          return operation(scopedTransaction);
+        }
+      );
+    }, { maxWait: 10_000, timeout: 15_000 });
+
+    const backupInventory = await withBackupInventory(async transaction => {
+      const rows = await transaction.$queryRawUnsafe(
+        'SELECT organization_id, subdomain FROM pg_temp.backup_worker_inventory_probe ORDER BY organization_id'
+      );
+      const [scope] = await transaction.$queryRawUnsafe(
+        "SELECT current_setting('app.current_worker_scope', true) AS worker_scope"
+      );
+      const [readOnly] = await transaction.$queryRawUnsafe(
+        "SELECT current_setting('transaction_read_only') AS read_only"
+      );
+      return { rows, workerScope: scope.worker_scope, readOnly: readOnly.read_only };
+    });
+    assert.deepEqual(backupInventory.rows, [
+      { organization_id: 'org-a', subdomain: 'alpha' },
+      { organization_id: 'org-b', subdomain: 'bravo' },
+    ]);
+    assert.equal(backupInventory.workerScope, 'automated-backup-organization-inventory');
+    assert.equal(backupInventory.readOnly, 'on');
+
+    await assert.rejects(withBackupInventory(transaction => transaction.$queryRawUnsafe(
+      'SELECT tenant_payload FROM pg_temp.backup_worker_inventory_probe'
+    )), /permission denied/i,
+    'The backup inventory worker must not read tenant payload columns.');
+
+    const receiptWorkerInventory = await prisma.$transaction(async transaction => {
+      await transaction.$executeRawUnsafe('SET TRANSACTION READ ONLY');
+      return withTransactionLocalDigitalReceiptQueueContext(
+        async work => work(transaction),
+        async scopedTransaction => {
+          await scopedTransaction.$executeRawUnsafe('SET LOCAL ROLE clear_tenant_context_runtime_test');
+          return scopedTransaction.$queryRawUnsafe(
+            'SELECT organization_id, subdomain FROM pg_temp.backup_worker_inventory_probe ORDER BY organization_id'
+          );
+        }
+      );
+    }, { maxWait: 10_000, timeout: 15_000 });
+    assert.deepEqual(receiptWorkerInventory, [],
+      'A different worker capability must not read the backup organization inventory.');
 
     const parentOrganizationId = '11111111-1111-4111-8111-111111111111';
     const childOrganizationId = '22222222-2222-4222-8222-222222222222';
