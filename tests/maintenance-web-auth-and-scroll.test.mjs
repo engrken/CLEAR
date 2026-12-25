@@ -89,3 +89,35 @@ test('department OTP reactivation clears only its exact scoped lock key', () => 
   assert.ok(service.includes('withPublicDepartmentOtpThrottleContextInTransaction'));
   assert.ok(context.includes('TENANT_CONTEXT_SETTING_NAMES.publicDepartmentOtpThrottleKey'));
 });
+
+
+test('Global Super Admin OTP uses exact bootstrap, token and throttle contexts without root Prisma access', () => {
+  const otp = read('lib/super-admin-otp.ts');
+  const context = read('lib/tenant-context.ts');
+  const core = read('lib/tenant-context-core.ts');
+
+  assert.doesNotMatch(otp, /\bprisma\./);
+  assert.doesNotMatch(otp, /findEligibleGlobalAdmin/);
+  assert.ok(otp.includes('findPublicGlobalAdminOtpIdentityCandidate'));
+  assert.ok(otp.includes('findPublicGlobalAdminOtpTokenCandidate'));
+  assert.ok(otp.includes('withPublicGlobalAdminOtpContextTransaction'));
+  assert.ok(otp.includes('withPublicGlobalAdminOtpThrottleContextInTransaction'));
+  assert.ok(otp.includes('withPublicGlobalAdminOtpTokenContextInTransaction'));
+  assert.ok(otp.includes('clear-global-admin:otp:'));
+  assert.ok(otp.includes('clear-global-admin:guess:'));
+  assert.ok(otp.includes('invitationExpiresAt: { gt: now }'));
+  assert.ok(otp.includes('BOOTSTRAP_GLOBAL_SIGN_IN'));
+  assert.ok(context.includes('findPublicGlobalAdminOtpIdentityCandidate'));
+  assert.ok(context.includes('findPublicGlobalAdminOtpTokenCandidate'));
+  assert.ok(context.includes('SET TRANSACTION READ ONLY'));
+  assert.ok(context.includes('withPublicGlobalAdminOtpContextInTransaction'));
+
+  for (const setting of [
+    'app.current_public_global_admin_identity_email_hash',
+    'app.current_public_global_admin_otp_purpose',
+    'app.current_public_global_admin_otp_email_hash',
+    'app.current_public_global_admin_otp_admin_id',
+    'app.current_public_global_admin_otp_token_identifier',
+    'app.current_public_global_admin_otp_throttle_key',
+  ]) assert.ok(core.includes(setting), setting);
+});
