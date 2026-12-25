@@ -12,10 +12,10 @@ const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 
 function globalAdminPrincipal(actor: any): GlobalAdminTransactionPrincipal {
-  const id = String(actor?.globalAdminId || actor?.id || '').trim();
+  const id = String(actor?.globalAdminId || '').trim();
   const email = String(actor?.email || '').trim().toLowerCase();
-  const sessionVersion = Number(actor?.globalAdminVersion ?? 1);
-  if (!id || !email || !Number.isSafeInteger(sessionVersion)) {
+  const sessionVersion = actor?.globalAdminVersion;
+  if (!id || !email || !Number.isSafeInteger(sessionVersion) || sessionVersion < 1) {
     throw new Error('Verified Global Super Admin identity is required.');
   }
   return { id, email, sessionVersion };
