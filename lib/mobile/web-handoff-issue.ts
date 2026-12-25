@@ -61,20 +61,27 @@ export async function issueWebHandoff(input: OfficerWebHandoffInput | GlobalWebH
     const { ticket, ticketHash, expiresAt } = createWebHandoffTicket(key);
     await withOrganizationContextTransaction(input.organizationId, async tx => {
       const now = new Date();
-      const locked = await tx.$queryRaw<Array<{ id: string }>>`
-        SELECT ms."id"
-        FROM "MobileSession" AS ms
-        JOIN "TenantUser" AS tu
-          ON tu."organizationId" = ms."organizationId" AND tu."id" = ms."tenantUserId"
-        JOIN "Organization" AS org ON org."id" = ms."organizationId"
-        WHERE ms."id" = ${input.mobileSessionId}
-          AND ms."organizationId" = ${input.organizationId}
-          AND ms."tenantUserId" = ${input.principalId}
-          AND ms."revokedAt" IS NULL AND ms."expiresAt" > ${now}
-          AND tu."status" = 'Active' AND org."status" = 'Active'
-        FOR UPDATE OF ms, tu, org
+      // Follow the mutation path's lock order: Organization -> TenantUser ->
+      // MobileSession. Locking only after the user row would deadlock against
+      // deactivation/email-rotation transactions that revoke sessions.
+      const organizationLock = await tx.$queryRaw<Array<{ id: string }>>`
+        SELECT "id" FROM "Organization" WHERE "id" = ${input.organizationId} FOR SHARE
       `;
-      if (locked.length !== 1) throw new Error('The officer mobile session is no longer valid for this organization.');
+      const userLock = await tx.$queryRaw<Array<{ id: string }>>`
+        SELECT "id" FROM "TenantUser"
+        WHERE "id" = ${input.principalId} AND "organizationId" = ${input.organizationId}
+        FOR SHARE
+      `;
+      const sessionLock = await tx.$queryRaw<Array<{ id: string }>>`
+        SELECT "id" FROM "MobileSession"
+        WHERE "id" = ${input.mobileSessionId}
+          AND "organizationId" = ${input.organizationId}
+          AND "tenantUserId" = ${input.principalId}
+        FOR UPDATE
+      `;
+      if (organizationLock.length !== 1 || userLock.length !== 1 || sessionLock.length !== 1) {
+        throw new Error('The officer mobile session is no longer valid for this organization.');
+      }
       const session = await tx.mobileSession.findFirst({
         where: {
           id: input.mobileSessionId,
