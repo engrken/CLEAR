@@ -1,24 +1,29 @@
 import 'server-only';
-import { prisma } from '@/lib/prisma';
+import { financialTenantContextForOfficer, withFinancialTransaction } from '@/lib/financial-transaction';
 import { aiDailyQuota, aiTenantDailyQuota } from '@/lib/ai/policy';
 
 /**
  * Reserve a request before calling Gemini. Transactions for the same tenant/officer
  * acquire a tenant-scoped transactional PostgreSQL advisory lock, so concurrent requests
  * cannot bypass the daily allowance. Counts attempts (including provider failures).
- * No migration or long-lived transaction is needed.
+ * Quota reads and the admission audit row share one verified tenant transaction.
  */
 export async function reserveAiRequest(input: {
   organizationId: string;
+  officerId: string;
   officerEmail: string;
   tier: string;
 }): Promise<boolean> {
   const officerLimit = aiDailyQuota(input.tier);
   const tenantLimit = aiTenantDailyQuota(input.tier);
   if (officerLimit <= 0 || tenantLimit <= 0) return false;
+  if (!input.organizationId.trim() || !input.officerId.trim() || !input.officerEmail.trim()) {
+    throw new Error('A verified tenant officer is required for AI quota reservation.');
+  }
+
   // One lock for this tenant serializes both tenant and officer usage checks.
   const key = `CLEAR_AI_TENANT_QUOTA:${input.organizationId}`;
-  return prisma.$transaction(async tx => {
+  return withFinancialTransaction(async tx => {
     // Advisory lock is released on commit/rollback. Return an int column for Prisma.
     await tx.$queryRaw`SELECT 1::int AS acquired FROM pg_advisory_xact_lock(hashtextextended(${key}::text, 0))`;
     const since = new Date(Date.now() - 24 * 60 * 60 * 1000);
@@ -49,5 +54,13 @@ export async function reserveAiRequest(input: {
       },
     });
     return true;
-  }, { maxWait: 5000, timeout: 5000 });
+  }, {
+    tenantContext: financialTenantContextForOfficer(
+      input.organizationId,
+      { id: input.officerId, email: input.officerEmail },
+      ''
+    ),
+    timeoutMs: 5_000,
+    maxAttempts: 3,
+  });
 }
