@@ -204,3 +204,35 @@ The extension also does not cover raw SQL or nested relation writes, and its pre
 6. Expand disposable PostgreSQL tests to cover all these cases under restricted runtime roles while preserving financial regression/concurrency guarantees.
 
 **Deployment status:** no action, route, mobile helper, finance transaction, backup/receipt worker, or RLS policy has been migrated by this addendum. PR #213 remains foundation-only and is not production-ready for tenant isolation.
+
+
+## 10. Phase-2 implementation status (2026-12-25; source/CI only)
+
+The context foundation is now connected to a substantial set of tenant-owned application units on this PR branch. The new `withFinancialTransaction` path installs and verifies `app.current_organization_id` as the first database operation in the existing Serializable transaction, then revalidates the authorized tenant member/tab or verified Global Super Admin session. `withFinancialContextTransaction` supports existing transaction boundaries where the caller must retain a different isolation/retry policy.
+
+### Implemented migration groups
+
+| Group | Current branch coverage |
+|---|---|
+| Mobile tenant API | The listed mobile APIs for payments, remittances, reports, clearance, collectibles, setup review, portal, academic calendar, signatories, student/user changes, onboarding, reference search, realignment review and void audit use transaction-local organization context; common mobile data and roster-write paths were also moved to context transactions. |
+| Core payment posting | `lib/financial/authorized-payment.ts` retains its Serializable retry, payment request idempotency, receipt allocation locks, ledger checks, penalty settlement atomicity, audit and outbox enqueue inside the context-bearing transaction. |
+| Online remittances and void | Remittance verification/rejection/submission and full void operations use the financial transaction context while retaining receipt/ledger/idempotency/void invariants. |
+| Penalties and period/fund operations | Penalty assessment, community-service settlement, legacy reconciliation, penalty void, fund realignment, rollover close/activate/reversal, cashier remittance and advances use context-bearing transactions with their previous isolation/retry semantics. |
+| Collectibles, liquidation and arrears | Assessment and reversal, audit/liquidation, historical arrears payment and receipt/penalty linkage now execute through transaction-local context. |
+| Receipt history | Resend and failed-delivery retry actions use transaction-client receipt/student/delivery lookups and context-bearing writes; email dispatch remains after commit. |
+| Roster and tenant users | Web student roster writes, mobile roster writes, and tenant-user create/update/status/delete transactions now revalidate their tab/administrator authority inside the organization transaction. Last-active-admin protection remains within the same transaction. |
+| Setup and reports | Academic calendar, opening funds, rollover reversal, report signatories, financial-summary reads and report-header metadata reads/writes are transaction-scoped. Image/blob upload and cleanup remain outside the database transaction. |
+| Shared department actions | Legacy signatory, student upsert/delete, profile-email and report settings paths, plus the financial-summary data reads, were migrated to context-bearing transactions. |
+
+The static regression suite now includes transaction-context source assertions for these migrated groups. These assertions complement (not replace) the full TypeScript/build tests, database integration tests, route-specific tests and eventual Production smoke test.
+
+### Remaining CLEAR blockers (not yet migrated)
+
+- Web bootstrap in `lib/permissions.ts::loadAccess()` and `auth.ts` still uses root Prisma to resolve Organization and current TenantUser membership before a context transaction exists. Mobile bearer-token bootstrap in `lib/mobile/session.ts` similarly loads MobileSession/TenantUser/Organization and may revoke/touch through root Prisma. A narrowly privileged bootstrap followed by same-transaction revalidation remains required.
+- `Global Super Admin` is deliberately distinct from a TenantUser. Existing financial operations have an explicit global authority path, but every provisioning, maintenance, global mobile, backup/restore and selected-organization route needs a separately audited control-plane policy.
+- `app/api/cron/backup` still enumerates Organizations and exports tenant data across tenants. `lib/digital-receipts.ts` and its cron route still perform cross-organization queue scan/claim/update and follow-up reads. Implement explicit least-privilege worker capabilities, per-organization validation/update, bounded batches, and preserve idempotency/retry before RLS.
+- Other API routes/actions not listed above, inline page-local Server Actions, auth/OTP and recovery paths, nested relation writes, direct root-client operations and all raw SQL still need a complete call-site scan. The 73 API routes and 26 action files have not all been migrated.
+- Polymorphic/scalar links such as Penalty/OnlineRemittance student identifiers, arrear obligation references and MobileWebHandoff principal/session IDs still require explicit integrity checks or composite constraints where appropriate.
+- The unused `withTenant()` extension is still not database enforcement; nine direct-organization models remain outside its allowlist. Do not rely on it or expand it as a substitute for transaction context/RLS.
+
+**Current implementation status:** extensive web/mobile tenant transaction migration and focused source regression coverage are present, but this remains a partial source/CI tranche. No RLS policy has been enabled and no Production database has been touched. Do not merge or deploy until bootstrap, system-worker/control-plane exceptions, remaining access paths, full tests and the verified release plan are complete.
