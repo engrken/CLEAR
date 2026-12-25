@@ -1177,3 +1177,22 @@ test('CLEAR child-entity provisioning uses purpose-bound parent/group/child cont
   assert.ok(action.indexOf('if (newOrganization.id !== childOrganizationId)') < action.indexOf('await tx.tenantUser.create'));
   assert.ok(!action.includes('prisma.'));
 });
+
+test('mobile finance review revalidates bearer session, officer, organization, tabs and period in one tenant transaction', async () => {
+  const { readFileSync } = await import('node:fs');
+  const session = readFileSync(new URL('../../lib/mobile/session.ts', import.meta.url), 'utf8');
+  const route = readFileSync(new URL('../../app/api/mobile/orgs/[org]/finance-review/route.ts', import.meta.url), 'utf8');
+
+  assert.ok(session.includes('withMobileOfficerContextTransaction'));
+  assert.ok(session.includes('FOR SHARE OF session_row, officer_row, organization_row'));
+  assert.ok(session.includes('session_row."revokedAt" IS NULL'));
+  assert.ok(session.includes('session_row."expiresAt" > CURRENT_TIMESTAMP'));
+  assert.ok(session.includes('officer_row."status" = \'Active\''));
+  assert.ok(session.includes('hasTabAccess(current.officerRole, current.allowedTabs, tab)'));
+  assert.ok(session.includes('current.organizationActiveAy !== context.org.activeAy'));
+  assert.ok(session.includes('current.organizationActiveTerm !== context.org.activeTerm'));
+
+  assert.ok(route.includes('withMobileOfficerContextTransaction(mobileContext, PERMISSION[mode]'));
+  assert.equal((route.match(/tx\\.(?:penalty|cashAdvance|audit|collection)\\.findMany/g) || []).length, 4);
+  assert.doesNotMatch(route, /\\bprisma\\./);
+});
