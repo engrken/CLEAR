@@ -72,19 +72,20 @@ test('transaction-local organization context enforces synthetic RLS and clears o
         "CREATE POLICY global_admin_context_probe_isolation ON global_admin_context_probe USING (admin_id = NULLIF(current_setting('app.current_global_admin_id', true), ''))"
       );
 
+      await transaction.$executeRawUnsafe('DROP TABLE IF EXISTS public.organization_group_context_probe');
       await transaction.$executeRawUnsafe(
-        'CREATE TEMP TABLE organization_group_context_probe (group_id text NOT NULL, organization_id text NOT NULL, label text NOT NULL) ON COMMIT PRESERVE ROWS'
+        'CREATE TABLE public.organization_group_context_probe (group_id text NOT NULL, organization_id text NOT NULL, label text NOT NULL)'
       );
       await transaction.$executeRawUnsafe(
-        "INSERT INTO pg_temp.organization_group_context_probe (group_id, organization_id, label) VALUES ('group-a', 'org-a1', 'A1 row'), ('group-a', 'org-a2', 'A2 row'), ('group-b', 'org-b1', 'B1 row')"
+        "INSERT INTO public.organization_group_context_probe (group_id, organization_id, label) VALUES ('group-a', 'org-a1', 'A1 row'), ('group-a', 'org-a2', 'A2 row'), ('group-b', 'org-b1', 'B1 row')"
       );
       await transaction.$executeRawUnsafe(
-        'GRANT SELECT, INSERT ON organization_group_context_probe TO clear_tenant_context_runtime_test'
+        'GRANT SELECT, INSERT ON public.organization_group_context_probe TO clear_tenant_context_runtime_test'
       );
-      await transaction.$executeRawUnsafe('ALTER TABLE organization_group_context_probe ENABLE ROW LEVEL SECURITY');
-      await transaction.$executeRawUnsafe('ALTER TABLE organization_group_context_probe FORCE ROW LEVEL SECURITY');
+      await transaction.$executeRawUnsafe('ALTER TABLE public.organization_group_context_probe ENABLE ROW LEVEL SECURITY');
+      await transaction.$executeRawUnsafe('ALTER TABLE public.organization_group_context_probe FORCE ROW LEVEL SECURITY');
       await transaction.$executeRawUnsafe(
-        "CREATE POLICY organization_group_context_probe_isolation ON organization_group_context_probe USING (group_id = NULLIF(current_setting('app.current_organization_group', true), '')) WITH CHECK (group_id = NULLIF(current_setting('app.current_organization_group', true), ''))"
+        "CREATE POLICY organization_group_context_probe_isolation ON public.organization_group_context_probe USING (group_id = NULLIF(current_setting('app.current_organization_group', true), '')) WITH CHECK (group_id = NULLIF(current_setting('app.current_organization_group', true), ''))"
       );
     });
 
@@ -185,10 +186,13 @@ test('transaction-local organization context enforces synthetic RLS and clears o
     const readForOrganizationGroup = async schoolGroup => withOrganizationGroup(schoolGroup, async transaction => {
       await transaction.$executeRawUnsafe('SET LOCAL ROLE clear_tenant_context_runtime_test');
       const rows = await transaction.$queryRawUnsafe(
-        'SELECT group_id, organization_id, label FROM pg_temp.organization_group_context_probe ORDER BY organization_id'
+        'SELECT group_id, organization_id, label FROM public.organization_group_context_probe ORDER BY organization_id'
       );
       const [backend] = await transaction.$queryRawUnsafe('SELECT pg_backend_pid() AS backend_pid');
-      return { rows, backendPid: Number(backend.backend_pid) };
+      const [readOnly] = await transaction.$queryRawUnsafe(
+        "SELECT current_setting('transaction_read_only') AS read_only"
+      );
+      return { rows, backendPid: Number(backend.backend_pid), readOnly: readOnly.read_only };
     });
     const groupA = await readForOrganizationGroup('group-a');
     const groupB = await readForOrganizationGroup('group-b');
@@ -196,18 +200,20 @@ test('transaction-local organization context enforces synthetic RLS and clears o
     assert.deepEqual(groupB.rows.map(row => row.organization_id), ['org-b1']);
     assert.equal(groupA.backendPid, groupB.backendPid,
       'Organization-group context must remain isolated on the same pooled PostgreSQL backend.');
+    assert.equal(groupA.readOnly, 'on');
+    assert.equal(groupB.readOnly, 'on');
 
     await assert.rejects(withOrganizationGroup('group-a', async transaction => {
       await transaction.$executeRawUnsafe('SET LOCAL ROLE clear_tenant_context_runtime_test');
       await transaction.$executeRawUnsafe(
-        "INSERT INTO pg_temp.organization_group_context_probe (group_id, organization_id, label) VALUES ('group-a', 'org-a3', 'write must fail')"
+        "INSERT INTO public.organization_group_context_probe (group_id, organization_id, label) VALUES ('group-a', 'org-a3', 'write must fail')"
       );
     }), /read.only transaction/i, 'Shared organization-group context must not authorize writes.');
 
     const groupUnscoped = await prisma.$transaction(async transaction => {
       await transaction.$executeRawUnsafe('SET LOCAL ROLE clear_tenant_context_runtime_test');
       const rows = await transaction.$queryRawUnsafe(
-        'SELECT organization_id FROM pg_temp.organization_group_context_probe ORDER BY organization_id'
+        'SELECT organization_id FROM public.organization_group_context_probe ORDER BY organization_id'
       );
       const [setting] = await transaction.$queryRawUnsafe(
         'SELECT current_setting($1, true) AS school_group', TENANT_CONTEXT_SETTING_NAMES.organizationGroup
@@ -219,6 +225,7 @@ test('transaction-local organization context enforces synthetic RLS and clears o
     assert.ok(groupUnscoped.schoolGroup === null || groupUnscoped.schoolGroup === '',
       'Transaction-local organization-group context must not leak into the next pooled transaction.');
   } finally {
+    await prisma.$executeRawUnsafe('DROP TABLE IF EXISTS public.organization_group_context_probe').catch(() => {});
     await prisma.$disconnect();
   }
 });
