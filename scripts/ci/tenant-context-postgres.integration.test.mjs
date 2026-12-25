@@ -1,7 +1,11 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { PrismaClient } from '@prisma/client';
-import { withTransactionLocalTenantContext } from '../../lib/tenant-context-core.ts';
+import {
+  GLOBAL_ADMIN_CONTEXT_SETTING_NAME,
+  withTransactionLocalTenantContext,
+  withTransactionLocalGlobalAdminContext
+} from '../../lib/tenant-context-core.ts';
 
 const settingName = 'app.current_organization_id';
 
@@ -18,10 +22,17 @@ test('transaction-local organization context enforces synthetic RLS and clears o
   const prisma = new PrismaClient({
     datasources: { db: { url: databaseUrl.toString() } }
   });
+  const runTransaction = callback =>
+    prisma.$transaction(callback, { maxWait: 10_000, timeout: 15_000 });
   const withOrganization = (organizationId, operation) => withTransactionLocalTenantContext(
-    callback => prisma.$transaction(callback, { maxWait: 10_000, timeout: 15_000 }),
+    runTransaction,
     organizationId,
     settingName,
+    operation
+  );
+  const withGlobalAdmin = (globalAdminId, operation) => withTransactionLocalGlobalAdminContext(
+    runTransaction,
+    globalAdminId,
     operation
   );
 
@@ -43,6 +54,21 @@ test('transaction-local organization context enforces synthetic RLS and clears o
       await transaction.$executeRawUnsafe('ALTER TABLE tenant_context_probe FORCE ROW LEVEL SECURITY');
       await transaction.$executeRawUnsafe(
         "CREATE POLICY tenant_context_probe_isolation ON tenant_context_probe USING (tenant_id = NULLIF(current_setting('app.current_organization_id', true), '')) WITH CHECK (tenant_id = NULLIF(current_setting('app.current_organization_id', true), ''))"
+      );
+
+      await transaction.$executeRawUnsafe(
+        'CREATE TEMP TABLE global_admin_context_probe (admin_id text NOT NULL, label text NOT NULL) ON COMMIT PRESERVE ROWS'
+      );
+      await transaction.$executeRawUnsafe(
+        "INSERT INTO pg_temp.global_admin_context_probe (admin_id, label) VALUES ('global-a', 'A admin row'), ('global-b', 'B admin row')"
+      );
+      await transaction.$executeRawUnsafe(
+        'GRANT SELECT ON global_admin_context_probe TO clear_tenant_context_runtime_test'
+      );
+      await transaction.$executeRawUnsafe('ALTER TABLE global_admin_context_probe ENABLE ROW LEVEL SECURITY');
+      await transaction.$executeRawUnsafe('ALTER TABLE global_admin_context_probe FORCE ROW LEVEL SECURITY');
+      await transaction.$executeRawUnsafe(
+        "CREATE POLICY global_admin_context_probe_isolation ON global_admin_context_probe USING (admin_id = NULLIF(current_setting('app.current_global_admin_id', true), ''))"
       );
     });
 
@@ -95,9 +121,40 @@ test('transaction-local organization context enforces synthetic RLS and clears o
       return { rows, tenantId: setting.tenant_id };
     });
 
-    assert.deepEqual(unscoped.rows, [], 'Missing context must expose no rows under the synthetic RLS policy.');
+    assert.deepEqual(unscoped.rows, [], 'Missing organization context must expose no rows under the synthetic RLS policy.');
     assert.ok(unscoped.tenantId === null || unscoped.tenantId === '',
-      'Transaction-local context must not leak into the next pooled transaction.');
+      'Transaction-local organization context must not leak into the next pooled transaction.');
+
+    const readForGlobalAdmin = async globalAdminId => withGlobalAdmin(globalAdminId, async transaction => {
+      await transaction.$executeRawUnsafe('SET LOCAL ROLE clear_tenant_context_runtime_test');
+      const rows = await transaction.$queryRawUnsafe(
+        'SELECT admin_id, label FROM pg_temp.global_admin_context_probe ORDER BY admin_id'
+      );
+      const [backend] = await transaction.$queryRawUnsafe('SELECT pg_backend_pid() AS backend_pid');
+      return { rows, backendPid: Number(backend.backend_pid) };
+    });
+
+    const globalA = await readForGlobalAdmin('global-a');
+    const globalB = await readForGlobalAdmin('global-b');
+    assert.deepEqual(globalA.rows.map(row => row.admin_id), ['global-a']);
+    assert.deepEqual(globalB.rows.map(row => row.admin_id), ['global-b']);
+    assert.equal(globalA.backendPid, globalB.backendPid,
+      'Global-admin context must also isolate transactions that reuse one pooled PostgreSQL backend.');
+
+    const globallyUnscoped = await prisma.$transaction(async transaction => {
+      await transaction.$executeRawUnsafe('SET LOCAL ROLE clear_tenant_context_runtime_test');
+      const rows = await transaction.$queryRawUnsafe(
+        'SELECT admin_id FROM pg_temp.global_admin_context_probe ORDER BY admin_id'
+      );
+      const [setting] = await transaction.$queryRawUnsafe(
+        'SELECT current_setting($1, true) AS global_admin_id', GLOBAL_ADMIN_CONTEXT_SETTING_NAME
+      );
+      return { rows, globalAdminId: setting.global_admin_id };
+    });
+    assert.deepEqual(globallyUnscoped.rows, [],
+      'Missing global-admin context must expose no global rows under the synthetic RLS policy.');
+    assert.ok(globallyUnscoped.globalAdminId === null || globallyUnscoped.globalAdminId === '',
+      'Transaction-local global-admin context must not leak into the next pooled transaction.');
   } finally {
     await prisma.$disconnect();
   }
