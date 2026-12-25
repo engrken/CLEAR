@@ -3,13 +3,13 @@
 'use server';
 
 import { Prisma } from '@prisma/client';
-import { prisma } from '@/lib/prisma';
 import { cookies } from 'next/headers';
 import { signOut } from '@/auth';
 import { revalidatePath } from 'next/cache';
 import { redirect } from 'next/navigation';
 import { getAuthenticatedEntityAdmin } from '@/lib/entity-session';
 import { assertMaintenanceWritesAllowed } from '@/lib/maintenance/service';
+import { financialTenantContextForMember, withFinancialContextTransaction } from '@/lib/financial-transaction';
 import { PRESET_ROLE_TABS } from '@/lib/role-permissions';
 
 const DEFAULT_GROUP = 'default-school';
@@ -67,8 +67,6 @@ export async function provisionSubEntityAction(formData: FormData) {
       'Use the Master Provisions Panel to create organizations as Super Admin.'
     );
   }
-  await assertMaintenanceWritesAllowed(session.subdomain ? [session.subdomain] : []);
-
   const name = String(formData.get('name') ?? '').trim();
   const subdomain = normalizeSlug(
     formData.get('subdomain'),
@@ -93,8 +91,9 @@ export async function provisionSubEntityAction(formData: FormData) {
   ).trim().toLowerCase();
 
   try {
-    const result = await prisma.$transaction(
+    const result = await withFinancialContextTransaction(
       async (tx) => {
+        await assertMaintenanceWritesAllowed(session.subdomain ? [session.subdomain] : [], tx);
         // Revalidate the exact account and organization from the signed session.
         const owner = await tx.tenantUser.findFirst({
           where: {
@@ -266,10 +265,11 @@ export async function provisionSubEntityAction(formData: FormData) {
         });
         return { organization: newOrganization, ownerName: owner.fullName };
       },
+      financialTenantContextForMember(session.organizationId, { id: session.tenantUserId }),
       {
         isolationLevel: Prisma.TransactionIsolationLevel.Serializable,
-        maxWait: 5000,
-        timeout: 10000,
+        maxWaitMs: 5_000,
+        timeoutMs: 10_000,
       }
     );
 
