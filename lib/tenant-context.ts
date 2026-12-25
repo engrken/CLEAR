@@ -756,6 +756,181 @@ export async function findPublicGlobalMobileSessionCandidate(
   }, TENANT_TRANSACTION_OPTIONS);
 }
 
+
+export type PublicGlobalAdminOtpPurpose =
+  | 'issue'
+  | 'verify'
+  | 'token-bootstrap'
+  | 'delivery-cleanup';
+
+export type PublicGlobalAdminOtpScope = {
+  purpose: PublicGlobalAdminOtpPurpose;
+  emailHash: string;
+  adminId: string;
+};
+
+function normalizePublicGlobalAdminOtpScope(scope: PublicGlobalAdminOtpScope) {
+  const purpose = scope?.purpose;
+  const emailHash = typeof scope?.emailHash === 'string' ? scope.emailHash.trim().toLowerCase() : '';
+  const adminId = typeof scope?.adminId === 'string' ? scope.adminId.trim() : '';
+  const purposes: PublicGlobalAdminOtpPurpose[] = [
+    'issue', 'verify', 'token-bootstrap', 'delivery-cleanup'
+  ];
+  if (!purposes.includes(purpose) || !/^[a-f0-9]{64}$/.test(emailHash) ||
+      !/^[A-Za-z0-9_-]{1,255}$/.test(adminId)) {
+    throw new Error('A valid public Global Super Admin OTP scope is required.');
+  }
+  return { purpose, emailHash, adminId };
+}
+
+/** Adds exact purpose, email-digest and one-admin selectors to an existing transaction. */
+export function withPublicGlobalAdminOtpContextInTransaction<TResult>(
+  transaction: Prisma.TransactionClient,
+  scope: PublicGlobalAdminOtpScope,
+  operation: (transaction: Prisma.TransactionClient) => Promise<TResult>
+): Promise<TResult> {
+  const normalized = normalizePublicGlobalAdminOtpScope(scope);
+  return withTransactionLocalTenantContext<Prisma.TransactionClient, TResult>(
+    async callback => callback(transaction),
+    normalized.purpose,
+    TENANT_CONTEXT_SETTING_NAMES.publicGlobalAdminOtpPurpose,
+    purposeTx => withTransactionLocalTenantContext<Prisma.TransactionClient, TResult>(
+      async callback => callback(purposeTx),
+      normalized.emailHash,
+      TENANT_CONTEXT_SETTING_NAMES.publicGlobalAdminOtpEmailHash,
+      emailTx => withTransactionLocalTenantContext<Prisma.TransactionClient, TResult>(
+        async callback => callback(emailTx),
+        normalized.adminId,
+        TENANT_CONTEXT_SETTING_NAMES.publicGlobalAdminOtpAdminId,
+        operation
+      )
+    )
+  );
+}
+
+export function withPublicGlobalAdminOtpContextTransaction<TResult>(
+  scope: PublicGlobalAdminOtpScope,
+  operation: (transaction: Prisma.TransactionClient) => Promise<TResult>
+): Promise<TResult> {
+  return prisma.$transaction(
+    transaction => withPublicGlobalAdminOtpContextInTransaction(transaction, scope, operation),
+    TENANT_TRANSACTION_OPTIONS
+  );
+}
+
+/** Exact opaque VerificationToken identifier for the Global Super Admin OTP. */
+export function withPublicGlobalAdminOtpTokenContextInTransaction<TResult>(
+  transaction: Prisma.TransactionClient,
+  identifier: string,
+  operation: (transaction: Prisma.TransactionClient) => Promise<TResult>
+): Promise<TResult> {
+  const normalizedIdentifier = typeof identifier === 'string' ? identifier.trim() : '';
+  if (!/^clear-global-admin:otp:[a-f0-9]{64}$/.test(normalizedIdentifier)) {
+    throw new Error('A valid opaque Global Super Admin OTP token identifier is required.');
+  }
+  return withTransactionLocalTenantContext<Prisma.TransactionClient, TResult>(
+    async callback => callback(transaction),
+    normalizedIdentifier,
+    TENANT_CONTEXT_SETTING_NAMES.publicGlobalAdminOtpTokenIdentifier,
+    operation
+  );
+}
+
+/** Exact HMAC-keyed guess/send AuthThrottle row access for the Global Super Admin OTP. */
+export function withPublicGlobalAdminOtpThrottleContextInTransaction<TResult>(
+  transaction: Prisma.TransactionClient,
+  key: string,
+  operation: (transaction: Prisma.TransactionClient) => Promise<TResult>
+): Promise<TResult> {
+  const normalizedKey = typeof key === 'string' ? key.trim() : '';
+  if (!/^clear-global-admin:(?:guess|send):[a-f0-9]{64}$/.test(normalizedKey)) {
+    throw new Error('A valid opaque Global Super Admin OTP throttle key is required.');
+  }
+  return withTransactionLocalTenantContext<Prisma.TransactionClient, TResult>(
+    async callback => callback(transaction),
+    normalizedKey,
+    TENANT_CONTEXT_SETTING_NAMES.publicGlobalAdminOtpThrottleKey,
+    operation
+  );
+}
+
+export type PublicGlobalAdminOtpIdentityCandidate = {
+  id: string;
+  email: string;
+  fullName: string;
+  status: string;
+  invitationExpiresAt: Date;
+  sessionVersion: number;
+};
+
+/** Read-only exact-email-digest bootstrap; only a live Active/Pending admin row is returned. */
+export async function findPublicGlobalAdminOtpIdentityCandidate(
+  email: string,
+  emailHash: string
+): Promise<PublicGlobalAdminOtpIdentityCandidate | null> {
+  const normalizedEmail = typeof email === 'string' ? email.trim().toLowerCase() : '';
+  const normalizedHash = typeof emailHash === 'string' ? emailHash.trim().toLowerCase() : '';
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalizedEmail) ||
+      !/^[a-f0-9]{64}$/.test(normalizedHash)) {
+    throw new Error('A valid Global Super Admin OTP identity selector is required.');
+  }
+
+  return prisma.$transaction(async transaction => {
+    await transaction.$executeRawUnsafe('SET TRANSACTION READ ONLY');
+    return withTransactionLocalTenantContext<Prisma.TransactionClient, PublicGlobalAdminOtpIdentityCandidate | null>(
+      async callback => callback(transaction),
+      normalizedHash,
+      TENANT_CONTEXT_SETTING_NAMES.publicGlobalAdminIdentityEmailHash,
+      async scopedTransaction => {
+        const row = await scopedTransaction.globalSuperAdmin.findUnique({
+          where: { email: normalizedEmail },
+          select: {
+            id: true,
+            email: true,
+            fullName: true,
+            status: true,
+            invitationExpiresAt: true,
+            sessionVersion: true
+          }
+        });
+        const now = new Date();
+        if (!row || (row.status !== 'Active' && row.status !== 'Pending') ||
+            (row.status === 'Pending' && row.invitationExpiresAt <= now)) {
+          return null;
+        }
+        return row;
+      }
+    );
+  }, TENANT_TRANSACTION_OPTIONS);
+}
+
+/** Read-only exact opaque-token bootstrap. The candidate is re-read before consume. */
+export async function findPublicGlobalAdminOtpTokenCandidate(input: {
+  emailHash: string;
+  adminId: string;
+  identifier: string;
+}): Promise<{ token: string; expires: Date } | null> {
+  return prisma.$transaction(async transaction => {
+    await transaction.$executeRawUnsafe('SET TRANSACTION READ ONLY');
+    return withPublicGlobalAdminOtpContextInTransaction(
+      transaction,
+      {
+        purpose: 'token-bootstrap',
+        emailHash: input.emailHash,
+        adminId: input.adminId
+      },
+      scopedTransaction => withPublicGlobalAdminOtpTokenContextInTransaction(
+        scopedTransaction,
+        input.identifier,
+        tokenTransaction => tokenTransaction.verificationToken.findUnique({
+          where: { identifier: input.identifier },
+          select: { token: true, expires: true }
+        })
+      )
+    );
+  }, TENANT_TRANSACTION_OPTIONS);
+}
+
 export type GlobalAdminTransactionPrincipal = {
   id: string;
   email: string;
