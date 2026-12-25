@@ -143,6 +143,8 @@ test('new ticket issuance revokes previously unconsumed tickets for the same mob
   assert.ok(issuer.includes('revokedAt: null'));
   assert.ok(issuer.includes('withOrganizationContextTransaction'));
   assert.ok(issuer.includes('withGlobalAdminContextTransaction'));
+  assert.ok(issuer.includes('FOR SHARE OF ms, tu, org'));
+  assert.ok(issuer.includes('FOR SHARE'));
 });
 
 test('handoff browser response denies referrer leakage and indexing', () => {
@@ -202,4 +204,6 @@ test('mobile web handoff bootstrap uses an exact read-only ticket scope and no r
   assert.ok(store.includes('tx.mobileSession.findFirst'));
   assert.ok(store.includes('tx.globalMobileSession.findFirst'));
   assert.ok(store.includes('tx.globalSuperAdmin.findUnique'));
+  assert.ok(store.includes('FOR SHARE OF ms, tu, org'));
+  assert.ok(store.includes('FOR SHARE'));
 });
