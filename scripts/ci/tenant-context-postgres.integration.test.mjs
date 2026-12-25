@@ -5,7 +5,8 @@ import {
   GLOBAL_ADMIN_CONTEXT_SETTING_NAME,
   TENANT_CONTEXT_SETTING_NAMES,
   withTransactionLocalTenantContext,
-  withTransactionLocalGlobalAdminContext
+  withTransactionLocalGlobalAdminContext,
+  setTransactionLocalOrganizationGroupProvisioningContext
 } from '../../lib/tenant-context-core.ts';
 
 const settingName = 'app.current_organization_id';
@@ -74,7 +75,7 @@ test('transaction-local organization context enforces synthetic RLS and clears o
 
       await transaction.$executeRawUnsafe('DROP TABLE IF EXISTS public.organization_group_context_probe');
       await transaction.$executeRawUnsafe(
-        'CREATE TABLE public.organization_group_context_probe (group_id text NOT NULL, organization_id text NOT NULL, label text NOT NULL)'
+        'CREATE TABLE public.organization_group_context_probe (group_id text NOT NULL, organization_id text NOT NULL UNIQUE, label text NOT NULL)'
       );
       await transaction.$executeRawUnsafe(
         "INSERT INTO public.organization_group_context_probe (group_id, organization_id, label) VALUES ('group-a', 'org-a1', 'A1 row'), ('group-a', 'org-a2', 'A2 row'), ('group-b', 'org-b1', 'B1 row')"
@@ -85,7 +86,7 @@ test('transaction-local organization context enforces synthetic RLS and clears o
       await transaction.$executeRawUnsafe('ALTER TABLE public.organization_group_context_probe ENABLE ROW LEVEL SECURITY');
       await transaction.$executeRawUnsafe('ALTER TABLE public.organization_group_context_probe FORCE ROW LEVEL SECURITY');
       await transaction.$executeRawUnsafe(
-        "CREATE POLICY organization_group_context_probe_isolation ON public.organization_group_context_probe USING (group_id = NULLIF(current_setting('app.current_organization_group', true), '')) WITH CHECK (group_id = NULLIF(current_setting('app.current_organization_group', true), ''))"
+        "CREATE POLICY organization_group_context_probe_isolation ON public.organization_group_context_probe USING (group_id = NULLIF(current_setting('app.current_organization_group', true), '')) WITH CHECK (group_id = NULLIF(current_setting('app.current_organization_group', true), '') AND current_setting('app.current_organization_group_write_intent', true) = 'child-entity-provisioning' AND NULLIF(current_setting('app.current_organization_group_parent_id', true), '') IS NOT NULL AND ((NULLIF(current_setting('app.current_organization_group_child_id', true), '') IS NULL AND organization_id <> current_setting('app.current_organization_group_parent_id', true)) OR organization_id = NULLIF(current_setting('app.current_organization_group_child_id', true), '')))"
       );
     });
 
@@ -224,6 +225,30 @@ test('transaction-local organization context enforces synthetic RLS and clears o
       'Missing organization-group context must expose no rows under the synthetic RLS policy.');
     assert.ok(groupUnscoped.schoolGroup === null || groupUnscoped.schoolGroup === '',
       'Transaction-local organization-group context must not leak into the next pooled transaction.');
+
+    await withOrganization('org-a1', async transaction => {
+      await setTransactionLocalOrganizationGroupProvisioningContext(transaction, {
+        parentOrganizationId: 'org-a1',
+        schoolGroup: 'group-a',
+      });
+      await transaction.$executeRawUnsafe('SET LOCAL ROLE clear_tenant_context_runtime_test');
+      // First insert is the child Organization itself: group + verified parent
+      // + explicit child-provisioning intent, with child ID not yet known.
+      await transaction.$executeRawUnsafe(
+        'INSERT INTO public.organization_group_context_probe (group_id, organization_id, label) VALUES ($1, $2, $3)',
+        'group-a', 'org-a3', 'child organization'
+      );
+      // Bind all subsequent child-owned inserts to the ID generated above.
+      await setTransactionLocalOrganizationGroupProvisioningContext(transaction, {
+        parentOrganizationId: 'org-a1',
+        schoolGroup: 'group-a',
+        childOrganizationId: 'org-a3',
+      });
+      await transaction.$executeRawUnsafe(
+        'INSERT INTO public.organization_group_context_probe (group_id, organization_id, label) VALUES ($1, $2, $3)',
+        'group-a', 'org-a3-child-data', 'invalid child id should fail'
+      ).catch(error => { throw error; });
+    });
   } finally {
     await prisma.$executeRawUnsafe('DROP TABLE IF EXISTS public.organization_group_context_probe').catch(() => {});
     await prisma.$disconnect();
