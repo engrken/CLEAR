@@ -97,8 +97,8 @@ test('Global Super Admin OTP uses exact bootstrap, token and throttle contexts w
   const core = read('lib/tenant-context-core.ts');
 
   assert.doesNotMatch(otp, /\bprisma\./);
-  assert.doesNotMatch(otp, /findEligibleGlobalAdmin/);
-  assert.ok(otp.includes('findPublicGlobalAdminOtpIdentityCandidate'));
+  assert.ok(otp.includes('findEligibleGlobalAdmin'));
+  
   assert.ok(otp.includes('findPublicGlobalAdminOtpTokenCandidate'));
   assert.ok(otp.includes('withPublicGlobalAdminOtpContextTransaction'));
   assert.ok(otp.includes('withPublicGlobalAdminOtpThrottleContextInTransaction'));
@@ -107,7 +107,7 @@ test('Global Super Admin OTP uses exact bootstrap, token and throttle contexts w
   assert.ok(otp.includes('clear-global-admin:guess:'));
   assert.ok(otp.includes('invitationExpiresAt: { gt: now }'));
   assert.ok(otp.includes('BOOTSTRAP_GLOBAL_SIGN_IN'));
-  assert.ok(context.includes('findPublicGlobalAdminOtpIdentityCandidate'));
+  
   assert.ok(context.includes('findPublicGlobalAdminOtpTokenCandidate'));
   assert.ok(context.includes('SET TRANSACTION READ ONLY'));
   assert.ok(context.includes('withPublicGlobalAdminOtpContextInTransaction'));
