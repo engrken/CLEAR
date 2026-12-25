@@ -2,6 +2,7 @@
 
 'use server';
 
+import { randomUUID } from 'node:crypto';
 import { Prisma } from '@prisma/client';
 import { cookies } from 'next/headers';
 import { signOut } from '@/auth';
@@ -90,6 +91,9 @@ export async function provisionSubEntityAction(formData: FormData) {
   const suppliedGroup = String(
     formData.get('schoolGroup') ?? ''
   ).trim().toLowerCase();
+  // Generate the immutable child identity before database writes so the
+  // purpose-bound group intent can name the only permitted child row.
+  const childOrganizationId = randomUUID();
 
   try {
     const result = await withFinancialContextTransaction(
@@ -174,6 +178,7 @@ export async function provisionSubEntityAction(formData: FormData) {
         await setOrganizationGroupProvisioningContextInTransaction(tx, {
           parentOrganizationId: owner.organizationId,
           schoolGroup: targetGroup,
+          childOrganizationId,
         });
 
         if (currentGroup === DEFAULT_GROUP) {
@@ -226,6 +231,7 @@ export async function provisionSubEntityAction(formData: FormData) {
 
         const newOrganization = await tx.organization.create({
           data: {
+            id: childOrganizationId,
             name,
             subdomain,
             schoolGroup: targetGroup,
@@ -241,13 +247,9 @@ export async function provisionSubEntityAction(formData: FormData) {
             .replace(/[^a-z0-9_-]/g, '')
         ).slice(0, 30);
 
-        // Bind subsequent child-owned user/log inserts to the exact ID
-        // returned by the Organization insert, not any submitted identifier.
-        await setOrganizationGroupProvisioningContextInTransaction(tx, {
-          parentOrganizationId: owner.organizationId,
-          schoolGroup: targetGroup,
-          childOrganizationId: newOrganization.id,
-        });
+        if (newOrganization.id !== childOrganizationId) {
+          throw new Error('The provisioned child identity did not match its transaction intent.');
+        }
 
         // Exactly one account is created: the owner of this new tenant.
         await tx.tenantUser.create({
