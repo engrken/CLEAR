@@ -170,15 +170,16 @@ export async function createMaintenanceNotice(form: FormData) {
 export async function editMaintenanceNotice(form: FormData) {
   const admin = await requireSuperAdmin(true);
   const actor = String(admin.email ?? '').trim().toLowerCase();
+  const principal = globalAdminPrincipal(admin);
   const id = field(form, 'id', 128);
   const command = field(form, 'command', 20);
   if (!['CANCEL', 'RESCHEDULE', 'PUBLISH', 'END_EARLY'].includes(command)) throw new MaintenanceInputError('Invalid notice action.');
   const confirmation = field(form, 'confirmation', 35);
   if (confirmation !== command) throw new MaintenanceInputError('Type the selected notice action to confirm.');
   await withGlobalAdminContextTransaction(principal, async tx => {
-    await assertScopeExists(tx, scopeKey);
     const before = await tx.maintenanceNotice.findUnique({ where: { id } });
     if (!before) throw new MaintenanceInputError('Maintenance notice was not found.');
+    await assertScopeExists(tx, before.scopeKey);
     if (before.state === 'CANCELLED') throw new MaintenanceInputError('A cancelled notice cannot be republished.');
     let update: {
       state?: string; startsAt?: Date; endsAt?: Date;
