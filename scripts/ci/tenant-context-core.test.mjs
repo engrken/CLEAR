@@ -1334,6 +1334,8 @@ test('binds department OTP purpose, organization, user, email digest and throttl
 test('Global Super Admin OTP selector registry binds identity, purpose, admin, token and throttle keys', async () => {
   const entries = [
     ['publicGlobalAdminIdentityEmail', 'admin@example.invalid'],
+    ['publicGlobalAdminSessionId', 'global-admin-ci'],
+    ['publicGlobalAdminSessionVersion', '3'],
     ['publicGlobalAdminOtpPurpose', 'verify'],
     ['publicGlobalAdminOtpEmail', 'admin@example.invalid'],
     ['publicGlobalAdminOtpEmailHash', 'b'.repeat(64)],
@@ -1343,6 +1345,8 @@ test('Global Super Admin OTP selector registry binds identity, purpose, admin, t
   ];
   const expected = {
     publicGlobalAdminIdentityEmail: 'app.current_public_global_admin_identity_email',
+    publicGlobalAdminSessionId: 'app.current_public_global_admin_session_id',
+    publicGlobalAdminSessionVersion: 'app.current_public_global_admin_session_version',
     publicGlobalAdminOtpPurpose: 'app.current_public_global_admin_otp_purpose',
     publicGlobalAdminOtpEmail: 'app.current_public_global_admin_otp_email',
     publicGlobalAdminOtpEmailHash: 'app.current_public_global_admin_otp_email_hash',
