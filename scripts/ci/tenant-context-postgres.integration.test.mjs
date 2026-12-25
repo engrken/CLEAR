@@ -86,7 +86,7 @@ test('transaction-local organization context enforces synthetic RLS and clears o
       await transaction.$executeRawUnsafe('ALTER TABLE public.organization_group_context_probe ENABLE ROW LEVEL SECURITY');
       await transaction.$executeRawUnsafe('ALTER TABLE public.organization_group_context_probe FORCE ROW LEVEL SECURITY');
       await transaction.$executeRawUnsafe(
-        "CREATE POLICY organization_group_context_probe_isolation ON public.organization_group_context_probe USING (group_id = NULLIF(current_setting('app.current_organization_group', true), '')) WITH CHECK (group_id = NULLIF(current_setting('app.current_organization_group', true), '') AND current_setting('app.current_organization_group_write_intent', true) = 'child-entity-provisioning' AND NULLIF(current_setting('app.current_organization_group_parent_id', true), '') IS NOT NULL AND ((NULLIF(current_setting('app.current_organization_group_child_id', true), '') IS NULL AND organization_id <> current_setting('app.current_organization_group_parent_id', true)) OR organization_id = NULLIF(current_setting('app.current_organization_group_child_id', true), '')))"
+        "CREATE POLICY organization_group_context_probe_isolation ON public.organization_group_context_probe USING (group_id = NULLIF(current_setting('app.current_organization_group', true), '')) WITH CHECK (group_id = NULLIF(current_setting('app.current_organization_group', true), '') AND current_setting('app.current_organization_group_write_intent', true) = 'child-entity-provisioning' AND NULLIF(current_setting('app.current_organization_group_parent_id', true), '') = NULLIF(current_setting('app.current_organization_id', true), '') AND NULLIF(current_setting('app.current_organization_group_child_id', true), '') IS NOT NULL AND organization_id = NULLIF(current_setting('app.current_organization_group_child_id', true), ''))"
       );
     });
 
@@ -226,31 +226,27 @@ test('transaction-local organization context enforces synthetic RLS and clears o
     assert.ok(groupUnscoped.schoolGroup === null || groupUnscoped.schoolGroup === '',
       'Transaction-local organization-group context must not leak into the next pooled transaction.');
 
-    await withOrganization('11111111-1111-4111-8111-111111111111', async transaction => {
+    const parentOrganizationId = '11111111-1111-4111-8111-111111111111';
+    const childOrganizationId = '22222222-2222-4222-8222-222222222222';
+    await withOrganization(parentOrganizationId, async transaction => {
       await setTransactionLocalOrganizationGroupProvisioningContext(transaction, {
-        parentOrganizationId: '11111111-1111-4111-8111-111111111111',
+        parentOrganizationId,
         schoolGroup: 'group-a',
+        childOrganizationId,
       });
       await transaction.$executeRawUnsafe('SET LOCAL ROLE clear_tenant_context_runtime_test');
-      // First insert is the child Organization itself: group + verified parent
-      // + explicit child-provisioning intent, with child ID not yet known.
+      // Only the pre-generated child ID is writable under this purpose-bound intent.
       await transaction.$executeRawUnsafe(
         'INSERT INTO public.organization_group_context_probe (group_id, organization_id, label) VALUES ($1, $2, $3)',
-        'group-a', '22222222-2222-4222-8222-222222222222', 'child organization'
-      );
-      // Bind all subsequent child-owned inserts to the ID generated above.
-      await setTransactionLocalOrganizationGroupProvisioningContext(transaction, {
-        parentOrganizationId: '11111111-1111-4111-8111-111111111111',
-        schoolGroup: 'group-a',
-        childOrganizationId: '22222222-2222-4222-8222-222222222222',
-      });
-      await transaction.$executeRawUnsafe(
-        'INSERT INTO public.organization_group_context_probe (group_id, organization_id, label) VALUES ($1, $2, $3)',
-        'group-a', '22222222-2222-4222-8222-222222222222', 'child tenant data'
+        'group-a', childOrganizationId, 'child tenant data'
       );
       await assert.rejects(transaction.$executeRawUnsafe(
         'INSERT INTO public.organization_group_context_probe (group_id, organization_id, label) VALUES ($1, $2, $3)',
         'group-a', 'org-a2', 'must not write to a sibling'
+      ));
+      await assert.rejects(transaction.$executeRawUnsafe(
+        'INSERT INTO public.organization_group_context_probe (group_id, organization_id, label) VALUES ($1, $2, $3)',
+        'group-a', '33333333-3333-4333-8333-333333333333', 'must not write an unapproved child'
       ));
     });
 
