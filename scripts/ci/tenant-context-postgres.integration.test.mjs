@@ -75,7 +75,7 @@ test('transaction-local organization context enforces synthetic RLS and clears o
 
       await transaction.$executeRawUnsafe('DROP TABLE IF EXISTS public.organization_group_context_probe');
       await transaction.$executeRawUnsafe(
-        'CREATE TABLE public.organization_group_context_probe (group_id text NOT NULL, organization_id text NOT NULL UNIQUE, label text NOT NULL)'
+        'CREATE TABLE public.organization_group_context_probe (group_id text NOT NULL, organization_id text NOT NULL, label text NOT NULL)'
       );
       await transaction.$executeRawUnsafe(
         "INSERT INTO public.organization_group_context_probe (group_id, organization_id, label) VALUES ('group-a', 'org-a1', 'A1 row'), ('group-a', 'org-a2', 'A2 row'), ('group-b', 'org-b1', 'B1 row')"
@@ -246,8 +246,26 @@ test('transaction-local organization context enforces synthetic RLS and clears o
       });
       await transaction.$executeRawUnsafe(
         'INSERT INTO public.organization_group_context_probe (group_id, organization_id, label) VALUES ($1, $2, $3)',
-        'group-a', 'org-a3-child-data', 'invalid child id should fail'
-      ).catch(error => { throw error; });
+        'group-a', 'org-a3', 'child tenant data'
+      );
+      await assert.rejects(transaction.$executeRawUnsafe(
+        'INSERT INTO public.organization_group_context_probe (group_id, organization_id, label) VALUES ($1, $2, $3)',
+        'group-a', 'org-a2', 'must not write to a sibling'
+      ));
+    });
+
+    // A group GUC alone is a read scope, not a write permission. The explicit
+    // provisioning intent and parent/child claims are required by WITH CHECK.
+    await withOrganization('org-a1', async transaction => {
+      await transaction.$queryRawUnsafe(
+        "SELECT set_config('app.current_organization_group', $1, true)", 'group-a'
+      );
+      await transaction.$executeRawUnsafe('SET LOCAL ROLE clear_tenant_context_runtime_test');
+      await assert.rejects(transaction.$executeRawUnsafe(
+        'INSERT INTO public.organization_group_context_probe (group_id, organization_id, label) VALUES ($1, $2, $3)',
+        'group-a', 'org-a4', 'missing write intent must fail'
+      ));
+    });
     });
   } finally {
     await prisma.$executeRawUnsafe('DROP TABLE IF EXISTS public.organization_group_context_probe').catch(() => {});
