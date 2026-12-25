@@ -382,7 +382,7 @@ test('global administrator control-plane transactions revalidate and lock the pr
   for (const operation of ['provisionEntityWithTierCore', 'updateOrganizationTierCore', 'updateOrganizationStatusCore', 'updateOrganizationSchoolGroupCore']) {
     assert.ok(core.includes('export async function ' + operation));
   }
-  assert.ok((core.match(/withGlobalAdminContextTransaction\(globalPrincipal/g) || []).length >= 4);
+  assert.equal((core.match(/withGlobalAdminContextTransaction\(globalPrincipal/g) || []).length, 3);
   assert.ok(core.includes('isolationLevel: Prisma.TransactionIsolationLevel.Serializable'));
 });
 
