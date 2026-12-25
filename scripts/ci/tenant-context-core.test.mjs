@@ -1413,6 +1413,48 @@ test('binds department OTP purpose, organization, user, email digest and throttl
 });
 
 
+test('public registration scope selectors bind purpose, email, slug and exact ID independently', async () => {
+  const entries = [
+    ['publicOrganizationRegistrationPurpose', 'request'],
+    ['publicOrganizationRegistrationEmail', 'owner@example.invalid'],
+    ['publicOrganizationRegistrationSubdomain', 'new-school'],
+    ['publicOrganizationRegistration', '11111111-1111-4111-8111-111111111111'],
+  ];
+  const expected = {
+    publicOrganizationRegistrationPurpose: 'app.current_public_organization_registration_purpose',
+    publicOrganizationRegistrationEmail: 'app.current_public_organization_registration_email',
+    publicOrganizationRegistrationSubdomain: 'app.current_public_organization_registration_subdomain',
+    publicOrganizationRegistration: 'app.current_public_organization_registration_id',
+  };
+
+  for (const [setting, value] of entries) {
+    assert.equal(TENANT_CONTEXT_SETTING_NAMES[setting], expected[setting]);
+    const fake = createFakeTransaction(value);
+    await withTransactionLocalTenantContext(
+      async work => work(fake.transaction),
+      value,
+      TENANT_CONTEXT_SETTING_NAMES[setting],
+      async transaction => assert.equal(transaction, fake.transaction)
+    );
+    assert.equal(fake.calls.length, 2);
+    assert.equal(fake.calls[0].values[0], expected[setting]);
+    assert.equal(fake.calls[0].values[1], value);
+    assert.equal(fake.calls[1].values[0], expected[setting]);
+  }
+
+  const context = readFileSync(new URL('../../lib/tenant-context.ts', import.meta.url), 'utf8');
+  const request = readFileSync(new URL('../../app/api/public/organization-registration/route.ts', import.meta.url), 'utf8');
+  const verify = readFileSync(new URL('../../app/api/public/organization-registration/verify/route.ts', import.meta.url), 'utf8');
+  assert.ok(context.includes('withPublicOrganizationRegistrationRequestContextTransaction'));
+  assert.ok(context.includes('withPublicOrganizationRegistrationIdContextTransaction'));
+  assert.ok(context.includes('PUBLIC_REGISTRATION_PURPOSES.provision'));
+  assert.ok(context.includes('TENANT_CONTEXT_SETTING_NAMES.publicGlobalAdminIdentityEmail'));
+  assert.ok(request.includes('withPublicOrganizationRegistrationRequestContextTransaction'));
+  assert.ok(verify.includes("withPublicOrganizationRegistrationIdContextTransaction"));
+  assert.doesNotMatch(request, /\\bprisma\\./);
+  assert.doesNotMatch(verify, /\\bprisma\\./);
+});
+
 test('Global Super Admin OTP selector registry binds identity, purpose, admin, token and throttle keys', async () => {
   const entries = [
     ['publicOrganizationAccessSlug', 'college-of-engineering'],
