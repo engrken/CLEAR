@@ -1094,7 +1094,7 @@ test('CLEAR child-entity provisioning uses purpose-bound parent/group/child cont
   assert.ok(core.includes('app.current_organization_group_child_id'));
   assert.ok(core.includes('app.current_organization_group_write_intent'));
   assert.ok(core.includes('activeParent?.parent_organization_id !== parentOrganizationId'));
-  assert.ok(core.includes('(childOrganizationId && !uuidPattern.test(childOrganizationId))'));
+  assert.ok(core.includes('!uuidPattern.test(parentOrganizationId) || !uuidPattern.test(childOrganizationId)'));
   assert.ok(wrapper.includes('setOrganizationGroupProvisioningContextInTransaction'));
   assert.ok(action.includes('financialTenantContextForMember(session.organizationId, { id: session.tenantUserId })'));
   assert.equal((action.match(/setOrganizationGroupProvisioningContextInTransaction\(tx,/g) || []).length, 1);
