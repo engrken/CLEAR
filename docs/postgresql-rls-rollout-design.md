@@ -114,3 +114,16 @@ RLS policy rollout is fail-closed. If an endpoint fails after a policy is enable
 - The Production runtime database role has not been attested; Vercel environment values were not decrypted.
 - The 28-model direct-`organizationId` list is a schema scan, not a complete inventory of indirect relations, raw SQL, jobs, or all authorization call sites.
 - No RLS migration, database role, CI workflow, or Production setting was changed.
+
+
+## Synthetic RLS pilot harness
+
+A separate manual-only workflow, `.github/workflows/postgresql-rls-pilot.yml`, runs `scripts/ci/postgresql-rls-pilot.sql` on a disposable PostgreSQL 16 service. The harness creates one synthetic table and a `NOBYPASSRLS`, non-superuser runtime role. It checks:
+
+- Tenant A and Tenant B see only their own rows.
+- A tenant cannot update/delete another tenant's row or insert a forged row for the other tenant.
+- Missing context returns no rows and rejects writes.
+- `set_config(..., true)` does not leak context into the next transaction on the same connection.
+- The tested runtime role is neither superuser nor `BYPASSRLS`.
+
+**This is a PostgreSQL mechanics pilot, not proof that CLEAR's production models are protected.** The harness is manual-only and has not been dispatched in this change set. After it passes, a second stage must run the same tests against a real CLEAR tenant model using the actual restricted runtime role and transaction-bound Prisma helper. No real CLEAR table policy is introduced by this pilot.
