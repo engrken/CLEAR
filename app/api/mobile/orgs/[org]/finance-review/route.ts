@@ -2,9 +2,8 @@
 // Recent, current-period financial REVIEW ONLY. All four categories independently
 // require the corresponding live server-side officer permission for the tenant.
 // This endpoint never allocates ORs, settles fines, approves, liquidates or posts.
-import { prisma } from '@/lib/prisma';
 import { ApiFailure, handler, preflight } from '@/lib/mobile/http';
-import { requireMobileOfficer } from '@/lib/mobile/session';
+import { requireMobileOfficer, withMobileOfficerContextTransaction } from '@/lib/mobile/session';
 import { toCentavos } from '@/lib/mobile/serialize';
 
 // Financial reads must never silently display a missing source amount as zero.
@@ -66,7 +65,8 @@ export const GET = handler(async (req: Request, { params }: Ctx) => {
   const limit = Number(rawLimit);
   const { org: slug } = await params;
   // Crucial: authorization precedes any financial record query.
-  const { org } = await requireMobileOfficer(req, slug, PERMISSION[mode]);
+  const mobileContext = await requireMobileOfficer(req, slug, PERMISSION[mode]);
+  const { org } = mobileContext;
   const where = { organizationId: org.id, academicYear: org.activeAy, term: org.activeTerm };
   const take = limit + 1;
   const cursor = parseCursor(query.get('cursor'), org.id, org.activeAy, org.activeTerm, mode);
@@ -88,8 +88,9 @@ export const GET = handler(async (req: Request, { params }: Ctx) => {
     return { page, hasMore, nextCursor };
   };
 
+  return withMobileOfficerContextTransaction(mobileContext, PERMISSION[mode], async tx => {
   if (mode === 'penalties') {
-    const rows = await prisma.penalty.findMany({
+    const rows = await tx.penalty.findMany({
       where: pageWhere('date'), orderBy: [{ date: 'desc' }, { id: 'desc' }], take,
       select: { id: true, penaltyId: true, studentName: true, activity: true,
         fineAmount: true, status: true, date: true },
@@ -108,7 +109,7 @@ export const GET = handler(async (req: Request, { params }: Ctx) => {
   }
 
   if (mode === 'advances') {
-    const rows = await prisma.cashAdvance.findMany({
+    const rows = await tx.cashAdvance.findMany({
       where: pageWhere('dateIssued'), orderBy: [{ dateIssued: 'desc' }, { id: 'desc' }], take,
       select: { id: true, advanceId: true, requestor: true, purpose: true,
         fundSource: true, amountApproved: true, status: true, dateIssued: true },
@@ -127,7 +128,7 @@ export const GET = handler(async (req: Request, { params }: Ctx) => {
   }
 
   if (mode === 'liquidations') {
-    const rows = await prisma.audit.findMany({
+    const rows = await tx.audit.findMany({
       where: pageWhere('date'), orderBy: [{ date: 'desc' }, { id: 'desc' }], take,
       select: { id: true, auditId: true, referenceCaId: true, requestor: true,
         fundSource: true, totalExpense: true, status: true, date: true },
@@ -148,7 +149,7 @@ export const GET = handler(async (req: Request, { params }: Ctx) => {
   // Collection rows are allocation lines, NOT one row per official receipt.
   // NEVER sum or count these as completed receipts; full canonical grouped
   // Receipt History is available through separately authenticated secure web.
-  const rows = await prisma.collection.findMany({
+  const rows = await tx.collection.findMany({
     where: pageWhere('timestamp'), orderBy: [{ timestamp: 'desc' }, { id: 'desc' }], take,
     select: { id: true, orNumber: true, studentName: true, itemDescription: true,
       category: true, amountPaid: true, status: true, timestamp: true },
@@ -165,5 +166,6 @@ export const GET = handler(async (req: Request, { params }: Ctx) => {
       when: c.timestamp.toISOString(),
     })),
   };
+  });
 });
 export const OPTIONS = preflight;
