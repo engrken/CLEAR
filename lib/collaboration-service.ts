@@ -1,6 +1,5 @@
 import 'server-only';
 import { createHash } from 'node:crypto';
-import { prisma } from '@/lib/prisma';
 import type { Prisma } from '@prisma/client';
 import { withOrganizationContextTransaction } from '@/lib/tenant-context';
 import { presencePageKey, type PresencePage } from '@/lib/collaboration-pages';
