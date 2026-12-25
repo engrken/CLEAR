@@ -1,6 +1,7 @@
 import 'server-only';
 import type { Prisma } from '@prisma/client';
 import { prisma } from './prisma';
+import { hasTabAccess } from './roles';
 import {
   TENANT_CONTEXT_SETTING_NAMES,
   withTransactionLocalTenantContext
@@ -32,5 +33,57 @@ export function withOrganizationContextTransaction<TResult>(
     organizationId,
     TENANT_CONTEXT_SETTING_NAMES.organization,
     operation
+  );
+}
+
+
+export class OrganizationPrincipalContextError extends Error {
+  constructor() {
+    super('The authenticated organization membership or permission is no longer valid.');
+    this.name = 'OrganizationPrincipalContextError';
+  }
+}
+
+export type OrganizationTransactionPrincipal = {
+  organizationId: string;
+  tenantUserId: string;
+  requiredTab: string;
+};
+
+/**
+ * Installs and verifies organization context inside an existing transaction,
+ * then revalidates the current tenant officer and tab grant on that same
+ * transaction client. This avoids nesting interactive transactions.
+ */
+export function withOrganizationPrincipalContextInTransaction<TResult>(
+  transaction: Prisma.TransactionClient,
+  principal: OrganizationTransactionPrincipal,
+  operation: (transaction: Prisma.TransactionClient) => Promise<TResult>
+): Promise<TResult> {
+  return withTransactionLocalTenantContext<Prisma.TransactionClient, TResult>(
+    async callback => callback(transaction),
+    principal.organizationId,
+    TENANT_CONTEXT_SETTING_NAMES.organization,
+    async contextualTransaction => {
+      const [organization, officer] = await Promise.all([
+        contextualTransaction.organization.findUnique({
+          where: { id: principal.organizationId },
+          select: { id: true, status: true }
+        }),
+        contextualTransaction.tenantUser.findFirst({
+          where: {
+            id: principal.tenantUserId,
+            organizationId: principal.organizationId,
+            status: 'Active'
+          },
+          select: { id: true, role: true, allowedTabs: true }
+        })
+      ]);
+      if (!organization || String(organization.status || '').toLowerCase() !== 'active' ||
+          !officer || !hasTabAccess(officer.role, officer.allowedTabs, principal.requiredTab)) {
+        throw new OrganizationPrincipalContextError();
+      }
+      return operation(contextualTransaction);
+    }
   );
 }

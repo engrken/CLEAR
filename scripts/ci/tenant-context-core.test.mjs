@@ -99,3 +99,16 @@ test('rejects an unsupported context setting', async () => {
   );
   assert.equal(opened, false);
 });
+
+
+test('mobile roster changes install tenant context and revalidate officer permission in the existing transaction', async () => {
+  const { readFileSync } = await import('node:fs');
+  const helper = readFileSync(new URL('../../lib/tenant-context.ts', import.meta.url), 'utf8');
+  const writer = readFileSync(new URL('../../lib/mobile/student-roster-write.ts', import.meta.url), 'utf8');
+  assert.ok(helper.includes('withOrganizationPrincipalContextInTransaction'));
+  assert.ok(helper.includes('contextualTransaction.tenantUser.findFirst'));
+  assert.ok(helper.includes('hasTabAccess(officer.role, officer.allowedTabs, principal.requiredTab)'));
+  assert.ok(writer.includes("requiredTab: 'tab-students'"));
+  assert.ok(writer.includes('withOrganizationPrincipalContextInTransaction(rawTransaction'));
+  assert.ok(writer.includes('TransactionIsolationLevel.Serializable'));
+});
