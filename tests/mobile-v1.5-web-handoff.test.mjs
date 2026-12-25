@@ -218,3 +218,25 @@ test('mobile web handoff bootstrap uses an exact read-only ticket scope and no r
   assert.ok(store.includes('FROM "MobileSession"'));
   assert.ok(store.includes('FOR SHARE'));
 });
+
+
+test('officer mobile bearer bootstrap is exact, read-only and revalidated under an ordered organization transaction', () => {
+  const core = source('lib/tenant-context-core.ts');
+  const context = source('lib/tenant-context.ts');
+  const session = source('lib/mobile/session.ts');
+  assert.ok(core.includes("app.current_public_mobile_session_token_hash"));
+  assert.ok(context.includes('findPublicMobileSessionCandidate'));
+  assert.ok(context.includes("SET TRANSACTION READ ONLY"));
+  assert.ok(context.includes('TENANT_CONTEXT_SETTING_NAMES.publicMobileSessionTokenHash'));
+  assert.doesNotMatch(session, /\bprisma\./);
+  assert.ok(session.includes('findPublicMobileSessionCandidate(tokenHash)'));
+  assert.ok(session.includes('withOrganizationContextTransaction'));
+  assert.ok(session.indexOf('FROM "Organization"') < session.indexOf('FROM "TenantUser"'));
+  assert.ok(session.indexOf('FROM "TenantUser"') < session.indexOf('FROM "MobileSession"'));
+  assert.ok(session.includes('FOR SHARE'));
+  assert.ok(session.includes('FOR NO KEY UPDATE'));
+  assert.ok(session.includes("if (officer.status !== 'Active')"));
+  assert.ok(session.includes('tx.mobileSession.updateMany'));
+  assert.ok(session.includes("normalizeDepartmentSlug(orgSlug)"));
+  assert.ok(session.includes("hasTabAccess(officer.role, officer.allowedTabs, tab)"));
+});
