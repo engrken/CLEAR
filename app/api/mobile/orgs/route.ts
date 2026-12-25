@@ -1,7 +1,7 @@
 // GET /api/mobile/orgs: public directory of departments and organizations.
 // The Play review `demo` org is listed only while its reviewer sign-in is on.
 
-import { prisma } from '@/lib/prisma';
+import { listPublicMobileOrganizationDirectory } from '@/lib/tenant-context';
 import { handler, preflight } from '@/lib/mobile/http';
 import { toOrganization } from '@/lib/mobile/serialize';
 import { DEMO_ORG_SLUG, isDemoReviewerEnabled } from '@/lib/demo-reviewer';
@@ -9,13 +9,9 @@ import { DEMO_ORG_SLUG, isDemoReviewerEnabled } from '@/lib/demo-reviewer';
 export const dynamic = 'force-dynamic';
 
 export const GET = handler(async () => {
-  const orgs = await prisma.organization.findMany({
-    where: {
-      status: 'Active',
-      ...(isDemoReviewerEnabled() ? {} : { subdomain: { not: DEMO_ORG_SLUG } }),
-    },
-    orderBy: { name: 'asc' },
-  });
+  const orgs = await listPublicMobileOrganizationDirectory(
+    isDemoReviewerEnabled() ? null : DEMO_ORG_SLUG
+  );
   return orgs.map(toOrganization);
 });
 
