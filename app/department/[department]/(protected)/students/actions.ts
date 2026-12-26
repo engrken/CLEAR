@@ -3,6 +3,7 @@
 import { Prisma } from '@prisma/client';
 import { prisma } from '@/lib/prisma';
 import { requireTabAccess } from '@/lib/permissions';
+import { financialTenantContextForOfficer, withFinancialContextTransaction } from '@/lib/financial-transaction';
 import { revalidatePath } from 'next/cache';
 
 const str = (v: unknown) => String(v ?? '').trim();
@@ -24,7 +25,7 @@ async function scope(department: string) {
   if ((actor as any).organizationId && (actor as any).organizationId !== org.id && !(actor as any).isSuper) {
     throw new Error('Not authorized for this organization.');
   }
-  return { dept, orgId: org.id, officer: actorName(actor) };
+  return { dept, orgId: org.id, officer: actorName(actor), officerIdentity: actor };
 }
 
 function refresh(dept: string) {
@@ -41,10 +42,10 @@ async function enrollmentStatus(tx: Prisma.TransactionClient, studentId: string,
 }
 
 export async function toggleStudentStatus(department: string, studentId: string, _currentStatus: string, ay: string, term: string) {
-  const { dept, orgId, officer } = await scope(department);
+  const { dept, orgId, officer, officerIdentity } = await scope(department);
   const academicYear = validTerm(ay, 'Academic year');
   const academicTerm = validTerm(term, 'Term');
-  const result = await prisma.$transaction(async tx => {
+  const result = await withFinancialContextTransaction(async tx => {
     const student = await tx.student.findFirst({ where: { id: str(studentId), organizationId: orgId } });
     if (!student) throw new Error('Student not found in this organization.');
     const enrolled = await tx.enrollment.findUnique({
@@ -54,21 +55,21 @@ export async function toggleStudentStatus(department: string, studentId: string,
     await enrollmentStatus(tx, student.id, orgId, academicYear, academicTerm, nextStatus, officer);
     await tx.systemLog.create({ data: { organizationId: orgId, user: officer, action: 'TOGGLE_STUDENT_STATUS', details: `${student.studentId}: ${nextStatus} in ${academicYear} ${academicTerm}` } });
     return nextStatus;
-  });
+  }, financialTenantContextForOfficer(orgId, officerIdentity, "tab-students"));
   refresh(dept);
   return { success: true, status: result };
 }
 
 export async function confirmAllEnrolled(department: string, _clientOrgId: string, ay: string, term: string) {
-  const { dept, orgId, officer } = await scope(department);
+  const { dept, orgId, officer, officerIdentity } = await scope(department);
   const academicYear = validTerm(ay, 'Academic year');
   const academicTerm = validTerm(term, 'Term');
-  const count = await prisma.$transaction(async tx => {
+  const count = await withFinancialContextTransaction(async tx => {
     const students = await tx.student.findMany({ where: { organizationId: orgId }, select: { id: true } });
     for (const student of students) await enrollmentStatus(tx, student.id, orgId, academicYear, academicTerm, 'Enrolled', officer);
     await tx.systemLog.create({ data: { organizationId: orgId, user: officer, action: 'CONFIRM_ALL_ENROLLED', details: `${students.length} students confirmed enrolled in ${academicYear} ${academicTerm}` } });
     return students.length;
-  }, { timeout: 60000 });
+  }, financialTenantContextForOfficer(orgId, officerIdentity, "tab-students"), { timeoutMs: 60000 });
   refresh(dept);
   return { success: true, count };
 }
@@ -90,7 +91,7 @@ export async function promoteSelectedYearLevels(
   _clientOrgId: string,
   studentInternalIds: string[],
 ) {
-  const { dept, orgId, officer } = await scope(department);
+  const { dept, orgId, officer, officerIdentity } = await scope(department);
   if (!Array.isArray(studentInternalIds) || studentInternalIds.length === 0) {
     throw new Error('Select at least one student for year-level promotion.');
   }
@@ -108,7 +109,7 @@ export async function promoteSelectedYearLevels(
     '4th Year': 'Graduated / Alumni',
   };
 
-  const result = await prisma.$transaction(async tx => {
+  const result = await withFinancialContextTransaction(async tx => {
     const students = await tx.student.findMany({
       where: { organizationId: orgId, id: { in: ids } },
       select: { id: true, studentId: true, yearLevel: true },
@@ -139,7 +140,7 @@ export async function promoteSelectedYearLevels(
       details: `Selected year-level promotion (${students.length}): ${changes.join('; ')}`,
     } });
     return students.length;
-  }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable, timeout: 60000 });
+  }, financialTenantContextForOfficer(orgId, officerIdentity, "tab-students"), { isolationLevel: Prisma.TransactionIsolationLevel.Serializable, timeoutMs: 60000 });
   refresh(dept);
   return { success: true, promoted: result };
 }
@@ -150,7 +151,7 @@ export async function saveStudent(department: string, _clientOrgId: string, ay: 
   // Recorded officer attestation is not proof of new mailbox ownership.
   emailChangeIdentityVerified?: boolean;
 }) {
-  const { dept, orgId, officer } = await scope(department);
+  const { dept, orgId, officer, officerIdentity } = await scope(department);
   const academicYear = validTerm(ay, 'Academic year');
   const academicTerm = validTerm(term, 'Term');
   const studentId = str(formData?.studentId);
@@ -161,7 +162,7 @@ export async function saveStudent(department: string, _clientOrgId: string, ay: 
   if (email && (email.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email))) throw new Error('Invalid email address.');
   const enrolled = formData.enrollmentStatus || 'Enrolled';
   if (!['Enrolled', 'Inactive'].includes(enrolled)) throw new Error('Invalid enrollment status.');
-  await prisma.$transaction(async tx => {
+  await withFinancialContextTransaction(async tx => {
     const duplicate = await tx.student.findFirst({ where: { organizationId: orgId, studentId: { equals: studentId, mode: 'insensitive' } } });
     let internalId: string;
     if (formData.isEdit) {
@@ -214,17 +215,17 @@ export async function saveStudent(department: string, _clientOrgId: string, ay: 
     }
     await enrollmentStatus(tx, internalId, orgId, academicYear, academicTerm, enrolled, officer);
     await tx.systemLog.create({ data: { organizationId: orgId, user: officer, action: formData.isEdit ? 'UPDATE_STUDENT' : 'CREATE_STUDENT', details: `${studentId} — ${fullName}` } });
-  }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable, timeout: 15000 });
+  }, financialTenantContextForOfficer(orgId, officerIdentity, "tab-students"), { isolationLevel: Prisma.TransactionIsolationLevel.Serializable, timeoutMs: 15000 });
   refresh(dept);
   return { success: true };
 }
 
 export async function deleteStudent(department: string, studentInternalId: string) {
-  const { dept, orgId, officer } = await scope(department);
+  const { dept, orgId, officer, officerIdentity } = await scope(department);
   // Expected accounting restrictions are returned as normal results.
   // In production, throwing from a Server Action obscures the original
   // message with a generic React error/digest on the client.
-  const result = await prisma.$transaction(async tx => {
+  const result = await withFinancialContextTransaction(async tx => {
     const student = await tx.student.findFirst({ where: { id: str(studentInternalId), organizationId: orgId } });
     if (!student) {
       return { success: false as const, code: 'NOT_FOUND' as const,
@@ -252,13 +253,13 @@ export async function deleteStudent(department: string, studentInternalId: strin
       details: `${student.studentId}: ${student.fullName}, ${enrollments} enrollments removed`,
     } });
     return { success: true as const };
-  });
+  }, financialTenantContextForOfficer(orgId, officerIdentity, "tab-students"));
   if (result.success) refresh(dept);
   return result;
 }
 
 export async function bulkImportStudents(department: string, _clientOrgId: string, ay: string, term: string, records: Array<{ studentId: string; fullName: string; yearLevel: string; email?: string }>) {
-  const { dept, orgId, officer } = await scope(department);
+  const { dept, orgId, officer, officerIdentity } = await scope(department);
   const academicYear = validTerm(ay, 'Academic year');
   const academicTerm = validTerm(term, 'Term');
   if (!Array.isArray(records) || records.length === 0 || records.length > 500) throw new Error('Import must contain 1–500 student records. Split larger files into batches.');
@@ -272,7 +273,7 @@ export async function bulkImportStudents(department: string, _clientOrgId: strin
     unique.add(studentId.toLowerCase());
     return { studentId, fullName, yearLevel: str(row.yearLevel) || '1st Year', email };
   });
-  const { added, updated, preservedEmails } = await prisma.$transaction(async tx => {
+  const { added, updated, preservedEmails } = await withFinancialContextTransaction(async tx => {
     let added = 0, updated = 0, preservedEmails = 0;
     for (const row of cleanRecords) {
       const existing = await tx.student.findFirst({ where: { organizationId: orgId, studentId: { equals: row.studentId, mode: 'insensitive' } } });
@@ -294,7 +295,7 @@ export async function bulkImportStudents(department: string, _clientOrgId: strin
     }
     await tx.systemLog.create({ data: { organizationId: orgId, user: officer, action: 'BULK_IMPORT_STUDENTS', details: `${added} added, ${updated} updated (${academicYear} ${academicTerm})` } });
     return { added, updated, preservedEmails };
-  }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable, timeout: 60000 });
+  }, financialTenantContextForOfficer(orgId, officerIdentity, "tab-students"), { isolationLevel: Prisma.TransactionIsolationLevel.Serializable, timeoutMs: 60000 });
   refresh(dept);
   return {
     success: true,

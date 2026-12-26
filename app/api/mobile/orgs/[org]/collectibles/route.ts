@@ -1,6 +1,6 @@
 // Tenant-scoped, read-only collectibles overview for native Android.
 // Cash adjustments, linking receipts and assessment changes stay on the web.
-import { prisma } from '@/lib/prisma';
+import { withOrganizationContextTransaction } from '@/lib/tenant-context';
 import { ApiFailure, handler, preflight } from '@/lib/mobile/http';
 import { requireMobileOfficer } from '@/lib/mobile/session';
 import { toCentavos } from '@/lib/mobile/serialize';
@@ -37,12 +37,12 @@ export const GET = handler(async (req, { params }: Ctx) => {
   }
   const limit = Number(count);
   const id = decodeCursor(q.get('cursor'), org.id, org.activeAy, org.activeTerm);
-  const rows = await prisma.collectible.findMany({
+  const rows = await withOrganizationContextTransaction(org.id, tx => tx.collectible.findMany({
     where: { organizationId: org.id, academicYear: org.activeAy, term: org.activeTerm,
       ...(id ? { id: { lt: id } } : {}) },
     select: { id: true, category: true, headcount: true, balanceDue: true, status: true },
     orderBy: { id: 'desc' }, take: limit + 1,
-  });
+  }));
   const page = rows.slice(0, limit);
   const last = page[page.length - 1];
   const hasMore = rows.length > limit;

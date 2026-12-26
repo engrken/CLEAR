@@ -3,14 +3,28 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 
 const read=(path)=>readFileSync(new URL('../'+path,import.meta.url),'utf8');
-test('registration defaults to Freemium via canonical provisioning core',()=>{
+test('registration defaults to Freemium through the dedicated verified-registration context',()=>{
  const verify=read('app/api/public/organization-registration/verify/route.ts');
+ const core=read('lib/provisioning/core.ts');
+ const context=read('lib/tenant-context.ts');
+ const contextCore=read('lib/tenant-context-core.ts');
  assert.match(verify,/provisionEntityWithTierCore/);
  assert.match(verify,/tier:'Freemium'/);
  assert.match(verify,/schoolGroup:record.subdomain/);
  assert.match(verify,/timingSafeEqual/);
- assert.match(verify,/attempts:\{lt:5\}/);
+ assert.ok(verify.includes('attempts:{lt:5}'));
+ assert.match(verify,/registrationId: id/);
+ assert.match(verify,/verifiedAt: lockTime/);
+ assert.doesNotMatch(verify,/withGlobalAdminContextTransaction/);
+ assert.match(core,/withVerifiedPublicOrganizationRegistrationTransaction/);
+ assert.match(core,/actor !== 'PUBLIC_VERIFIED_REGISTRATION'/);
+ assert.match(core,/registration\.adminEmail/);
+ assert.match(contextCore,/app\.current_public_organization_registration_id/);
+ assert.match(context,/FOR SHARE/);
+ assert.ok(context.includes('verifiedAt: true'));
+ assert.ok(context.includes('registration.expiresAt <= new Date()'));
 });
+
 test('public registration is opt-in and never creates tenant before OTP',()=>{
  const request=read('app/api/public/organization-registration/route.ts');
  const verify=read('app/api/public/organization-registration/verify/route.ts');

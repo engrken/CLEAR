@@ -58,6 +58,8 @@ jobs:
         env:
           CLEAR_CI_TENANT_FK_TEST_ENABLED: "1"
         run: node --test tests/ci-tenant-composite-fks.test.mjs
+      - name: Verify transaction-local tenant context and synthetic RLS on disposable PostgreSQL
+        run: node --experimental-strip-types --test scripts/ci/tenant-context-core.test.mjs scripts/ci/tenant-context-postgres.integration.test.mjs
       - name: Verify Global Admin audit-log append-only database triggers
         run: node --test tests/ci-global-admin-audit-append-only.test.mjs
       - name: Build production Next.js application against disposable PostgreSQL

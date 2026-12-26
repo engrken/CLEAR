@@ -1,7 +1,7 @@
 // Global administrator-only notice scheduling and maintenance recovery.
 // This is not a tenant-officer management action, and is not a cash write.
 // Web's audit model and scheduling constraints remain the source of truth.
-import {prisma} from '@/lib/prisma';
+import {withGlobalAdminContextTransaction} from '@/lib/tenant-context';
 import {ApiFailure,handler,preflight,readJson} from '@/lib/mobile/http';
 import {requireGlobalMobileAdmin} from '@/lib/mobile/global-session';
 import {validMode} from '@/lib/maintenance/rules';
@@ -19,13 +19,14 @@ function summary(row:{scopeKey:string;mode:string;title:string;message:string;st
   startsAt:row.startsAt.toISOString(),endsAt:row.endsAt.toISOString(),state:row.state,version:row.version};
 }
 export const GET=handler(async(req)=>{
- await requireGlobalMobileAdmin(req);
+ const {identity}=await requireGlobalMobileAdmin(req);
+ const principal={id:identity.id,email:identity.email,sessionVersion:identity.sessionVersion};
  const now=new Date();
- const rows=await prisma.maintenanceNotice.findMany({
+ const rows=await withGlobalAdminContextTransaction(principal,tx=>tx.maintenanceNotice.findMany({
    where:{state:{in:['DRAFT','SCHEDULED']},endsAt:{gt:now}},
    orderBy:[{startsAt:'asc'},{createdAt:'desc'}],take:100,
    select:{id:true,scopeKey:true,mode:true,title:true,message:true,startsAt:true,endsAt:true,state:true,version:true},
- });
+ }));
  return {serverTime:now.toISOString(),notices:rows.map(row=>({...summary(row),id:row.id}))};
 });
 type Payload={
@@ -35,6 +36,7 @@ type Payload={
 };
 export const POST=handler(async(req)=>{
  const {identity}=await requireGlobalMobileAdmin(req);
+ const principal={id:identity.id,email:identity.email,sessionVersion:identity.sessionVersion};
  if(!canRunMobileGlobalMaintenanceWrites(mobileTenantUserWriteEnvironment())) {
    throw new ApiFailure(403,'read_only','Mobile maintenance changes are not enabled. Use secure web recovery.');
  }
@@ -45,9 +47,7 @@ export const POST=handler(async(req)=>{
    const key=scope==='global'?'GLOBAL':
      /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(scope)?'tenant:'+scope:'';
    if(!key)throw new ApiFailure(400,'invalid','Choose Global or a valid tenant.');
-   if(key!=='GLOBAL'&&!await prisma.organization.findUnique({
-     where:{subdomain:scope},select:{id:true},
-   }))throw new ApiFailure(404,'not_found','The selected tenant does not exist.');
+
    const mode=typeof body.mode==='string'?body.mode:'';
    if(!validMode(mode))throw new ApiFailure(400,'invalid','Invalid maintenance mode.');
    const title=typeof body.title==='string'?body.title.trim():'';
@@ -61,7 +61,8 @@ export const POST=handler(async(req)=>{
        throw new ApiFailure(400,'invalid','Invalid notice window or maintenance start/expiry.');
    const confirm=mode==='NORMAL'?'SCHEDULE NOTICE':'SCHEDULE MAINTENANCE';
    if(body.confirmation!==confirm)throw new ApiFailure(400,'confirmation_required','Confirm the exact scheduling action.');
-   await prisma.$transaction(async(tx)=>{
+   await withGlobalAdminContextTransaction(principal,async(tx)=>{
+     if(key!=='GLOBAL'&&!await tx.organization.findUnique({where:{subdomain:scope},select:{id:true}}))throw new ApiFailure(404,'not_found','The selected tenant does not exist.');
      const row=await tx.maintenanceNotice.create({data:{
        scopeKey:key,title,message,mode,startsAt:start,endsAt:end,
        state:'SCHEDULED',createdBy:identity.email,updatedBy:identity.email,
@@ -78,7 +79,7 @@ export const POST=handler(async(req)=>{
  if(typeof body.id!=='string'||body.id.length<1||body.id.length>128||
    !Number.isSafeInteger(body.expectedVersion)||Number(body.expectedVersion)<1)
      throw new ApiFailure(400,'invalid','Refresh notice and retry.');
- return prisma.$transaction(async(tx)=>{
+ return withGlobalAdminContextTransaction(principal,async(tx)=>{
    const before=await tx.maintenanceNotice.findUnique({where:{id:body.id}});
    if(!before||before.state!=='SCHEDULED')
      throw new ApiFailure(409,'conflict','Notice is unavailable or no longer active.');

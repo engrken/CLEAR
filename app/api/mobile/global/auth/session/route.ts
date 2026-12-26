@@ -10,8 +10,10 @@ export const GET = handler(async (req: Request) => {
 });
 
 export const DELETE = handler(async (req: Request) => {
-  const { session } = await requireGlobalMobileAdmin(req);
-  await revokeGlobalMobileSession(session.id);
+  const { identity, session } = await requireGlobalMobileAdmin(req);
+  await revokeGlobalMobileSession(session.id, {
+    id: identity.id, email: identity.email, sessionVersion: identity.sessionVersion,
+  });
   return json(req, null, 204);
 });
 export const OPTIONS = preflight;

@@ -3,6 +3,7 @@ import type { Organization, TenantUser } from '@prisma/client';
 import { prisma } from '@/lib/prisma';
 import { revalidatePath } from 'next/cache';
 import { ApiFailure } from '@/lib/mobile/http';
+import { OrganizationPrincipalContextError, withOrganizationPrincipalContextInTransaction } from '@/lib/tenant-context';
 
 export type RosterAction = 'create' | 'update' | 'enrollment';
 export type RosterInput = {
@@ -67,7 +68,12 @@ export async function applyMobileRosterChange(org: Organization, actor: TenantUs
   const actorName = actor.fullName || actor.email || 'Authorized Officer';
   let result;
   try {
-  result = await prisma.$transaction(async tx => {
+  result = await prisma.$transaction(rawTransaction =>
+    withOrganizationPrincipalContextInTransaction(rawTransaction, {
+      organizationId: org.id,
+      tenantUserId: actor.id,
+      requiredTab: 'tab-students',
+    }, async tx => {
     // Never apply a roster change to a term captured before an Administrator
     // switched the organization's active academic period.
     const currentOrg = await tx.organization.findUnique({
@@ -207,8 +213,13 @@ export async function applyMobileRosterChange(org: Organization, actor: TenantUs
       details: student.studentId + ' — ' + student.fullName + ' (Android)',
     } });
     return { id, status: student.status, changed: true };
-  }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable, timeout: 15000 });
+    }),
+    { isolationLevel: Prisma.TransactionIsolationLevel.Serializable, timeout: 15000 }
+  );
   } catch (error) {
+    if (error instanceof OrganizationPrincipalContextError) {
+      fail(403, 'forbidden', 'Your organization membership or Students permission changed. Refresh and sign in again.');
+    }
     if (error instanceof Prisma.PrismaClientKnownRequestError && ['P2002', 'P2034'].includes(error.code)) {
       fail(409, 'conflict', 'The roster changed during editing. Refresh the roster and retry.');
     }

@@ -264,7 +264,7 @@ test('Support Center operational guides pass implementation-alignment simulation
   assert.match(qrUi, /A QR verifies status, not identity\. Show your school ID too\./);
   assert.match(qrApi, /requireStudentClearanceSession\(req, org\)/);
   assert.match(qrApi, /result\.isCleared && !closed/);
-  assert.match(qrApi, /isAcademicPeriodClosed\(prisma, org\.id, org\.activeAy, org\.activeTerm\)/);
+  assert.match(qrApi, /withOrganizationContextTransaction\(org\.id, tx => isAcademicPeriodClosed\(tx, org\.id, org\.activeAy, org\.activeTerm\)\)/);
   assert.match(qrApi, /issueClearanceCertificate\(/);
   assert.match(qrToken, /CERTIFICATE_VALIDITY_MS = 7 \* 24 \* 60 \* 60 \* 1000/);
   assert.match(qrVerify, /This public screen does not display student identities or financial balances/);

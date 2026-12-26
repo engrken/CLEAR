@@ -6,6 +6,7 @@ import { Prisma } from "@prisma/client";
 import crypto from "node:crypto";
 import { prisma } from "@/lib/prisma";
 import { requireTabAccess } from "@/lib/permissions";
+import { financialTenantContextForOfficer, withFinancialTransaction } from "@/lib/financial-transaction";
 import { revalidatePath } from "next/cache";
 import { getPeriodLedger } from "../realign/ledger";
 import { ensurePenaltyFund } from "@/lib/penalty-fund.server";
@@ -50,19 +51,15 @@ function positiveMinutes(hours: unknown, label: string): number {
   return minutes;
 }
 
-async function serializable<T>(work: (tx: Prisma.TransactionClient) => Promise<T>): Promise<T> {
-  for (let attempt = 0; attempt < 3; attempt += 1) {
-    try {
-      return await prisma.$transaction(work, {
-        isolationLevel: Prisma.TransactionIsolationLevel.Serializable,
-        timeout: 20000,
-      });
-    } catch (error: unknown) {
-      if ((error as { code?: string })?.code === "P2034" && attempt < 2) continue;
-      throw error;
-    }
-  }
-  throw new Error("A concurrent update occurred. Try again.");
+async function serializable<T>(
+  work: (tx: Prisma.TransactionClient) => Promise<T>,
+  tenantContext: ReturnType<typeof financialTenantContextForOfficer>
+): Promise<T> {
+  return withFinancialTransaction(work, {
+    maxAttempts: 3,
+    timeoutMs: 20000,
+    tenantContext
+  });
 }
 
 function refreshPenaltyViews(department: string) {
@@ -70,15 +67,6 @@ function refreshPenaltyViews(department: string) {
   for (const path of ["", "/penalties", "/clearance", "/collections", "/reports", "/summary", "/logs", "/void"]) {
     revalidatePath(root + path);
   }
-}
-
-async function getOrganization(department: string) {
-  const org = await prisma.organization.findUnique({
-    where: { subdomain: department },
-    select: { id: true },
-  });
-  if (!org) throw new Error("Department organization was not found.");
-  return org;
 }
 
 async function requireOpenPeriod(
@@ -110,7 +98,8 @@ export async function recordPenalty(department: string, data: {
   const dept = cleanDepartment(department);
   const officer = await requireTabAccess("tab-penalties", dept);
   const officerName = norm((officer as any)?.fullName || officer?.name || officer?.email) || "Authorized Officer";
-  const org = await getOrganization(dept);
+  const org = { id: String(officer.organizationId || "").trim() };
+  if (!org.id) throw new Error("Department organization was not found.");
   const ay = norm(data.ay);
   const term = norm(data.term);
   const studentId = norm(data.studentId);
@@ -184,7 +173,7 @@ export async function recordPenalty(department: string, data: {
       details: `Penalty ${record.penaltyId}: ${student.studentId} (${student.fullName}); type ${penaltyType}; ${activity}; ${durationMinutes} minute(s) @ ₱${(rateCents / 100).toFixed(2)}/hr; assessed ₱${(assessedCents / 100).toFixed(2)}; ${ay} ${term}.`,
     } });
     return { penaltyId: record.penaltyId, fineAmount: record.fineAmount };
-  });
+  }, financialTenantContextForOfficer(org.id, officer, "tab-penalties"));
   refreshPenaltyViews(dept);
   return { success: true, ...result };
 }
@@ -198,7 +187,8 @@ export async function settlePenaltyCommunityService(department: string, data: {
   const dept = cleanDepartment(department);
   const officer = await requireTabAccess("tab-penalties", dept);
   const officerName = norm((officer as any)?.fullName || officer?.name || officer?.email) || "Authorized Officer";
-  const org = await getOrganization(dept);
+  const org = { id: String(officer.organizationId || "").trim() };
+  if (!org.id) throw new Error("Department organization was not found.");
   const penaltyId = norm(data.penaltyId);
   const ay = norm(data.ay);
   const term = norm(data.term);
@@ -251,7 +241,7 @@ export async function settlePenaltyCommunityService(department: string, data: {
       details: `${penaltyId}: ${serviceMinutes} minutes rendered; before ₱${(remainingCents / 100).toFixed(2)}; credit ₱${(deductionCents / 100).toFixed(2)}; after ₱${(newCents / 100).toFixed(2)}; ${ay} ${term}.`,
     } });
     return { success: true, deducted: deductionCents / 100, balanceDue: newCents / 100, status: newStatus };
-  });
+  }, financialTenantContextForOfficer(org.id, officer, "tab-penalties"));
   refreshPenaltyViews(dept);
   return result;
 }
@@ -284,7 +274,8 @@ export async function reconcileLegacyCashSettlement(department: string, data: {
   const { requireOrgAdmin } = await import("@/lib/permissions");
   const actor = await requireOrgAdmin(dept);
   const actorName = norm((actor as any)?.fullName || actor?.name || actor?.email) || "Administrator";
-  const org = await getOrganization(dept);
+  const org = { id: String(actor.organizationId || "").trim() };
+  if (!org.id) throw new Error("Department organization was not found.");
   const reference = norm(data.penaltyId);
   const ay = norm(data.ay);
   const term = norm(data.term);
@@ -355,7 +346,7 @@ export async function reconcileLegacyCashSettlement(department: string, data: {
       details: `Penalty ${reference}; ${ay} ${term}; original status ${pen.status}; restored outstanding ₱${(amount / 100).toFixed(2)}; original assessment ₱${(maxCents / 100).toFixed(2)}. Administrator justification: ${reason}`,
     } });
     return { success: true, penaltyId: reference, outstanding: amount / 100 };
-  });
+  }, financialTenantContextForOfficer(org.id, actor, "tab-penalties"));
   refreshPenaltyViews(dept);
   return result;
 }
@@ -377,7 +368,8 @@ export async function deletePenalty(department: string, recordId: string, reason
   }
   const officer = await requireTabAccess("tab-void", dept);
   const officerName = norm((officer as any)?.fullName || officer?.name || officer?.email) || "Authorized Officer";
-  const org = await getOrganization(dept);
+  const org = { id: String(officer.organizationId || "").trim() };
+  if (!org.id) throw new Error("Department organization was not found.");
   const result = await serializable(async tx => {
     const penalty = await tx.penalty.findFirst({ where: {
       organizationId: org.id, id: norm(recordId),
@@ -438,7 +430,7 @@ export async function deletePenalty(department: string, recordId: string, reason
       details: `${penalty.penaltyId} (record ${penalty.id}): outstanding ₱${Number(penalty.fineAmount).toFixed(2)}; ${penalty.academicYear} ${penalty.term}. Reason: ${explanation}.`,
     } });
     return { success: true, message: "Penalty voided with audit trail (not deleted)." };
-  });
+  }, financialTenantContextForOfficer(org.id, officer, "tab-void"));
   refreshPenaltyViews(dept);
   return result;
 }

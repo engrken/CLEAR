@@ -1,7 +1,12 @@
 // /app/dashboard/entity/portal/page.tsx
 
-import { prisma } from '@/lib/prisma';
 import { redirect } from 'next/navigation';
+import {
+  globalAdminPrincipalFromSession,
+  withGlobalAdminContextTransaction,
+  withOrganizationGroupContextTransaction,
+} from '@/lib/tenant-context';
+import { financialTenantContextForMember, withFinancialContextTransaction } from '@/lib/financial-transaction';
 import Link from 'next/link';
 import {
   getAuthenticatedEntityAdmin,
@@ -35,10 +40,13 @@ export default async function EntityPortalPage() {
   const superAdmin = identity.isSuperAdmin;
 
   const primaryOrg =
-    !superAdmin && identity.organizationId
-      ? await prisma.organization.findUnique({
-          where: { id: identity.organizationId },
-        })
+    !superAdmin && identity.organizationId && identity.tenantUserId
+      ? await withFinancialContextTransaction(
+          tx => tx.organization.findUnique({
+            where: { id: identity.organizationId! },
+          }),
+          financialTenantContextForMember(identity.organizationId, { id: identity.tenantUserId }),
+        )
       : null;
 
   if (
@@ -47,18 +55,6 @@ export default async function EntityPortalPage() {
   ) {
     redirect('/dashboard/entity/login');
   }
-
-  const schoolGroup = superAdmin
-    ? 'Platform Global'
-    : primaryOrg?.schoolGroup || DEFAULT_GROUP;
-
-  const currentTier = superAdmin
-    ? 'Platform Global'
-    : primaryOrg?.tier || 'Freemium';
-
-  const maxAllowed = superAdmin
-    ? Number.MAX_SAFE_INTEGER
-    : getMaxEntities(currentTier);
 
   const entityQueryInclude = {
     _count: {
@@ -70,32 +66,52 @@ export default async function EntityPortalPage() {
     },
   } as const;
 
-  // Super Admin can inspect every tenant.
-  // Tenant admins are restricted to their current group.
-  // default-school is ungrouped, so show only the authenticated root tenant.
+  const groupResult = !superAdmin && identity.organizationId && identity.tenantUserId &&
+    primaryOrg?.schoolGroup && primaryOrg.schoolGroup !== DEFAULT_GROUP
+    ? await withOrganizationGroupContextTransaction({
+        organizationId: identity.organizationId,
+        tenantUserId: identity.tenantUserId,
+        email: identity.email,
+      }, async (tx, verifiedGroup) => ({
+        schoolGroup: verifiedGroup,
+        organizations: await tx.organization.findMany({
+          where: { schoolGroup: verifiedGroup },
+          orderBy: { name: 'asc' },
+          include: entityQueryInclude,
+        }),
+      }))
+    : null;
+
+  const schoolGroup = superAdmin
+    ? 'Platform Global'
+    : groupResult?.schoolGroup || primaryOrg?.schoolGroup || DEFAULT_GROUP;
+
+  const currentTier = superAdmin
+    ? 'Platform Global'
+    : primaryOrg?.tier || 'Freemium';
+
+  const maxAllowed = superAdmin
+    ? Number.MAX_SAFE_INTEGER
+    : getMaxEntities(currentTier);
+
+  // Global admins use the global control-plane scope. Default-school tenants
+  // use their organization context. Non-default tenant groups use the
+  // read-only group context derived from the active member's database row.
   const entityGroupOrgs = superAdmin
-    ? await prisma.organization.findMany({
-        orderBy: [
-          { schoolGroup: 'asc' },
-          { name: 'asc' },
-        ],
+    ? await withGlobalAdminContextTransaction(globalAdminPrincipalFromSession(identity), tx => tx.organization.findMany({
+        orderBy: [{ schoolGroup: 'asc' }, { name: 'asc' }],
         include: entityQueryInclude,
-      })
+      }))
     : schoolGroup === DEFAULT_GROUP
-      ? await prisma.organization.findMany({
-          where: {
-            id: primaryOrg!.id,
-          },
-          orderBy: { name: 'asc' },
-          include: entityQueryInclude,
-        })
-      : await prisma.organization.findMany({
-          where: {
-            schoolGroup,
-          },
-          orderBy: { name: 'asc' },
-          include: entityQueryInclude,
-        });
+      ? await withFinancialContextTransaction(
+          tx => tx.organization.findMany({
+            where: { id: primaryOrg!.id },
+            orderBy: { name: 'asc' },
+            include: entityQueryInclude,
+          }),
+          financialTenantContextForMember(identity.organizationId!, { id: identity.tenantUserId! }),
+        )
+      : groupResult!.organizations;
 
   const canAddMore =
     !superAdmin &&

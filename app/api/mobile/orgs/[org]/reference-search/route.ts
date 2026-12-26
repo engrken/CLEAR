@@ -1,7 +1,7 @@
 // Read-only receipt/void audit search, never a payment or void command.
 // Results are bounded with fail-closed caps; an incomplete official-receipt
 // group must NEVER be displayed as a complete financial total.
-import { prisma } from '@/lib/prisma';
+import { withOrganizationContextTransaction } from '@/lib/tenant-context';
 import { ApiFailure, handler, preflight } from '@/lib/mobile/http';
 import { requireMobileOfficer } from '@/lib/mobile/session';
 import { toCentavos } from '@/lib/mobile/serialize';
@@ -19,7 +19,7 @@ export const GET = handler(async (req: Request, { params }: Ctx) => {
   const { org } = await requireMobileOfficer(req, slug, kind === 'void' ? 'tab-void' : 'tab-payment');
   if (kind === 'void') {
     // VoidTransaction has no AY/term. Explicitly identify tenant-wide audit.
-    const rows = await prisma.voidTransaction.findMany({
+    const rows = await withOrganizationContextTransaction(org.id, tx => tx.voidTransaction.findMany({
       where: { organizationId: org.id, OR: [
         { referenceId: { contains: q, mode: 'insensitive' } },
         { transactionType: { contains: q, mode: 'insensitive' } },
@@ -28,7 +28,7 @@ export const GET = handler(async (req: Request, { params }: Ctx) => {
       orderBy: [{ date: 'desc' }, { id: 'desc' }],
       take: 51,
       select: { id: true, referenceId: true, transactionType: true, reason: true, date: true, amount: true },
-    });
+    }));
     if (rows.length > 50) throw new ApiFailure(422, 'narrow_search', 'Too many void records. Search a more specific reference.');
     return { kind, scope: 'tenant_all_periods', query: q,
       records: rows.map(r => ({
@@ -41,7 +41,8 @@ export const GET = handler(async (req: Request, { params }: Ctx) => {
   const period = { organizationId: org.id, academicYear: org.activeAy, term: org.activeTerm };
   // Prefilter indexed tenant/period data by OR, name, student number and item.
   // Broad queries explicitly fail rather than returning a misleading subset.
-  const matching = await prisma.collection.findMany({
+  const { bases, allocations } = await withOrganizationContextTransaction(org.id, async tx => {
+  const matching = await tx.collection.findMany({
     where: { ...period, OR: [
       { orNumber: { contains: q, mode: 'insensitive' } },
       { studentName: { contains: q, mode: 'insensitive' } },
@@ -53,14 +54,13 @@ export const GET = handler(async (req: Request, { params }: Ctx) => {
     select: { orNumber: true },
     take: 121,
   });
+  // Never page allocation lines: legacy packages reuse base OR and newer
+  // package lines use -P02/-P03. Use the SAME source grouping as web history.
   if (matching.length > 120) throw new ApiFailure(422, 'narrow_search', 'Too many matching allocations. Enter a more specific OR or student number.');
   const bases = [...new Set(matching.map(row => baseOfficialReceiptNumber(row.orNumber)))];
   if (bases.length > 40) throw new ApiFailure(422, 'narrow_search', 'Too many receipt groups. Narrow the reference.');
-  if (!bases.length) return { kind, scope: 'active_period', ay: org.activeAy, term: org.activeTerm, query: q, records: [] };
-
-  // Never page allocation lines: legacy packages reuse base OR and newer
-  // package lines use -P02/-P03. Use the SAME source grouping as web history.
-  const allocations = await prisma.collection.findMany({
+  if (!bases.length) return { bases, allocations: [] };
+  const allocations = await tx.collection.findMany({
     where: { ...period, OR: bases.flatMap(base => [
       { orNumber: { equals: base, mode: 'insensitive' as const } },
       { orNumber: { startsWith: base + '-P', mode: 'insensitive' as const } },
@@ -75,6 +75,10 @@ export const GET = handler(async (req: Request, { params }: Ctx) => {
     orderBy: [{ timestamp: 'desc' }, { id: 'desc' }],
     take: 1001,
   });
+  return { bases, allocations };
+  });
+  if (!bases.length) return { kind, scope: 'active_period', ay: org.activeAy, term: org.activeTerm, query: q, records: [] };
+
   if (allocations.length > 1000) throw new ApiFailure(422, 'narrow_search', 'Receipt contains too many allocations. Use secure web Receipt History.');
   const needle = q.toLowerCase();
   const records = buildIssuedReceipts(allocations)
