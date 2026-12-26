@@ -10,17 +10,6 @@
     }
   ],
   "git": {
-    "deploymentEnabled": {
-      "education-development-setup": false,
-      "feat/clear-deferred-semester-rollover-20261211": false,
-      "feat/clear-dual-term-collection-20261211": false,
-      "feat/clear-rollover-general-fund-fallback-20261211": false,
-      "feat/android-v1.6.0-mobile-parity-20261215": false,
-      "automation/expo-v16-readonly-apk": false,
-      "automation/circleci-expo-android-release": false,
-      "automation/android-v16-google-play-internal": false,
-      "automation/android-auto-play-internal": false,
-      "fix/light-theme-wcag-aa": false
-    }
+    "deploymentEnabled": false
   }
 }

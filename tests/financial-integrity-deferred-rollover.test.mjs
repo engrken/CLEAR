@@ -249,7 +249,6 @@ test('Setup shows a grouped rollover and Vercel skips a preview for this account
   const config = JSON.parse(read('vercel.json'));
   assert.match(setup, /metadata\?\.groupId \|\| transfer\.id/);
   assert.match(setup, /fullyReversed/);
-  assert.equal(config.git.deploymentEnabled['feat/clear-deferred-semester-rollover-20261211'], false);
-  assert.equal(config.git.deploymentEnabled['feat/clear-dual-term-collection-20261211'], false);
-  assert.equal(config.git.deploymentEnabled['feat/clear-rollover-general-fund-fallback-20261211'], false);
+  assert.equal(config.git.deploymentEnabled, false,
+    'The project-wide deployment block must disable every Git branch, not only a branch allow/deny list.');
 });
