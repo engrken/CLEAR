@@ -22,3 +22,13 @@ test("bootstrap admin kill-switch is case-insensitive and explicit", () => {
   assert.equal(isBootstrapAdminEnabled("false"), false);
   assert.equal(isBootstrapAdminEnabled(" FALSE "), false);
 });
+
+
+test("bootstrap administrator is explicitly revocable but remains reserved", async () => {
+  const { readFileSync } = await import("node:fs");
+  const source = readFileSync(new URL("../../lib/super-admin.ts", import.meta.url), "utf8");
+  assert.match(source, /isConfiguredBootstrapAdminEmail\(email\)\s*&&\s*isBootstrapAdminEnabled/);
+  assert.match(source, /if \(isConfiguredBootstrapAdminEmail\(clean\)\)\s*\{\s*if \(!isSuperAdminEmail\(clean\)\) return null/);
+  assert.match(source, /if \(isConfiguredBootstrapAdminEmail\(email\)\)\s*\{\s*if \(!isSuperAdminEmail\(email\)\) return null/);
+  assert.match(source, /if \(isConfiguredBootstrapAdminEmail\(clean\)\) return true/);
+});
