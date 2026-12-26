@@ -100,10 +100,10 @@ export function preflight(req: Request) {
 
 const MAX_JSON_BYTES = 64 * 1024;
 
-export async function readJson<T extends Record<string, unknown>>(req: Request): Promise<Partial<T>> {
+export async function readJson<T extends Record<string, unknown>>(req: Request, maxBytes = MAX_JSON_BYTES): Promise<Partial<T>> {
   let text: string;
   try {
-    text = await readUtf8BodyLimited(req, MAX_JSON_BYTES);
+    text = await readUtf8BodyLimited(req, maxBytes);
   } catch (error) {
     if (error instanceof RequestBodyTooLargeError) {
       throw new ApiFailure(413, 'payload_too_large', 'Request body is too large.');

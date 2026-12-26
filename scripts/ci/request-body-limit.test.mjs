@@ -85,3 +85,31 @@ test("restore route enforces origin and streams the full multipart cap before pa
   assert.match(route, /boundedRequest\.formData\(\)/);
   assert.doesNotMatch(route, /const form = await req\.formData\(\)/);
 });
+
+
+test("all CLEAR Global OTP request entry points enforce a streamed 2 KiB limit", async () => {
+  const { readFileSync } = await import("node:fs");
+  const entityAdmin = readFileSync(
+    new URL("../../app/api/entity-admin/login/route.ts", import.meta.url),
+    "utf8",
+  );
+  const webGlobalOtp = readFileSync(
+    new URL("../../app/api/auth/send-otp/route.ts", import.meta.url),
+    "utf8",
+  );
+  const mobileGlobalOtp = readFileSync(
+    new URL("../../app/api/mobile/global/auth/request-code/route.ts", import.meta.url),
+    "utf8",
+  );
+
+  assert.match(webGlobalOtp, /MAX_REQUEST_BYTES\s*=\s*2048/);
+  assert.match(webGlobalOtp, /readJsonBodyLimited\(request, MAX_REQUEST_BYTES\)/);
+
+  assert.match(entityAdmin, /MAX_REQUEST_BYTES\s*=\s*2048/);
+  assert.match(entityAdmin, /readJsonBodyLimited\(req, MAX_REQUEST_BYTES\)/);
+  assert.match(entityAdmin, /RequestBodyTooLargeError/);
+  assert.doesNotMatch(entityAdmin, /await req\.json\(\)/);
+
+  assert.match(mobileGlobalOtp, /MAX_REQUEST_BYTES\s*=\s*2048/);
+  assert.match(mobileGlobalOtp, /readJson<\{ email: string \}>\(req, MAX_REQUEST_BYTES\)/);
+});
