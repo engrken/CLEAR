@@ -1,0 +1,66 @@
+# CLEAR incident response and recovery runbook
+
+**Version:** 2026-12-26  
+**Scope:** CLEAR web/mobile, Vercel Production, Neon PostgreSQL, Global Administrator identities, financial/academic records, backups and GitHub Actions. This is a response procedure, not a successful restore rehearsal.
+
+## 1. Trigger and classify
+
+Treat suspected cross-organization access, forged/revoked Global Admin access, credential exposure, unauthorized financial posting, student clearance disclosure, unexpected database mutation, or loss of accounting records as an incident.
+
+Record the discovery time in Asia/Manila, deployment SHA, endpoint/module, affected tenant(s), relevant transaction/receipt references and evidence source in the private incident record. Never include passwords, OTPs, signed tokens, backup keys, database URLs or student financial records in GitHub issues, workflow logs or public chat.
+
+**Critical:** confirmed cross-tenant access, unauthorized financial mutation, privileged account takeover, exposed production credentials, or destructive data change.  
+**High:** suspected unauthorized access or integrity issue not yet scoped.  
+**Moderate:** contained availability issue or a single-account event without evidence of broader access.
+
+Escalate Critical/High incidents to the platform owner and the affected institution's authorized data/privacy and finance contacts.
+
+## 2. Immediate containment
+
+1. Stop further writes in the affected module. Use the narrowest server-side feature/capability gate; do not rely on hiding a mobile button or changing client configuration alone.
+2. For a Global Super Admin account, use the database-backed administrator management flow to disable/revoke the identity and verify its session version is rejected. Global mobile sessions are separate from officer mobile sessions; check both surfaces.
+3. The configured bootstrap Global Super Admin has an emergency kill switch, `BOOTSTRAP_SUPER_ADMIN_ENABLED=false`, but do not set it until a replacement database-backed Global Super Admin has successfully authenticated and the required privileges have been verified. Its configured email remains reserved even when the kill switch is false.
+4. For an officer/tenant account, block the account through the authorized tenant administrator flow, review role/tab grants, and invalidate relevant sessions using the supported account/session controls.
+5. Preserve request, audit and deployment evidence before rotating secrets or rolling back when safe. Do not alter official receipts, ledger rows, academic-period configuration, student identities or historical audits during containment.
+
+## 3. Financial and academic integrity
+
+- Halt the narrowest affected financial write or remittance approval path while the discrepancy is assessed.
+- Compare receipts, allocations, fund balances, penalties/collectibles, cash advances, liquidations, audit events and current academic period using tenant-scoped read-only access. Do not infer that a receipt is valid from its display state alone.
+- Preserve original and reversal/void linkage; never silently delete, renumber or rewrite official receipts.
+- Confirm idempotency and transaction isolation in the relevant financial mutation path before resuming.
+- Student clearance must remain private and bound to the authenticated student, tenant, academic period and roster ownership. Do not expose arbitrary student lookup as a containment workaround.
+
+## 4. Credential, session and mobile containment
+
+- Rotate only the affected Vercel Production secret at its source and update the variable in a reviewed change. Do not read or print decrypted Vercel values.
+- If a Global Admin email/OTP or token is compromised, revoke the affected administrator, expire related sessions and inspect Global Admin audit history. OTP email credentials and bearer/session signing secrets must be rotated independently if exposed.
+- For compromised mobile handoff credentials, disable the server-side handoff capability and rotate the dedicated handoff secret; do not reuse AUTH_SECRET.
+- Mobile financial writes remain independently server-authorized. Turn off the affected server-side capability first; do not assume that an APK update revokes an already issued bearer token.
+- If SMTP/email or backup encryption secrets are exposed, rotate at the provider and ensure the replacement can still decrypt/verify approved backups before retiring the old key material.
+
+## 5. Database and backup recovery
+
+1. Identify the correct Production Neon project/branch and record the current deployment SHA, schema version and `_prisma_migrations` state. Do not assume a preview branch is current or schema-compatible.
+2. Verify the last known good backup/snapshot and the encryption key availability. CLEAR's backup/restore routes use authenticated, encrypted backup handling; a successful upload or download is not proof that restore succeeds.
+3. Rehearse every required migration and restore operation against disposable PostgreSQL with synthetic tenants/records first. Preserve an immutable copy of pre-recovery evidence.
+4. Restore only the required organization/data scope from a verified recovery point under a reviewed change plan. Reconcile exact financial totals, receipt sequence integrity, tenant relations, Global Admin status/session versions and the audit trail before reopening writes.
+5. Do not rewrite an already-applied historical migration to fix an empty-database replay issue. Resolve migration-baseline gaps with a compatibility plan.
+
+## 6. Audit and workflow integrity
+
+- Preserve `GlobalAdminAudit` and tenant `SystemLog` evidence. PR #216 proposes append-only triggers for Global Admin audit entries; until released, do not assume database-level append-only enforcement is active. Even after deployment, a database owner/superuser can disable those triggers.
+- Review GitHub workflow permissions, action versions, secret scope and the exact ref that ran. Do not dispatch a Production migration, release, Android build/publish or external-service workflow without an approved change.
+- Use disposable PostgreSQL for CI. The legacy Neon preview branch automation was removed in PR #215; do not reintroduce automatic Neon branch create/delete jobs.
+
+## 7. Recovery validation and closeout
+
+Verify with synthetic data: tenant A/B read and write denial, global administrator positive/negative authorization, officer role/tab scope, mobile token isolation, clearance student A→B denial, public registration/OTP/body-size behavior, backup authenticity, restore rollback behavior, financial idempotency, receipt integrity, and audit append-only enforcement. Re-enable only the affected server-side capabilities after the owner accepts the test evidence.
+
+Record timeline, exact recovery point, affected tenant scope, credential rotation, data reconciliation, validation outputs, user/institution notifications and preventive follow-ups in the private incident record.
+
+## 8. Current limitations
+
+- `BOOTSTRAP_SUPER_ADMIN_ENABLED` is not currently set in Vercel Production, so the bootstrap identity remains enabled by default. Do not disable it before a replacement admin is verified.
+- PR #211/#213 and PR #216 are source proposals; their database posture/RLS/audit protections must not be treated as deployed Production controls until their migrations and exact commits are released and verified.
+- The workflow-removal and audit-append-only changes are in separate draft PRs. No Production configuration, database restore, secret rotation, deployment rollback or incident simulation was performed while preparing this runbook.
