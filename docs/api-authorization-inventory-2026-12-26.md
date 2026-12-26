@@ -1,0 +1,164 @@
+# CLEAR API and Server Action authorization inventory
+
+**Snapshot:** `main` at `7c4ff46c649bd8dafc3cbc56ea63a39b0c049a61`  
+**Inventory date:** 2026-12-26  
+**Scope:** source-tree inventory plus sampled guard review; not a live Production penetration test.
+
+## Size and route families
+
+The repository contains **73** API Route Handler files under `app/api` and **26** dedicated Server Action modules whose filenames contain `actions.ts` / `action.ts`.
+
+| Route family | Handler files |
+|---|---:|
+| `/api/ai/` | 1 |
+| `/api/auth/` | 2 |
+| `/api/backup/` | 1 |
+| `/api/cron/` | 2 |
+| `/api/department/` | 3 |
+| `/api/entity-admin/` | 1 |
+| `/api/health/` | 1 |
+| `/api/internal/` | 1 |
+| `/api/maintenance/` | 2 |
+| `/api/mobile/` | 56 |
+| `/api/public/` | 2 |
+| `/api/restore/` | 1 |
+| **Total API routes** | **73** |
+
+## Route Handler manifest
+
+- `app/api/ai/[department]/route.ts`
+- `app/api/auth/[...nextauth]/route.ts`
+- `app/api/auth/send-otp/route.ts`
+- `app/api/backup/route.ts`
+- `app/api/cron/backup/route.ts`
+- `app/api/cron/digital-receipts/route.ts`
+- `app/api/department/[department]/auth/request-code/route.ts`
+- `app/api/department/[department]/onboarding/route.ts`
+- `app/api/department/[department]/presence/route.ts`
+- `app/api/entity-admin/login/route.ts`
+- `app/api/health/route.ts`
+- `app/api/internal/db-identity/route.ts`
+- `app/api/maintenance/notices/route.ts`
+- `app/api/maintenance/status/route.ts`
+- `app/api/mobile/global/auth/request-code/route.ts`
+- `app/api/mobile/global/auth/session/route.ts`
+- `app/api/mobile/global/auth/verify-code/route.ts`
+- `app/api/mobile/global/auth/web-handoff/route.ts`
+- `app/api/mobile/global/maintenance/route.ts`
+- `app/api/mobile/global/orgs/[org]/dashboard/route.ts`
+- `app/api/mobile/global/orgs/[org]/ledger/page/route.ts`
+- `app/api/mobile/global/orgs/[org]/ledger/route.ts`
+- `app/api/mobile/global/orgs/[org]/remittances/route.ts`
+- `app/api/mobile/global/orgs/[org]/students/route.ts`
+- `app/api/mobile/global/overview/route.ts`
+- `app/api/mobile/global/provisions/manage/route.ts`
+- `app/api/mobile/global/provisions/route.ts`
+- `app/api/mobile/global/write-capabilities/route.ts`
+- `app/api/mobile/health/route.ts`
+- `app/api/mobile/orgs/[org]/academic-calendar/route.ts`
+- `app/api/mobile/orgs/[org]/auth/request-code/route.ts`
+- `app/api/mobile/orgs/[org]/auth/session/route.ts`
+- `app/api/mobile/orgs/[org]/auth/verify-code/route.ts`
+- `app/api/mobile/orgs/[org]/auth/web-handoff/route.ts`
+- `app/api/mobile/orgs/[org]/clearance/auth/request-code/route.ts`
+- `app/api/mobile/orgs/[org]/clearance/auth/session/route.ts`
+- `app/api/mobile/orgs/[org]/clearance/auth/verify-code/route.ts`
+- `app/api/mobile/orgs/[org]/clearance/email-change/confirm/route.ts`
+- `app/api/mobile/orgs/[org]/clearance/email-change/request-new/route.ts`
+- `app/api/mobile/orgs/[org]/clearance/route.ts`
+- `app/api/mobile/orgs/[org]/collectibles/route.ts`
+- `app/api/mobile/orgs/[org]/dashboard/route.ts`
+- `app/api/mobile/orgs/[org]/fees/route.ts`
+- `app/api/mobile/orgs/[org]/finance-review/route.ts`
+- `app/api/mobile/orgs/[org]/ledger/page/route.ts`
+- `app/api/mobile/orgs/[org]/ledger/route.ts`
+- `app/api/mobile/orgs/[org]/onboarding/route.ts`
+- `app/api/mobile/orgs/[org]/payments/route.ts`
+- `app/api/mobile/orgs/[org]/portal/route.ts`
+- `app/api/mobile/orgs/[org]/presence/route.ts`
+- `app/api/mobile/orgs/[org]/profile/email/confirm/route.ts`
+- `app/api/mobile/orgs/[org]/profile/email/request-current/route.ts`
+- `app/api/mobile/orgs/[org]/profile/email/request-new/route.ts`
+- `app/api/mobile/orgs/[org]/profile/email/verify-current/route.ts`
+- `app/api/mobile/orgs/[org]/proofs/route.ts`
+- `app/api/mobile/orgs/[org]/realign-review/route.ts`
+- `app/api/mobile/orgs/[org]/reference-search/route.ts`
+- `app/api/mobile/orgs/[org]/remittances/[id]/route.ts`
+- `app/api/mobile/orgs/[org]/remittances/pending/route.ts`
+- `app/api/mobile/orgs/[org]/report-signatories/route.ts`
+- `app/api/mobile/orgs/[org]/reports/route.ts`
+- `app/api/mobile/orgs/[org]/route.ts`
+- `app/api/mobile/orgs/[org]/setup-review/route.ts`
+- `app/api/mobile/orgs/[org]/students/manage/route.ts`
+- `app/api/mobile/orgs/[org]/students/route.ts`
+- `app/api/mobile/orgs/[org]/users/manage/route.ts`
+- `app/api/mobile/orgs/[org]/users/route.ts`
+- `app/api/mobile/orgs/[org]/void-audit/route.ts`
+- `app/api/mobile/orgs/[org]/write-capabilities/route.ts`
+- `app/api/mobile/orgs/route.ts`
+- `app/api/public/organization-registration/route.ts`
+- `app/api/public/organization-registration/verify/route.ts`
+- `app/api/restore/route.ts`
+
+## Server Action manifest (26 modules)
+
+- `app/dashboard/actions.ts`
+- `app/dashboard/entity/actions.ts`
+- `app/dashboard/provisions/actions.ts`
+- `app/dashboard/provisions/maintenance/actions.ts`
+- `app/dashboard/provisions/super-admin-actions.ts`
+- `app/department/[department]/(protected)/advances/actions.ts`
+- `app/department/[department]/(protected)/cashier-remittance/actions.ts`
+- `app/department/[department]/(protected)/collectibles/actions.ts`
+- `app/department/[department]/(protected)/collections/actions.ts`
+- `app/department/[department]/(protected)/collections/arrears/actions.ts`
+- `app/department/[department]/(protected)/collections/history/actions.ts`
+- `app/department/[department]/(protected)/email-preferences/actions.ts`
+- `app/department/[department]/(protected)/liquidations/actions.ts`
+- `app/department/[department]/(protected)/penalties/actions.ts`
+- `app/department/[department]/(protected)/realign/actions.ts`
+- `app/department/[department]/(protected)/remittances/actions.ts`
+- `app/department/[department]/(protected)/reports/arrears-reconciliation-actions.ts`
+- `app/department/[department]/(protected)/setup/academic-period-actions.ts`
+- `app/department/[department]/(protected)/setup/actions.ts`
+- `app/department/[department]/(protected)/students/actions.ts`
+- `app/department/[department]/(protected)/users/actions.ts`
+- `app/department/[department]/(protected)/void/actions.ts`
+- `app/department/[department]/actions.ts`
+- `app/department/[department]/auth-actions.ts`
+- `app/department/[department]/clearance/actions.ts`
+- `app/email/preferences/actions.ts`
+
+## Authorization contracts verified in representative source files
+
+| Surface | Current guard pattern observed | Security test / outstanding requirement |
+|---|---|---|
+| Department financial actions | `requireTabAccess(tab, department)`, server-resolved Organization id, tenant-filtered queries, financial transaction/academic-period guards. | Keep actor role, requested department, organization id, period, and row ownership in the same authoritative decision. Test each action with tenant A credentials requesting tenant B. |
+| User management | `requireOrgAdmin(department)`; target queries constrained to the authenticated organization; protected master/global-admin email checks. | Preserve self-account and last-active-admin safeguards; test disabled/revoked global accounts and organization mismatch. |
+| Global provisioning / maintenance | `requireSuperAdmin()` or `requireSuperAdmin(true)`; central provisioning core and audited maintenance operations. | Ensure every mutation has a database-verified global admin identity and session version; distinguish maintenance recovery privilege from ordinary global admin. |
+| Department-wide convenience actions | `app/department/[department]/actions.ts` resolves organization and calls a custom `requireOrganizationAccess` that verifies global-admin identity/session version or tenant-session scope before membership lookup. | This is a high-value shared surface: test forged role claims, reserved email with invalid/revoked session, wrong organization id and global-admin expiry. |
+| Student clearance history | `requireTabAccess('tab-clearance', slug)`, Organization lookup, Student query scoped by organization id. | Test cross-tenant student identifier reuse and no unauthorized disclosure. |
+| Officer email preferences | `auth()`, exact session `organizationId`, active TenantUser by same organization/email; preference row keyed by organization/email. | Test wrong-tenant slug, inactive account, and email normalization collisions. |
+| Email-link preferences | Signed preference token resolves organization/email; writes only that organization/email row. | Test tampered, expired, wrong-purpose and replayed links. |
+| Backup / restore | Dedicated Global Admin or organization administrator checks; restore has same-origin guard and streamed size cap; restore writes run in organization-scoped transaction. | Continue to test tampered/foreign-tenant encrypted backups, failed restore atomicity, and no writes on denied access. |
+| Mobile Global / officer endpoints | Separate global bearer sessions versus tenant officer sessions; capability gates and organization-bound data queries. | Synthetic two-organization runtime tests already exist for clearance/global tenant flows; complete the negative cases for every write-capable mobile route. |
+
+## Existing regression controls
+
+- `tests/tenant-session-scope.test.mjs` covers same-tenant, cross-tenant reuse, missing/malformed tenant identifiers, and case-sensitive immutable identifiers.
+- `tests/ci-student-clearance-runtime.test.mjs` exercises real route handlers against disposable PostgreSQL and expects an officer bearer from tenant A to receive 403 when requesting tenant B.
+- `tests/ci-tenant-composite-fks.test.mjs` checks organization-scoped composite foreign keys using synthetic records.
+- `tests/mobile-global-tenant.test.mjs`, `tests/mobile-roster-write-contract.test.mjs`, and mobile role/security tests cover read-only/global/tenant behavior.
+- CLEAR PR #211 is a read-only tenant database posture audit. PR #213 adds transaction-local organization context and synthetic forced-RLS integration tests. Neither is proof that RLS is enabled on every Production table.
+- CLEAR PR #216 proposes append-only Global Admin audit triggers; database owner/superuser access can still bypass those triggers.
+
+## Remaining route-by-route verification
+
+The manifest is complete as a file-tree count, but the sampled guard review above is not a per-export adversarial test. Finish by recording every handler's method, authentication function, principal type, organization-resolution source, target-row ownership condition, Global Admin exception, capability flag, side effect, audit event, and corresponding positive/negative test. Pay special attention to:
+- public/auth endpoints and account-enumeration behavior;
+- the 56 mobile handlers, including all methods within a single route file;
+- backup/restore and cron handlers;
+- public organization registration and email-link preference flows;
+- global admin tenant switching and all mobile write-capability gates.
+
+Do not infer protection from the UI, route path, middleware alone, a JWT role string, or the fact that a helper exists. Each actual operation must revalidate the current identity and tenant in its own server execution path. No Production rows or credentials were used to produce this inventory.
