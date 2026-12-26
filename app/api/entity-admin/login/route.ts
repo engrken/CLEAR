@@ -14,8 +14,15 @@ import {
   issueSuperAdminOtp,
   verifySuperAdminOtp,
 } from '@/lib/super-admin-otp';
+import {
+  InvalidRequestBodyError,
+  readJsonBodyLimited,
+  RequestBodyTooLargeError,
+} from '@/lib/request-body';
 
 export const runtime = 'nodejs';
+
+const MAX_REQUEST_BYTES = 2048;
 
 const OTP_TTL_MS = 5 * 60 * 1000;
 const SEND_COOLDOWN_MS = 60 * 1000;
@@ -276,7 +283,14 @@ async function createEntitySession(
 
 export async function POST(req: Request) {
   try {
-    const body = await req.json();
+    const parsedBody = await readJsonBodyLimited(req, MAX_REQUEST_BYTES);
+    if (!parsedBody || typeof parsedBody !== 'object' || Array.isArray(parsedBody)) {
+      return NextResponse.json(
+        { success: false, message: 'Invalid request.' },
+        { status: 400 }
+      );
+    }
+    const body = parsedBody as Record<string, unknown>;
 
     const email = normalizeEmail(body?.email);
     const step = String(body?.step || 'request_otp');
@@ -639,6 +653,18 @@ export async function POST(req: Request) {
       message: 'OTP verified. Opening the Entity Admin Portal.',
     });
   } catch (error) {
+    if (error instanceof RequestBodyTooLargeError) {
+      return NextResponse.json(
+        { success: false, message: 'Invalid request.' },
+        { status: 413 }
+      );
+    }
+    if (error instanceof InvalidRequestBodyError) {
+      return NextResponse.json(
+        { success: false, message: 'Invalid request.' },
+        { status: 400 }
+      );
+    }
     console.error('Entity Admin Authentication Error:', error);
 
     return NextResponse.json(
