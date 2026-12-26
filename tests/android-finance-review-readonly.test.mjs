@@ -31,12 +31,18 @@ test('financial review backend has a live role-specific authorization gate befor
   }
   const required = route.indexOf('await requireMobileOfficer(req, slug, PERMISSION[mode])');
   assert.ok(required > -1, 'server must independently recheck active role, tab and tenant');
+  const scopedTransaction = route.indexOf(
+    'return withMobileOfficerContextTransaction(mobileContext, PERMISSION[mode], async tx => {'
+  );
+  assert.ok(scopedTransaction > required, 'financial reads must run inside the verified tenant transaction');
   for (const query of [
-    'prisma.penalty.findMany', 'prisma.cashAdvance.findMany',
-    'prisma.audit.findMany', 'prisma.collection.findMany',
+    'tx.penalty.findMany', 'tx.cashAdvance.findMany',
+    'tx.audit.findMany', 'tx.collection.findMany',
   ]) {
-    assert.ok(route.indexOf(query) > required, query + ' appears before permission check');
+    assert.ok(route.indexOf(query) > scopedTransaction, query + ' must use the revalidated transaction client');
   }
+  assert.doesNotMatch(route, /\\bprisma\\.(?:penalty|cashAdvance|audit|collection)\\./,
+    'financial models must not be queried through the unscoped root client');
   assert.match(route, /organizationId: org\.id, academicYear: org\.activeAy, term: org\.activeTerm/);
   assert.match(route, /hasOwnProperty\.call\(PERMISSION, kind\)/);
   assert.match(route, /PAGE_LIMIT = 40/);
@@ -53,6 +59,22 @@ test('financial review backend has a live role-specific authorization gate befor
   assert.doesNotMatch(route, /prisma\.[a-zA-Z]+\.(create|update|upsert|delete|createMany|updateMany|deleteMany)\(/);
   assert.doesNotMatch(route, /export const (POST|PUT|PATCH|DELETE)\b/);
   assert.match(route, /export const OPTIONS = preflight/);
+});
+
+test('mobile finance transaction revalidates session, officer, organization and tab under tenant context', () => {
+  const source = read('lib/mobile/session.ts');
+  const start = source.indexOf('export function withMobileOfficerContextTransaction');
+  const end = source.indexOf('type MobileOfficerResolution', start);
+  assert.ok(start > -1 && end > start, 'scoped mobile-officer transaction helper must exist');
+  const transaction = source.slice(start, end);
+  assert.match(transaction, /withOrganizationContextTransaction\(context\.org\.id/);
+  assert.match(transaction, /FOR SHARE OF session_row, officer_row, organization_row/);
+  assert.match(transaction, /session_row\."revokedAt" IS NULL/);
+  assert.match(transaction, /officer_row\."status" = 'Active'/);
+  assert.match(transaction, /current\.organizationSubdomain !== context\.org\.subdomain/);
+  assert.match(transaction, /current\.organizationActiveAy !== context\.org\.activeAy/);
+  assert.match(transaction, /required\.some\(tab => hasTabAccess\(current\.officerRole, current\.allowedTabs, tab\)\)/);
+  assert.match(transaction, /return operation\(transaction\)/);
 });
 
 test('native financial records screen blocks ungranted modes and never submits financial writes', () => {
