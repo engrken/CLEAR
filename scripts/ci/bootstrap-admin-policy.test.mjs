@@ -30,5 +30,7 @@ test("bootstrap administrator is explicitly revocable but remains reserved", asy
   assert.match(source, /isConfiguredBootstrapAdminEmail\(email\)\s*&&\s*isBootstrapAdminEnabled/);
   assert.match(source, /if \(isConfiguredBootstrapAdminEmail\(clean\)\)\s*\{\s*if \(!isSuperAdminEmail\(clean\)\) return null/);
   assert.match(source, /if \(isConfiguredBootstrapAdminEmail\(email\)\)\s*\{\s*if \(!isSuperAdminEmail\(email\)\) return null/);
-  assert.match(source, /if \(isConfiguredBootstrapAdminEmail\(clean\)\) return true/);
+  assert.match(source, /const reserved = new Set\(emails\.filter\(isConfiguredBootstrapAdminEmail\)\)/);
+  assert.match(source, /for \(const row of rows\) reserved\.add\(normalizeGlobalAdminEmail\(row\.email\)\)/);
+  assert.match(source, /return \(await findReservedGlobalAdminEmails\(\[clean\]\)\)\.has\(clean\)/);
 });
