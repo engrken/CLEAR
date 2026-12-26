@@ -1,4 +1,5 @@
 import "server-only";
+import type { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 
 // The first Collection line holds the base OR; additional package allocations
@@ -13,9 +14,13 @@ export const cleanOrNumber = (value: unknown): string => {
 export const isVoidedLine = (row: { status: string; paymentType: string }) =>
   /VOID|CANCEL|REJECT/i.test(`${row.status} ${row.paymentType}`);
 
-export async function getReceiptLines(organizationId: string, baseOr: string) {
+export async function getReceiptLines(
+  organizationId: string,
+  baseOr: string,
+  db: Pick<Prisma.TransactionClient, "collection"> = prisma,
+) {
   const orNumber = cleanOrNumber(baseOr);
-  const rows = await prisma.collection.findMany({
+  const rows = await db.collection.findMany({
     where: {
       organizationId,
       OR: [{ orNumber }, { orNumber: { startsWith: `${orNumber}-P` } }],

@@ -6,7 +6,8 @@ test('financial reporting is a non-certified role isolated snapshot, not OR tota
  const s=src('app/api/mobile/orgs/[org]/reports/route.ts');
  assert.match(s,/requireMobileOfficer\(req,slug,\['tab-reports','tab-report'\]\)/);
  assert.match(s,/organizationId:org\.id, academicYear:org\.activeAy, term:org\.activeTerm/);
- assert.match(s,/prisma\.collection\.aggregate/);
+ assert.match(s,/withOrganizationContextTransaction\(org\.id/);
+ assert.match(s,/tx\.collection\.aggregate/);
  assert.match(s,/Allocation|allocation/);
  assert.match(s,/NOT an official financial statement/);
  assert.doesNotMatch(s,/export const POST|export const DELETE|prisma\.collection\.update/);

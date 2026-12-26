@@ -1,6 +1,5 @@
 // /app/department/[department]/(protected)/users/page.tsx
 
-import { prisma } from '@/lib/prisma';
 import { auth } from '@/auth';
 import UserManagementClient from './UserManagementClient';
 import type { Metadata } from 'next';
@@ -8,7 +7,9 @@ import { redirect } from 'next/navigation';
 import {
   requireOrgAdmin,
 } from '@/lib/permissions';
-import { isConfiguredBootstrapAdminEmail } from '@/lib/super-admin';
+import { findReservedGlobalAdminEmails, isConfiguredBootstrapAdminEmail } from '@/lib/super-admin';
+import { financialTenantContextForMember, withFinancialContextTransaction } from '@/lib/financial-transaction';
+import { globalAdminPrincipalFromSession, withGlobalAdminContextTransaction } from '@/lib/tenant-context';
 import { parseAllowedTabs } from '@/lib/role-permissions';
 
 export const metadata: Metadata = {
@@ -74,22 +75,38 @@ export default async function UserManagementPage({
    * authorized tenant-provisioning action.
    */
 
-  const dbUsers = await prisma.tenantUser.findMany({
-    where: {
-      organizationId: access.organizationId,
-    },
-    orderBy: {
-      fullName: 'asc',
-    },
-  });
+  const dbUsers = access.isSuper
+    ? await withGlobalAdminContextTransaction(
+        globalAdminPrincipalFromSession(access),
+        tx => tx.tenantUser.findMany({
+          where: { organizationId: access.organizationId },
+          orderBy: { fullName: 'asc' },
+        }),
+      )
+    : await withFinancialContextTransaction(async tx => {
+        const currentAdmin = await tx.tenantUser.findFirst({
+          where: {
+            id: access.id,
+            organizationId: access.organizationId,
+            email: { equals: access.email, mode: 'insensitive' },
+            status: 'Active',
+          },
+          select: { role: true },
+        });
+        if (!currentAdmin || !['admin', 'administrator', 'master'].includes(
+          String(currentAdmin.role).trim().toLowerCase()
+        )) {
+          throw new Error('User Management permission changed. Refresh and sign in again.');
+        }
+        return tx.tenantUser.findMany({
+          where: { organizationId: access.organizationId },
+          orderBy: { fullName: 'asc' },
+        });
+      }, financialTenantContextForMember(access.organizationId, { id: access.id }));
 
-  // Pass only the fields required by the Client Component.
-  // The global Super Admin flag is calculated on the server.
-  const reservedGlobalAdmins = await prisma.globalSuperAdmin.findMany({
-    where: { email: { in: dbUsers.map(u => u.email.trim().toLowerCase()) } },
-    select: { email: true },
-  });
-  const reservedGlobalEmails = new Set(reservedGlobalAdmins.map(x => x.email));
+  // This is a narrow identity-registry lookup only. It returns only matching
+  // reserved email addresses and is not used for tenant business data.
+  const reservedGlobalEmails = await findReservedGlobalAdminEmails(dbUsers.map(u => u.email));
 
   const users = dbUsers.map((user) => ({
     id: user.id,

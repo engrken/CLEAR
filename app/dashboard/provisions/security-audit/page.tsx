@@ -1,7 +1,7 @@
 import Link from 'next/link';
 import { redirect } from 'next/navigation';
-import { prisma } from '@/lib/prisma';
 import { requireSuperAdmin } from '@/lib/permissions';
+import { globalAdminPrincipalFromSession, withGlobalAdminContextTransaction } from '@/lib/tenant-context';
 
 export const dynamic = 'force-dynamic';
 const PAGE_SIZE = 25;
@@ -20,19 +20,26 @@ export default async function GlobalAdministratorAuditPage({
 }: {
   searchParams: Promise<{ page?: string }>;
 }) {
-  try { await requireSuperAdmin(); }
-  catch { redirect('/dashboard'); }
+  let principal: ReturnType<typeof globalAdminPrincipalFromSession>;
+  try {
+    principal = globalAdminPrincipalFromSession(await requireSuperAdmin());
+  } catch {
+    redirect('/dashboard');
+  }
 
   const params = await searchParams;
   const requestedPage = parsedPage(params.page);
-  const total = await prisma.globalAdminAudit.count();
-  const pages = Math.max(1, Math.ceil(total / PAGE_SIZE));
-  const page = Math.min(requestedPage, pages);
-  const events = await prisma.globalAdminAudit.findMany({
-    orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
-    skip: (page - 1) * PAGE_SIZE,
-    take: PAGE_SIZE,
-    select: { id: true, createdAt: true, action: true, actorEmail: true, targetEmail: true },
+  const { total, pages, page, events } = await withGlobalAdminContextTransaction(principal, async tx => {
+    const total = await tx.globalAdminAudit.count();
+    const pages = Math.max(1, Math.ceil(total / PAGE_SIZE));
+    const page = Math.min(requestedPage, pages);
+    const events = await tx.globalAdminAudit.findMany({
+      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+      skip: (page - 1) * PAGE_SIZE,
+      take: PAGE_SIZE,
+      select: { id: true, createdAt: true, action: true, actorEmail: true, targetEmail: true },
+    });
+    return { total, pages, page, events };
   });
   const first = total === 0 ? 0 : (page - 1) * PAGE_SIZE + 1;
   const last = Math.min(page * PAGE_SIZE, total);

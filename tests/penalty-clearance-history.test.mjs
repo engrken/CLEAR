@@ -71,20 +71,21 @@ test('clearance history loader and API keep tenant, student and OTP authorizatio
   const mobileCard = read('mobile/src/components/ui/student.tsx');
 
   assert.ok(loader.includes('studentId: { equals: studentId, mode: "insensitive" }'));
-  assert.ok(loader.includes('prisma.penaltySettlementEvent.findMany'));
-  assert.ok(loader.includes('prisma.arrearPaymentLink.findMany'));
+  assert.ok(loader.includes('db.penaltySettlementEvent.findMany'));
+  assert.ok(loader.includes('db.arrearPaymentLink.findMany'));
   assert.ok(loader.includes('action: "SETTLE_PENALTY_SERVICE"'));
   assert.match(loader, /unlinkedReceipts/);
 
   const officerBranch = api.indexOf('if (query) {');
   const officerAuthorize = api.indexOf("requireMobileOfficer(req, slug, 'tab-clearance')");
   const ownSession = api.indexOf('requireStudentClearanceSession(req, org)');
-  const officerHistoryLoad = api.indexOf('const penaltyHistory = await loadPenaltyClearanceHistory');
-  const historyLoad = api.indexOf('const privatePenaltyHistory = await loadPenaltyClearanceHistory');
+  const officerHistoryLoad = api.indexOf('const penaltyHistory = await withOrganizationContextTransaction');
+  const historyLoad = api.indexOf('const privatePenaltyHistory = await withOrganizationContextTransaction');
   assert.ok(officerBranch >= 0 && officerBranch < officerAuthorize);
   assert.ok(officerAuthorize < officerHistoryLoad);
   assert.ok(officerHistoryLoad < ownSession);
   assert.ok(ownSession < historyLoad);
+  assert.ok(api.includes('loadPenaltyClearanceHistory(org.id, result.student.id, result.student.studentId, tx)'));
   assert.ok(api.includes('penaltyHistory: toStudentPenaltyHistory(privatePenaltyHistory.penalties)'));
   assert.ok(api.includes('receiptNumber') && api.includes('balanceBeforeCentavos'));
   assert.ok(api.includes('privatePenaltyHistory.penalties'));

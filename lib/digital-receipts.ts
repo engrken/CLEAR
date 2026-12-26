@@ -4,9 +4,9 @@ import { resolveReceiptBranding } from '@/lib/receipt-branding';
 import "server-only";
 import { after } from "next/server";
 import { Prisma } from "@prisma/client";
-import { prisma } from "@/lib/prisma";
 import { sendEmail } from "@/lib/mailer";
 import { emailPreferenceUrl, getTransactionEmailPreference, mayDeliverToRole } from "@/lib/transaction-email-preferences";
+import { withDigitalReceiptQueueContextTransaction, withOrganizationContextTransaction } from "@/lib/tenant-context";
 
 /* Durable, tenant-scoped delivery outbox. Queue entries are inserted in the SAME
    transaction as the financial record. SMTP happens ONLY after commit. */
@@ -141,63 +141,254 @@ export async function enqueuePaymentReceipt(tx: Tx, args: {
   });
 }
 
-/** Claims one delivery atomically: overlapping cron and inline calls cannot
- * send the same queued row at the same time. Delivery is at-least-once (SMTP
- * success followed by process crash can cause a duplicate email). */
+/** Queue discovery exposes only opaque delivery metadata under a dedicated
+ * worker scope. Each message body and tenant record is then reloaded inside
+ * its organization context. SMTP remains outside all database transactions.
+ *
+ * Delivery is at-least-once: a process crash after SMTP accepts a message but
+ * before the SENT state commits can cause a duplicate email on recovery.
+ */
+type DueReceiptCandidate = {
+  id: string;
+  organizationId: string;
+  status: string;
+  nextAttemptAt: Date;
+  attempts: number;
+};
+
+type ReceiptClaim =
+  | { kind: "lost" }
+  | { kind: "suppressed" }
+  | { kind: "cancelled" }
+  | {
+      kind: "send";
+      job: {
+        id: string;
+        organizationId: string;
+        documentType: string;
+        referenceNo: string;
+        recipientEmail: string;
+        subject: string;
+        html: string;
+        attempts: number;
+      };
+      leaseUntil: Date;
+    };
+
 export async function dispatchDigitalReceipts(options: {
-  organizationId?: string; eventKey?: string; limit?: number;
+  organizationId?: string;
+  eventKey?: string;
+  limit?: number;
 } = {}) {
   const limit = Math.min(50, Math.max(1, Math.trunc(options.limit || 20)));
-  const due = await prisma.digitalReceiptDelivery.findMany({
-    where: {
-      ...(options.organizationId ? { organizationId: options.organizationId } : {}),
-      ...(options.eventKey ? { eventKey: options.eventKey } : {}),
-      status: "Pending", nextAttemptAt: { lte: new Date() },
-      attempts: { lt: 1 },
-    }, orderBy: { createdAt: "asc" }, take: limit,
-  });
-  let sent = 0, failed = 0;
-  for (const job of due) {
-    const claimed = await prisma.digitalReceiptDelivery.updateMany({
-      where: { id: job.id, status: job.status, nextAttemptAt: job.nextAttemptAt, attempts: job.attempts },
-      data: { status: "Sending", attempts: { increment: 1 }, nextAttemptAt: new Date(Date.now() + 3*60*1000) },
-    });
-    if (!claimed.count) continue;
-    try {
-      // Re-check at dispatch time; a recipient can unsubscribe AFTER the
-      // transaction was committed but BEFORE the queued email is sent.
-      const pref = await getTransactionEmailPreference(prisma, job.organizationId, job.recipientEmail);
-      if (!mayDeliverToRole(job.recipientRole, pref)) {
-        await prisma.digitalReceiptDelivery.update({ where: { id: job.id },
-          data: { status: "Suppressed", lastError: "Recipient opted out of routine transaction email" } });
-        continue;
+  const now = new Date();
+  const where = {
+    ...(options.organizationId ? { organizationId: options.organizationId } : {}),
+    ...(options.eventKey ? { eventKey: options.eventKey } : {}),
+    status: "Pending",
+    nextAttemptAt: { lte: now },
+    attempts: { lt: 1 },
+  };
+  const select = {
+    id: true,
+    organizationId: true,
+    status: true,
+    nextAttemptAt: true,
+    attempts: true,
+  } as const;
+
+  // The global cron branch reads queue metadata only, inside the dedicated
+  // app.current_worker_scope capability. Inline dispatch for one known tenant
+  // uses the ordinary organization context instead.
+  const due: DueReceiptCandidate[] = options.organizationId
+    ? await withOrganizationContextTransaction(options.organizationId, tx =>
+        tx.digitalReceiptDelivery.findMany({
+          where,
+          select,
+          orderBy: { createdAt: "asc" },
+          take: limit,
+        })
+      )
+    : await withDigitalReceiptQueueContextTransaction(tx =>
+        tx.digitalReceiptDelivery.findMany({
+          where,
+          select,
+          orderBy: { createdAt: "asc" },
+          take: limit,
+        })
+      );
+
+  let sent = 0;
+  let failed = 0;
+  let suppressed = 0;
+  let cancelled = 0;
+  let lostClaims = 0;
+
+  for (const candidate of due) {
+    const leaseUntil = new Date(Date.now() + 3 * 60 * 1000);
+    const claim = await withOrganizationContextTransaction(candidate.organizationId, async (tx): Promise<ReceiptClaim> => {
+      const candidateWhere = {
+        id: candidate.id,
+        organizationId: candidate.organizationId,
+        status: "Pending",
+        nextAttemptAt: candidate.nextAttemptAt,
+        attempts: candidate.attempts,
+      };
+      // Full content is available only after tenant context is set.
+      const current = await tx.digitalReceiptDelivery.findFirst({
+        where: candidateWhere,
+        select: {
+          id: true,
+          organizationId: true,
+          documentType: true,
+          referenceNo: true,
+          recipientEmail: true,
+          recipientRole: true,
+          subject: true,
+          html: true,
+        },
+      });
+      if (!current) return { kind: "lost" };
+
+      // Conditional state transition is the atomic claim. Competing workers
+      // may both discover metadata, but only one can move Pending -> Sending.
+      const claimed = await tx.digitalReceiptDelivery.updateMany({
+        where: candidateWhere,
+        data: {
+          status: "Sending",
+          attempts: { increment: 1 },
+          nextAttemptAt: leaseUntil,
+        },
+      });
+      if (claimed.count !== 1) return { kind: "lost" };
+
+      const attempts = candidate.attempts + 1;
+      const claimedWhere = {
+        id: current.id,
+        organizationId: current.organizationId,
+        status: "Sending",
+        attempts,
+        nextAttemptAt: leaseUntil,
+      };
+
+      // Preferences can change after enqueue; check again immediately before
+      // the external side effect, but read them under the owning organization.
+      const preference = await getTransactionEmailPreference(
+        tx,
+        current.organizationId,
+        current.recipientEmail
+      );
+      if (!mayDeliverToRole(current.recipientRole, preference)) {
+        await tx.digitalReceiptDelivery.updateMany({
+          where: claimedWhere,
+          data: {
+            status: "Suppressed",
+            lastError: "Recipient opted out of routine transaction email",
+          },
+        });
+        return { kind: "suppressed" };
       }
-      if (job.documentType === "Official Payment Receipt") {
-        const receiptLines = await prisma.collection.findMany({ where: {
-          organizationId: job.organizationId,
-          OR: [{ orNumber: job.referenceNo }, { orNumber: { startsWith: `${job.referenceNo}-P` } }],
-        }, select: { status: true, paymentType: true } });
-        if (!receiptLines.length || receiptLines.some(r => !active(r.status) || !active(r.paymentType))) {
-          await prisma.digitalReceiptDelivery.update({ where: { id: job.id },
-            data: { status: "Cancelled", lastError: "Payment receipt voided before email delivery" } });
-          continue;
+
+      if (current.documentType === "Official Payment Receipt") {
+        const receiptLines = await tx.collection.findMany({
+          where: {
+            organizationId: current.organizationId,
+            OR: [
+              { orNumber: current.referenceNo },
+              { orNumber: { startsWith: `${current.referenceNo}-P` } },
+            ],
+          },
+          select: { status: true, paymentType: true },
+        });
+        if (!receiptLines.length ||
+            receiptLines.some(line => !active(line.status) || !active(line.paymentType))) {
+          await tx.digitalReceiptDelivery.updateMany({
+            where: claimedWhere,
+            data: {
+              status: "Cancelled",
+              lastError: "Payment receipt voided before email delivery",
+            },
+          });
+          return { kind: "cancelled" };
         }
       }
-      await sendEmail({ to: job.recipientEmail, subject: job.subject, html: job.html });
-      await prisma.digitalReceiptDelivery.update({ where: { id: job.id },
-        data: { status: "Sent", sentAt: new Date(), lastError: null } });
-      sent++;
+
+      return {
+        kind: "send",
+        job: {
+          id: current.id,
+          organizationId: current.organizationId,
+          documentType: current.documentType,
+          referenceNo: current.referenceNo,
+          recipientEmail: current.recipientEmail,
+          subject: current.subject,
+          html: current.html,
+          attempts,
+        },
+        leaseUntil,
+      };
+    });
+
+    if (claim.kind === "lost") {
+      lostClaims++;
+      continue;
+    }
+    if (claim.kind === "suppressed") {
+      suppressed++;
+      continue;
+    }
+    if (claim.kind === "cancelled") {
+      cancelled++;
+      continue;
+    }
+
+    // SMTP is intentionally outside the tenant transaction. No database
+    // callback that may be retried or rolled back performs external I/O.
+    try {
+      await sendEmail({
+        to: claim.job.recipientEmail,
+        subject: claim.job.subject,
+        html: claim.job.html,
+      });
     } catch (error) {
       failed++;
-      await prisma.digitalReceiptDelivery.update({ where: { id: job.id },
-        data: { status: "Failed",
-          lastError: String(error instanceof Error ? error.message : error).slice(0, 350),
-          nextAttemptAt: new Date() } });
+      await withOrganizationContextTransaction(claim.job.organizationId, async tx => {
+        await tx.digitalReceiptDelivery.updateMany({
+          where: {
+            id: claim.job.id,
+            organizationId: claim.job.organizationId,
+            status: "Sending",
+            attempts: claim.job.attempts,
+            nextAttemptAt: claim.leaseUntil,
+          },
+          data: {
+            status: "Failed",
+            lastError: String(error instanceof Error ? error.message : error).slice(0, 350),
+            nextAttemptAt: new Date(),
+          },
+        });
+      });
+      continue;
     }
-  }
-  return { examined: due.length, sent, failed };
-}
 
+    const marked = await withOrganizationContextTransaction(claim.job.organizationId, tx =>
+      tx.digitalReceiptDelivery.updateMany({
+        where: {
+          id: claim.job.id,
+          organizationId: claim.job.organizationId,
+          status: "Sending",
+          attempts: claim.job.attempts,
+          nextAttemptAt: claim.leaseUntil,
+        },
+        data: { status: "Sent", sentAt: new Date(), lastError: null },
+      })
+    );
+    if (marked.count === 1) sent++;
+    else lostClaims++;
+  }
+
+  return { examined: due.length, sent, failed, suppressed, cancelled, lostClaims };
+}
 export function scheduleDigitalReceiptDispatch(organizationId: string, eventKey: string) {
   // Next.js 16 after() runs after the response. A protected cron retries any
   // unsent rows. It never changes a successful financial transaction.

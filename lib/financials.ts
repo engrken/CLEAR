@@ -16,6 +16,7 @@
 // Keep in sync with Ken's source when it changes.
 
 import { prisma } from '@/lib/prisma';
+import type { Prisma } from '@prisma/client';
 import { manilaDateInput } from '@/lib/clear-timezone';
 import { isEnrolledStatus } from '@/lib/term-enrollment';
 import { money as roundMoney } from '@/lib/utils';
@@ -41,7 +42,12 @@ export function normalizeItemKey(val: unknown) {
 }
 
 /** Mirror of getDepartmentFinancials (no auth). */
-export async function computeDepartmentFinancials(organizationId: string, ay: string, term: string) {
+export async function computeDepartmentFinancials(
+  organizationId: string,
+  ay: string,
+  term: string,
+  db: Prisma.TransactionClient = prisma,
+) {
   const [
     collections,
     audits,
@@ -53,7 +59,7 @@ export async function computeDepartmentFinancials(organizationId: string, ay: st
     collectionSetups,
     cashierRecords,
   ] = await Promise.all([
-    prisma.collection.findMany({
+    db.collection.findMany({
       where: { organizationId, academicYear: ay, term },
       include: {
         student: {
@@ -66,31 +72,31 @@ export async function computeDepartmentFinancials(organizationId: string, ay: st
       },
     }),
 
-    prisma.audit.findMany({
+    db.audit.findMany({
       where: { organizationId, academicYear: ay, term },
     }),
 
-    prisma.cashAdvance.findMany({
+    db.cashAdvance.findMany({
       where: { organizationId, academicYear: ay, term },
       orderBy: { dateIssued: 'desc' },
     }),
 
-    prisma.collectible.findMany({
+    db.collectible.findMany({
       where: { organizationId, academicYear: ay, term },
     }),
 
-    prisma.fund.findMany({
+    db.fund.findMany({
       where: { organizationId, academicYear: ay, term },
     }),
 
-    prisma.student.findMany({
+    db.student.findMany({
       where: { organizationId },
       // Financial summaries only match student identifiers and names.
       // Do not transfer the full roster (including email) on each request.
       select: { id: true, studentId: true, fullName: true },
     }),
 
-    prisma.enrollment.findMany({
+    db.enrollment.findMany({
       where: { organizationId, academicYear: ay, term },
       include: {
         student: {
@@ -103,13 +109,13 @@ export async function computeDepartmentFinancials(organizationId: string, ay: st
       },
     }),
 
-    prisma.collectionSetup.findMany({
+    db.collectionSetup.findMany({
       where: { organizationId, academicYear: ay, term },
       // Stable order determines deterministic tie-breaking for legacy cents.
       orderBy: { id: 'asc' },
     }),
 
-    prisma.cashierRemittance.findMany({
+    db.cashierRemittance.findMany({
       where: {
         organizationId,
         academicYear: ay,
@@ -599,7 +605,7 @@ export async function computeDepartmentFinancials(organizationId: string, ay: st
   // Use the exact same server-side ledger as Realign, including reversible
   // source-period debits and destination-period credits. Cashier deposits
   // only move custody and do NOT alter available fund assets.
-  const periodLedger = await getPeriodLedger(prisma, organizationId, ay, term);
+  const periodLedger = await getPeriodLedger(db, organizationId, ay, term);
   const ledgerBalanceByName = new Map(periodLedger.funds.map(f => [f.name, f.balance]));
   const initialAllocMap = initialFunds.reduce((acc: Record<string, number>, f: any) => {
     const name = String(f.fundName || '').trim();

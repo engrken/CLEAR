@@ -2,14 +2,16 @@
 
 'use server';
 
+import { randomUUID } from 'node:crypto';
 import { Prisma } from '@prisma/client';
-import { prisma } from '@/lib/prisma';
 import { cookies } from 'next/headers';
 import { signOut } from '@/auth';
 import { revalidatePath } from 'next/cache';
 import { redirect } from 'next/navigation';
 import { getAuthenticatedEntityAdmin } from '@/lib/entity-session';
 import { assertMaintenanceWritesAllowed } from '@/lib/maintenance/service';
+import { financialTenantContextForMember, withFinancialContextTransaction } from '@/lib/financial-transaction';
+import { setOrganizationGroupProvisioningContextInTransaction } from '@/lib/tenant-context';
 import { PRESET_ROLE_TABS } from '@/lib/role-permissions';
 
 const DEFAULT_GROUP = 'default-school';
@@ -67,8 +69,6 @@ export async function provisionSubEntityAction(formData: FormData) {
       'Use the Master Provisions Panel to create organizations as Super Admin.'
     );
   }
-  await assertMaintenanceWritesAllowed(session.subdomain ? [session.subdomain] : []);
-
   const name = String(formData.get('name') ?? '').trim();
   const subdomain = normalizeSlug(
     formData.get('subdomain'),
@@ -91,10 +91,14 @@ export async function provisionSubEntityAction(formData: FormData) {
   const suppliedGroup = String(
     formData.get('schoolGroup') ?? ''
   ).trim().toLowerCase();
+  // Generate the immutable child identity before database writes so the
+  // purpose-bound group intent can name the only permitted child row.
+  const childOrganizationId = randomUUID();
 
   try {
-    const result = await prisma.$transaction(
+    const result = await withFinancialContextTransaction(
       async (tx) => {
+        await assertMaintenanceWritesAllowed(session.subdomain ? [session.subdomain] : [], tx);
         // Revalidate the exact account and organization from the signed session.
         const owner = await tx.tenantUser.findFirst({
           where: {
@@ -136,17 +140,6 @@ export async function provisionSubEntityAction(formData: FormData) {
         const currentTier = owner.organization.tier || 'Freemium';
         const maxAllowed = getMaxEntities(currentTier);
 
-        const existingSlug = await tx.organization.findUnique({
-          where: { subdomain },
-          select: { id: true },
-        });
-
-        if (existingSlug) {
-          throw new Error(
-            `The subdomain '/department/${subdomain}' is already in use.`
-          );
-        }
-
         let targetGroup = currentGroup;
 
         // An ungrouped tenant must establish a new, unused institutional
@@ -169,30 +162,7 @@ export async function provisionSubEntityAction(formData: FormData) {
             );
           }
 
-          const groupAlreadyExists = await tx.organization.count({
-            where: {
-              schoolGroup: requestedGroup,
-            },
-          });
-
-          if (groupAlreadyExists > 0) {
-            throw new Error(
-              'That institutional group ID is already in use. You cannot join an existing group by entering its ID.'
-            );
-          }
-
           targetGroup = requestedGroup;
-
-          // This update is in the same transaction as child creation.
-          // If provisioning fails, the group assignment rolls back too.
-          await tx.organization.update({
-            where: {
-              id: owner.organizationId,
-            },
-            data: {
-              schoolGroup: targetGroup,
-            },
-          });
         } else if (
           suppliedGroup &&
           suppliedGroup !== currentGroup
@@ -200,6 +170,40 @@ export async function provisionSubEntityAction(formData: FormData) {
           throw new Error(
             'You cannot change an existing organizations group through child provisioning.'
           );
+        }
+
+        // This purpose-bound group context is derived only after the parent
+        // administrator has been revalidated inside the parent-organization
+        // transaction. It is not the read-only Entity Portal group-list scope.
+        await setOrganizationGroupProvisioningContextInTransaction(tx, {
+          parentOrganizationId: owner.organizationId,
+          schoolGroup: targetGroup,
+          childOrganizationId,
+        });
+
+        if (currentGroup === DEFAULT_GROUP) {
+          const groupAlreadyExists = await tx.organization.count({
+            where: { schoolGroup: targetGroup },
+          });
+          if (groupAlreadyExists > 0) {
+            throw new Error(
+              'That institutional group ID is already in use. You cannot join an existing group by entering its ID.'
+            );
+          }
+          // Only the authenticated parent Organization is eligible for this
+          // initial schoolGroup assignment in the child-provisioning intent.
+          await tx.organization.update({
+            where: { id: owner.organizationId },
+            data: { schoolGroup: targetGroup },
+          });
+        }
+
+        const existingSlug = await tx.organization.findUnique({
+          where: { subdomain },
+          select: { id: true },
+        });
+        if (existingSlug) {
+          throw new Error(`The subdomain '/department/${subdomain}' is already in use.`);
         }
 
         if (currentGroup !== DEFAULT_GROUP) {
@@ -227,6 +231,7 @@ export async function provisionSubEntityAction(formData: FormData) {
 
         const newOrganization = await tx.organization.create({
           data: {
+            id: childOrganizationId,
             name,
             subdomain,
             schoolGroup: targetGroup,
@@ -241,6 +246,10 @@ export async function provisionSubEntityAction(formData: FormData) {
             .toLowerCase()
             .replace(/[^a-z0-9_-]/g, '')
         ).slice(0, 30);
+
+        if (newOrganization.id !== childOrganizationId) {
+          throw new Error('The provisioned child identity did not match its transaction intent.');
+        }
 
         // Exactly one account is created: the owner of this new tenant.
         await tx.tenantUser.create({
@@ -266,10 +275,11 @@ export async function provisionSubEntityAction(formData: FormData) {
         });
         return { organization: newOrganization, ownerName: owner.fullName };
       },
+      financialTenantContextForMember(session.organizationId, { id: session.tenantUserId }),
       {
         isolationLevel: Prisma.TransactionIsolationLevel.Serializable,
-        maxWait: 5000,
-        timeout: 10000,
+        maxWaitMs: 5_000,
+        timeoutMs: 10_000,
       }
     );
 
@@ -289,6 +299,14 @@ export async function provisionSubEntityAction(formData: FormData) {
     ) {
       throw new Error(
         'Another provisioning operation changed the group at the same time. Refresh and try again.'
+      );
+    }
+    if (
+      error instanceof Prisma.PrismaClientKnownRequestError &&
+      error.code === 'P2002'
+    ) {
+      throw new Error(
+        'The requested subdomain or child administrator identity is already in use. Choose a different subdomain and retry.'
       );
     }
 

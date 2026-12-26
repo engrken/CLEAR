@@ -3,6 +3,7 @@
 import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { requireTabAccess } from "@/lib/permissions";
+import { financialTenantContextForOfficer, withFinancialContextTransaction } from "@/lib/financial-transaction";
 import { revalidatePath } from "next/cache";
 import {
   academicYearStart, isCalendarMode, periodsFor,
@@ -28,7 +29,7 @@ export async function saveAcademicPeriodConfig(
   if (!organization) throw new Error("Organization not found.");
   const actor = String((officer as any).fullName || officer.name || officer.email || "Authorized Officer");
 
-  const result = await prisma.$transaction(async tx => {
+  const result = await withFinancialContextTransaction(async tx => {
     // Reject reconfiguration when it would strand existing financial data in an invalid term.
     const where = { organizationId: organization.id, academicYear: ay };
     const [funds, fees, receipts, dues, fines, advances, liquidations, cashier, remittances, enrollments, transfers] = await Promise.all([
@@ -69,7 +70,11 @@ export async function saveAcademicPeriodConfig(
       details: `${ay}: ${previous ? `${previous.mode} / Summer:${previous.includeSummer}` : "Legacy default"} -> ${config.mode} / Summer:${config.includeSummer}. Allowed terms: ${terms.join(", ")}`,
     }});
     return saved;
-  }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
+  }, financialTenantContextForOfficer(organization.id, officer, "tab-setup"), {
+    isolationLevel: Prisma.TransactionIsolationLevel.Serializable,
+    timeoutMs: 30000,
+    maxWaitMs: 5000
+  });
 
   revalidatePath(`/department/${slug}`, "layout");
   for (const route of ["/setup", "/realign", "/collections", "/liquidations"]) {

@@ -1,6 +1,6 @@
 // Authorized fund movement history. Financial transfers are NEVER writable
 // on Android; this route does not compute net position or change period state.
-import {prisma} from '@/lib/prisma';
+import {withOrganizationContextTransaction} from '@/lib/tenant-context';
 import {ApiFailure, handler, preflight} from '@/lib/mobile/http';
 import {requireMobileOfficer} from '@/lib/mobile/session';
 import {toCentavos} from '@/lib/mobile/serialize';
@@ -43,11 +43,11 @@ export const GET=handler(async(req,{params}:Ctx)=>{
     {timestamp:{lt:new Date(cursor.at)}},
     {timestamp:new Date(cursor.at),id:{lt:cursor.id}},
   ]}:baseWhere;
-  const rows=await prisma.fundTransfer.findMany({
+  const rows=await withOrganizationContextTransaction(org.id,tx=>tx.fundTransfer.findMany({
     where,
     select:{id:true,timestamp:true,academicYear:true,term:true,sourceFund:true,destinationFund:true,amount:true,reason:true},
     orderBy:[{timestamp:'desc'},{id:'desc'}],take:limit+1,
-  });
+  }));
   const page=rows.slice(0,limit),last=page[page.length-1],hasMore=rows.length>limit;
   return {
     scope:scope==='active'?'active_period' as const:'all_periods' as const,

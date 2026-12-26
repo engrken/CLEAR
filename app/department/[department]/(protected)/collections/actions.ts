@@ -1,7 +1,7 @@
 "use server";
 import { postAuthorizedPayment } from "@/lib/financial/authorized-payment";
 import { moneyNumber } from "@/lib/money-precision";
-import { prisma } from "@/lib/prisma";
+import { withOrganizationContextTransaction } from "@/lib/tenant-context";
 import { requireTabAccess } from "@/lib/permissions";
 import { summarizeValidCollectionCredits } from "@/lib/collection-payment-preview.mjs";
 
@@ -15,25 +15,25 @@ export async function getStudentPaymentCredits(
   data: { studentId: string; ay: string; term: string }
 ) {
   const slug = decodeURIComponent(department).trim().toLowerCase();
-  await requireTabAccess("tab-payment", slug);
-  const org = await prisma.organization.findUnique({
-    where: { subdomain: slug }, select: { id: true },
-  });
-  if (!org) throw new Error("Department not found.");
+  const officer = await requireTabAccess("tab-payment", slug);
+  const organizationId = String(officer.organizationId || "").trim();
+  if (!organizationId) throw new Error("Department not found.");
   const studentId = String(data.studentId || "").trim();
   const ay = String(data.ay || "").trim();
   const term = String(data.term || "").trim();
   if (!studentId || studentId.length > 100 || !ay || !term || ay.length > 80 || term.length > 80) {
     throw new Error("Valid student and academic period are required.");
   }
-  const student = await prisma.student.findFirst({
-    where: { organizationId: org.id, studentId: { equals: studentId, mode: "insensitive" } },
-    select: { id: true },
-  });
-  if (!student) throw new Error("Student was not found in this department.");
-  const receipts = await prisma.collection.findMany({
-    where: { organizationId: org.id, academicYear: ay, term, studentId: student.id },
-    select: { itemDescription: true, amountPaid: true, status: true, paymentType: true },
+  const receipts = await withOrganizationContextTransaction(organizationId, async tx => {
+    const student = await tx.student.findFirst({
+      where: { organizationId, studentId: { equals: studentId, mode: "insensitive" } },
+      select: { id: true },
+    });
+    if (!student) throw new Error("Student was not found in this department.");
+    return tx.collection.findMany({
+      where: { organizationId, academicYear: ay, term, studentId: student.id },
+      select: { itemDescription: true, amountPaid: true, status: true, paymentType: true },
+    });
   });
   return { credits: summarizeValidCollectionCredits(receipts.map(r => ({ ...r, amountPaid: moneyNumber(r.amountPaid) }))) };
 }
@@ -46,7 +46,10 @@ export async function recordPayment(department: string, data: {
 }) {
   const cleanDepartment = decodeURIComponent(department).trim().toLowerCase();
   const officer = await requireTabAccess("tab-payment", cleanDepartment);
-  return postAuthorizedPayment(cleanDepartment, data, officer);
+  return postAuthorizedPayment(cleanDepartment, data, officer, {
+    id: String(officer.organizationId),
+    subdomain: cleanDepartment,
+  });
 }
 
 /**

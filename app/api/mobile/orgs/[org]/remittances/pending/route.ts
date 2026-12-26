@@ -2,7 +2,7 @@
 // Never use the general ledger as a substitute: it requires tab-overview.
 import { handler, preflight } from '@/lib/mobile/http';
 import { requireMobileOfficer } from '@/lib/mobile/session';
-import { prisma } from '@/lib/prisma';
+import { withOrganizationContextTransaction } from '@/lib/tenant-context';
 import { remittanceEntry } from '@/lib/mobile/data';
 
 type Ctx = { params: Promise<{ org: string }> };
@@ -10,7 +10,7 @@ type Ctx = { params: Promise<{ org: string }> };
 export const GET = handler(async (req, { params }: Ctx) => {
   const { org: slug } = await params;
   const { org } = await requireMobileOfficer(req, slug, 'tab-remittances');
-  const rows = await prisma.onlineRemittance.findMany({
+  const rows = await withOrganizationContextTransaction(org.id, tx => tx.onlineRemittance.findMany({
     where: {
       organizationId: org.id,
       academicYear: org.activeAy,
@@ -19,7 +19,7 @@ export const GET = handler(async (req, { params }: Ctx) => {
     },
     orderBy: { timestamp: 'desc' },
     take: 200,
-  });
+  }));
   return rows.map(remittanceEntry);
 });
 

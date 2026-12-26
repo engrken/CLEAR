@@ -1,4 +1,5 @@
 import { prisma } from "@/lib/prisma";
+import type { Prisma } from "@prisma/client";
 
 export type PenaltyClearanceTransaction = {
   date: string;
@@ -58,8 +59,9 @@ export async function loadPenaltyClearanceHistory(
   organizationId: string,
   studentDbId: string,
   studentId: string,
+  db: Pick<Prisma.TransactionClient, "penalty" | "penaltySettlementEvent" | "collection" | "arrearPaymentLink" | "systemLog"> = prisma,
 ): Promise<PenaltyClearanceHistory> {
-  const penalties = await prisma.penalty.findMany({
+  const penalties = await db.penalty.findMany({
     where: {
       organizationId,
       OR: [
@@ -80,12 +82,12 @@ export async function loadPenaltyClearanceHistory(
   const penaltyByReference = new Map(penalties.map(p => [p.penaltyId.toLowerCase(), p]));
 
   const [events, receiptRows, arrearLinks, serviceLogs, unlinkedRows] = await Promise.all([
-    prisma.penaltySettlementEvent.findMany({
+    db.penaltySettlementEvent.findMany({
       where: { organizationId, penaltyRecordId: { in: penaltyIds } },
       include: { receipt: { select: { orNumber: true, status: true, paymentType: true } } },
       orderBy: [{ createdAt: "asc" }, { id: "asc" }],
     }),
-    prisma.collection.findMany({
+    db.collection.findMany({
       where: {
         organizationId,
         OR: references.map(reference => ({
@@ -98,7 +100,7 @@ export async function loadPenaltyClearanceHistory(
       },
       orderBy: [{ date: "asc" }, { id: "asc" }],
     }),
-    prisma.arrearPaymentLink.findMany({
+    db.arrearPaymentLink.findMany({
       where: { organizationId, obligationType: "penalty", obligationId: { in: penaltyIds } },
       include: {
         receipt: {
@@ -110,7 +112,7 @@ export async function loadPenaltyClearanceHistory(
       },
       orderBy: [{ createdAt: "asc" }, { id: "asc" }],
     }),
-    prisma.systemLog.findMany({
+    db.systemLog.findMany({
       where: {
         organizationId,
         action: "SETTLE_PENALTY_SERVICE",
@@ -119,7 +121,7 @@ export async function loadPenaltyClearanceHistory(
       orderBy: [{ timestamp: "asc" }, { id: "asc" }],
       select: { id: true, timestamp: true, details: true },
     }),
-    prisma.collection.findMany({
+    db.collection.findMany({
       where: {
         organizationId,
         AND: [

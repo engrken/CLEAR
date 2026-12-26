@@ -1,5 +1,5 @@
 'use server';
-import { prisma } from '@/lib/prisma';
+import { withGlobalAdminContextTransaction, type GlobalAdminTransactionPrincipal } from '@/lib/tenant-context';
 import { requireSuperAdmin } from '@/lib/permissions';
 import { revalidatePath } from 'next/cache';
 import { validMode } from '@/lib/maintenance/rules';
@@ -43,13 +43,31 @@ function manilaDate(value: string): Date {
   }
   return date;
 }
-async function resolveScope(form: FormData): Promise<string> {
+function resolveScope(form: FormData): string {
   const raw = field(form, 'scope', 100).toLowerCase();
   if (raw === 'global') return 'GLOBAL';
   if (!/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(raw)) throw new MaintenanceInputError('Invalid tenant scope.');
-  const org = await prisma.organization.findUnique({ where: { subdomain: raw }, select: { id: true } });
-  if (!org) throw new MaintenanceInputError('Tenant not found.');
   return 'tenant:' + raw;
+}
+
+function globalAdminPrincipal(admin: any): GlobalAdminTransactionPrincipal {
+  const principal = {
+    id: String(admin?.globalAdminId || '').trim(),
+    email: String(admin?.email || '').trim().toLowerCase(),
+    sessionVersion: admin?.globalAdminVersion,
+  };
+  if (!principal.id || !principal.email ||
+      !Number.isSafeInteger(principal.sessionVersion) || principal.sessionVersion < 1) {
+    throw new Error('Verified Global Super Admin identity is required.');
+  }
+  return principal;
+}
+
+async function assertScopeExists(tx: import('@prisma/client').Prisma.TransactionClient, scopeKey: string) {
+  if (scopeKey === 'GLOBAL') return;
+  const slug = scopeKey.slice('tenant:'.length);
+  const org = await tx.organization.findUnique({ where: { subdomain: slug }, select: { id: true } });
+  if (!org) throw new MaintenanceInputError('Tenant not found.');
 }
 function updatedPages() {
   revalidatePath('/dashboard/provisions/maintenance');
@@ -64,7 +82,8 @@ function auditPolicy(row: { mode: string; reason: string; expiresAt: Date | null
 export async function setMaintenancePolicy(form: FormData) {
   const admin = await requireSuperAdmin(true);
   const actor = String(admin.email ?? '').trim().toLowerCase();
-  const scopeKey = await resolveScope(form);
+  const principal = globalAdminPrincipal(admin);
+  const scopeKey = resolveScope(form);
   const mode = field(form, 'mode', 20);
   if (!validMode(mode)) throw new MaintenanceInputError('Invalid maintenance mode.');
   const confirm = field(form, 'confirmation', 80);
@@ -82,7 +101,8 @@ export async function setMaintenancePolicy(form: FormData) {
       throw new MaintenanceInputError('Maintenance must expire between 1 minute and 7 days from now.');
     }
   }
-  await prisma.$transaction(async tx => {
+  await withGlobalAdminContextTransaction(principal, async tx => {
+    await assertScopeExists(tx, scopeKey);
     const before = await tx.maintenancePolicy.findUnique({ where: { scopeKey } });
     const after = await tx.maintenancePolicy.upsert({
       where: { scopeKey },
@@ -107,7 +127,8 @@ function noticeAudit(row: { title: string; message: string; mode: string; starts
 export async function createMaintenanceNotice(form: FormData) {
   const admin = await requireSuperAdmin(true);
   const actor = String(admin.email ?? '').trim().toLowerCase();
-  const scopeKey = await resolveScope(form);
+  const principal = globalAdminPrincipal(admin);
+  const scopeKey = resolveScope(form);
   const title = field(form, 'title', 140);
   const message = field(form, 'message', 800);
   const start = manilaDate(field(form, 'startsAt', 35));
@@ -135,7 +156,8 @@ export async function createMaintenanceNotice(form: FormData) {
       throw new MaintenanceInputError('Type SCHEDULE MAINTENANCE to confirm the service restriction.');
     }
   }
-  await prisma.$transaction(async tx => {
+  await withGlobalAdminContextTransaction(principal, async tx => {
+    await assertScopeExists(tx, scopeKey);
     const row = await tx.maintenanceNotice.create({ data: {
       scopeKey, title, message, mode, startsAt: start, endsAt: end, state,
       createdBy: actor, updatedBy: actor,
@@ -149,14 +171,16 @@ export async function createMaintenanceNotice(form: FormData) {
 export async function editMaintenanceNotice(form: FormData) {
   const admin = await requireSuperAdmin(true);
   const actor = String(admin.email ?? '').trim().toLowerCase();
+  const principal = globalAdminPrincipal(admin);
   const id = field(form, 'id', 128);
   const command = field(form, 'command', 20);
   if (!['CANCEL', 'RESCHEDULE', 'PUBLISH', 'END_EARLY'].includes(command)) throw new MaintenanceInputError('Invalid notice action.');
   const confirmation = field(form, 'confirmation', 35);
   if (confirmation !== command) throw new MaintenanceInputError('Type the selected notice action to confirm.');
-  await prisma.$transaction(async tx => {
+  await withGlobalAdminContextTransaction(principal, async tx => {
     const before = await tx.maintenanceNotice.findUnique({ where: { id } });
     if (!before) throw new MaintenanceInputError('Maintenance notice was not found.');
+    await assertScopeExists(tx, before.scopeKey);
     if (before.state === 'CANCELLED') throw new MaintenanceInputError('A cancelled notice cannot be republished.');
     let update: {
       state?: string; startsAt?: Date; endsAt?: Date;
