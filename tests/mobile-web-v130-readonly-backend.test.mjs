@@ -19,8 +19,11 @@ test('additive mobile finance endpoint requires tenant/role before reading recor
   for (const op of ['tx.penalty.findMany','tx.cashAdvance.findMany',
     'tx.audit.findMany','tx.collection.findMany'])
     assert.ok(source.indexOf(op) > scopedTransaction, op + ' must use the revalidated transaction client');
-  assert.doesNotMatch(source, /\\bprisma\\.(?:penalty|cashAdvance|audit|collection)\\./,
-    'finance endpoint must not escape the scoped transaction client');
+  for (const modelQuery of [
+    'prisma.penalty.', 'prisma.cashAdvance.', 'prisma.audit.', 'prisma.collection.',
+  ]) {
+    assert.ok(!source.includes(modelQuery), modelQuery + ' must not use the unscoped root client');
+  }
   assert.match(source, /organizationId: org\.id, academicYear: org\.activeAy, term: org\.activeTerm/);
   assert.match(source, /PAGE_LIMIT = 40/);
   assert.match(source, /return \{/);

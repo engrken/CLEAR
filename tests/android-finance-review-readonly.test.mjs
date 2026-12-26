@@ -41,8 +41,11 @@ test('financial review backend has a live role-specific authorization gate befor
   ]) {
     assert.ok(route.indexOf(query) > scopedTransaction, query + ' must use the revalidated transaction client');
   }
-  assert.doesNotMatch(route, /\\bprisma\\.(?:penalty|cashAdvance|audit|collection)\\./,
-    'financial models must not be queried through the unscoped root client');
+  for (const modelQuery of [
+    'prisma.penalty.', 'prisma.cashAdvance.', 'prisma.audit.', 'prisma.collection.',
+  ]) {
+    assert.ok(!route.includes(modelQuery), modelQuery + ' must not use the unscoped root client');
+  }
   assert.match(route, /organizationId: org\.id, academicYear: org\.activeAy, term: org\.activeTerm/);
   assert.match(route, /hasOwnProperty\.call\(PERMISSION, kind\)/);
   assert.match(route, /PAGE_LIMIT = 40/);
