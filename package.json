@@ -46,7 +46,7 @@
     "eslint-config-next": "16.5.3",
     "prisma": "^5.22.0",
     "tailwindcss": "^4",
-    "typescript": "^5"
+    "typescript": "^7"
   },
   "overrides": {
     "zod": "4.6.7",
