@@ -100,7 +100,7 @@ No RLS policy, Production migration or row write, role/grant/ownership change, N
 
 ## 2026-12-27 — Scope public organization registration code issuance
 
-- The initial/reissue endpoint now uses a separate transaction-local setting, \`app.current_public_organization_registration_email\`, bound to the normalized administrator email. Its helper takes a transaction-scoped advisory lock for the email (including the no-existing-row case), then locks and reads only the registration metadata required for cooldown, daily-send and verified-state decisions.
+- The initial/reissue endpoint now uses a separate transaction-local setting, `app.current_public_organization_registration_email`, bound to the normalized administrator email. Its helper takes a transaction-scoped advisory lock for the email (including the no-existing-row case), then locks and reads only the registration metadata required for cooldown, daily-send and verified-state decisions.
 - Existing registration updates and new registration inserts use that same transaction client. SMTP delivery runs only after the database transaction commits and releases the lock.
 - The public request route now enforces the same streamed 2 KiB body limit as code verification. The only retained root-client lookup in that route is the narrow public Organization subdomain-availability check; reserved Global Admin email validation remains a separate identity-registry check.
 - The email-issuance, email-challenge and verified-provisioning capabilities use different GUCs and must remain separate. These GUCs are context plumbing for future reviewed RLS policies, not standalone authentication or Production isolation.
