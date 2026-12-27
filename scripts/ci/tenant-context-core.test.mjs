@@ -56,7 +56,7 @@ test('binds public organization registration email lookup context separately fro
   let receivedTransaction;
   const result = await withTransactionLocalTenantContext(
     async work => work(fake.transaction),
-    ' ADMIN-A@example.invalid ',
+    ' admin-a@example.invalid ',
     TENANT_CONTEXT_SETTING_NAMES.publicOrganizationRegistrationEmail,
     async transaction => {
       receivedTransaction = transaction;
