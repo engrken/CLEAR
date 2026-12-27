@@ -6,7 +6,7 @@ const read = path => readFileSync(new URL('../' + path, import.meta.url),'utf8')
 test('Global Administrator staging OTP remains single-use and five-minute limited', () => {
   const s = read('lib/super-admin-otp.ts');
   assert.match(s, /const TTL_MS = 5 \* 60 \* 1000/);
-  assert.match(s, /tx\\.verificationToken\\.upsert/);
+  assert.ok(s.includes('tx.verificationToken.upsert'));
   assert.match(s, /crypto\.createHmac\('sha256', secret\)/);
   assert.match(s, /tx\.verificationToken\.deleteMany/);
   assert.match(s, /MAX_GUESSES = 5/);
@@ -31,7 +31,7 @@ test('OTP diagnostics avoid recipient, codes, hashes and mail-provider exception
     '[admin-otp] delivery failure (details suppressed)',
   ]) assert.ok(s.includes(message));
   assert.doesNotMatch(s, /console\.error\('Super Admin OTP email failed:', err\)/);
-  assert.match(s, /tx\\.verificationToken\\.deleteMany/);
+  assert.ok(s.includes('tx.verificationToken.deleteMany'));
   assert.ok(s.includes('identifier: normalizedEmail, token: tokenHash'));
   // This is a source contract, not an end-to-end SMTP connectivity test.
 });
