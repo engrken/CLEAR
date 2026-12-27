@@ -104,3 +104,9 @@ No RLS policy, Production migration or row write, role/grant/ownership change, N
 - Existing registration updates and new registration inserts use that same transaction client. SMTP delivery runs only after the database transaction commits and releases the lock.
 - The public request route now enforces the same streamed 2 KiB body limit as code verification. The only retained root-client lookup in that route is the narrow public Organization subdomain-availability check; reserved Global Admin email validation remains a separate identity-registry check.
 - The email-issuance, email-challenge and verified-provisioning capabilities use different GUCs and must remain separate. These GUCs are context plumbing for future reviewed RLS policies, not standalone authentication or Production isolation.
+
+## 2026-12-27 — Correct exact-head CI findings for public registration scope
+
+- Exact-head web/release and isolated PostgreSQL jobs identified three test/type-contract issues: the low-level GUC unit fixture supplied a mixed-case expected value even though normalization belongs to the email-scope wrapper; the challenge-counter fixture updated both intentionally seeded and newly inserted rows; and the validated calendar mode needed its exported `CalendarMode` type carried through the provisioning outcome.
+- Corrected the fixture to exercise a single seeded challenge row, normalized the low-level unit fixture input, and preserved the runtime calendar-mode guard while adding the corresponding static type.
+- The initial failures were CI-only findings; no Production path, database, migration, provider or environment was changed. Await the full exact-head rerun before treating the follow-up as validated.
