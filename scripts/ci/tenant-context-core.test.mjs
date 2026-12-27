@@ -1362,7 +1362,7 @@ test('public organization registration issuance is email-scoped, serialized and 
   assert.doesNotMatch(route, /await req\.json\(\)/);
 
   const transaction = route.indexOf('withPublicOrganizationRegistrationEmailTransaction(');
-  const completed = route.indexOf('\\n    );\\n\\n    if (issuance.kind', transaction);
+  const completed = route.indexOf('\n    );\n\n    if (issuance.kind', transaction);
   const email = route.indexOf('await sendEmail(');
   assert.ok(transaction >= 0 && completed > transaction && email > completed,
     'SMTP delivery must happen only after the issuance transaction has committed.');
