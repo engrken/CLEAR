@@ -1,6 +1,8 @@
 // lib/super-admin.ts
 import 'server-only';
 import { prisma } from '@/lib/prisma';
+import type { Prisma } from '@prisma/client';
+import { withGlobalAdminContextTransaction, withGlobalAdminOtpContextTransaction } from '@/lib/tenant-context';
 import { isBootstrapAdminEnabled, matchesConfiguredBootstrapEmail } from '@/lib/bootstrap-admin-policy';
 
 // Environment-configured break-glass identity, with an explicit disable switch.
@@ -24,8 +26,10 @@ export type GlobalIdentity = {
   source: 'bootstrap' | 'database';
 };
 
-export async function findEligibleGlobalAdmin(email: string):
-  Promise<GlobalIdentity | null> {
+export async function findEligibleGlobalAdminInTransaction(
+  tx: Prisma.TransactionClient,
+  email: string
+): Promise<GlobalIdentity | null> {
   const clean = normalizeGlobalAdminEmail(email);
   if (!clean) return null;
   if (isConfiguredBootstrapAdminEmail(clean)) {
@@ -35,11 +39,42 @@ export async function findEligibleGlobalAdmin(email: string):
       sessionVersion: 1, source: 'bootstrap',
     };
   }
-  const row = await prisma.globalSuperAdmin.findUnique({ where: { email: clean } });
+
+  const rows = await tx.$queryRawUnsafe<Array<{
+    id: string;
+    email: string;
+    fullName: string;
+    status: string;
+    invitationExpiresAt: Date;
+    sessionVersion: number;
+  }>>(
+    'SELECT "id", "email", "fullName", "status", "invitationExpiresAt", "sessionVersion" ' +
+    'FROM "GlobalSuperAdmin" WHERE lower(btrim("email")) = $1 FOR SHARE',
+    clean
+  );
+  const row = rows[0];
   if (!row || (row.status !== 'Active' && row.status !== 'Pending')) return null;
   if (row.status === 'Pending' && row.invitationExpiresAt <= new Date()) return null;
-  return { id: row.id, email: row.email, fullName: row.fullName,
-    sessionVersion: row.sessionVersion, source: 'database' };
+  return {
+    id: row.id,
+    email: row.email,
+    fullName: row.fullName,
+    sessionVersion: row.sessionVersion,
+    source: 'database'
+  };
+}
+
+export async function findEligibleGlobalAdmin(email: string): Promise<GlobalIdentity | null> {
+  const clean = normalizeGlobalAdminEmail(email);
+  if (!clean) return null;
+  if (isConfiguredBootstrapAdminEmail(clean)) {
+    return isSuperAdminEmail(clean)
+      ? { id: 'bootstrap', email: clean, fullName: 'Primary Super Admin', sessionVersion: 1, source: 'bootstrap' }
+      : null;
+  }
+  return withGlobalAdminOtpContextTransaction(clean, tx =>
+    findEligibleGlobalAdminInTransaction(tx, clean)
+  );
 }
 
 export async function isGlobalSuperAdminEmail(email: string): Promise<boolean> {
@@ -80,16 +115,34 @@ export async function verifyGlobalAdminSession(user: {
   if (isConfiguredBootstrapAdminEmail(email)) {
     if (!isSuperAdminEmail(email)) return null;
     if (user.globalAdminId && user.globalAdminId !== 'bootstrap') return null;
-    return { id: 'bootstrap', email, fullName: 'Primary Super Admin',
-      sessionVersion: 1, source: 'bootstrap' };
+    return {
+      id: 'bootstrap', email, fullName: 'Primary Super Admin',
+      sessionVersion: 1, source: 'bootstrap',
+    };
   }
   if (!user.globalAdminId || !Number.isSafeInteger(user.globalAdminVersion)) return null;
-  const row = await prisma.globalSuperAdmin.findUnique({
-    where: { id: user.globalAdminId },
-    select: { id: true, email: true, fullName: true, status: true, sessionVersion: true },
-  });
-  if (!row || row.email !== email || row.status !== 'Active' ||
-      row.sessionVersion !== user.globalAdminVersion) return null;
-  return { id: row.id, email, fullName: row.fullName,
-    sessionVersion: row.sessionVersion, source: 'database' };
+
+  try {
+    return await withGlobalAdminContextTransaction({
+      id: user.globalAdminId,
+      email,
+      sessionVersion: user.globalAdminVersion as number
+    }, async tx => {
+      const row = await tx.globalSuperAdmin.findUnique({
+        where: { id: user.globalAdminId! },
+        select: { id: true, email: true, fullName: true, status: true, sessionVersion: true },
+      });
+      if (!row || normalizeGlobalAdminEmail(row.email) !== email || row.status !== 'Active' ||
+          row.sessionVersion !== user.globalAdminVersion) return null;
+      return {
+        id: row.id,
+        email: row.email,
+        fullName: row.fullName,
+        sessionVersion: row.sessionVersion,
+        source: 'database',
+      };
+    });
+  } catch {
+    return null;
+  }
 }
