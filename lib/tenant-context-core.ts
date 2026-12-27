@@ -6,6 +6,8 @@ export const TENANT_CONTEXT_SETTING_NAMES = Object.freeze({
   organizationGroupChild: "app.current_organization_group_child_id",
   organizationGroupWriteIntent: "app.current_organization_group_write_intent",
   publicOrganizationRegistration: "app.current_public_organization_registration_id",
+  publicOrganizationRegistrationRequest: "app.current_public_organization_registration_request",
+  publicOrganizationRegistrationTicket: "app.current_public_organization_registration_ticket_id",
   globalAdminOtp: "app.current_global_admin_otp_email",
   globalAdminIdentityEmails: "app.current_global_admin_identity_emails"
 } as const);
@@ -44,7 +46,9 @@ export async function withTransactionLocalTenantContext<
   }
 
   const maximumContextLength =
-    settingName === TENANT_CONTEXT_SETTING_NAMES.globalAdminIdentityEmails ? 32_768 : 255;
+    settingName === TENANT_CONTEXT_SETTING_NAMES.globalAdminIdentityEmails ? 32_768 :
+    settingName === TENANT_CONTEXT_SETTING_NAMES.publicOrganizationRegistrationRequest ? 1_024 :
+    255;
   if (normalizedTenantId.length > maximumContextLength) {
     throw new Error("Transaction-local context value exceeds the supported length.");
   }
@@ -304,6 +308,60 @@ export async function withTransactionLocalGlobalAdminIdentityRegistryContext<
     runTransaction,
     encodedEmails,
     TENANT_CONTEXT_SETTING_NAMES.globalAdminIdentityEmails,
+    operation
+  );
+}
+
+
+/**
+ * Purpose-bound context for an unauthenticated organization registration
+ * request. It contains only the normalized administrator email and proposed
+ * subdomain, with an optional exact row ID for retry cleanup. It is not a
+ * tenant-user or Global Admin capability.
+ */
+export async function withTransactionLocalPublicOrganizationRegistrationRequestContext<
+  Tx extends TenantContextTransaction,
+  TResult
+>(
+  runTransaction: TenantContextTransactionRunner<Tx>,
+  scope: { adminEmail: string; subdomain: string; registrationId?: string },
+  operation: (transaction: Tx) => Promise<TResult>
+): Promise<TResult> {
+  const adminEmail = typeof scope.adminEmail === "string" ? scope.adminEmail.trim().toLowerCase() : "";
+  const subdomain = typeof scope.subdomain === "string" ? scope.subdomain.trim().toLowerCase() : "";
+  const registrationId = typeof scope.registrationId === "string" ? scope.registrationId.trim() : null;
+  const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(adminEmail) || adminEmail.length > 254 ||
+      !/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(subdomain) ||
+      (registrationId && !uuidPattern.test(registrationId))) {
+    throw new Error("A valid public organization registration request scope is required.");
+  }
+
+  const value = JSON.stringify({ adminEmail, subdomain, ...(registrationId ? { registrationId } : {}) });
+  return withTransactionLocalTenantContext(
+    runTransaction,
+    value,
+    TENANT_CONTEXT_SETTING_NAMES.publicOrganizationRegistrationRequest,
+    operation
+  );
+}
+
+/** One-use challenge scope for the exact unverified registration UUID. */
+export async function withTransactionLocalPublicOrganizationRegistrationTicketContext<
+  Tx extends TenantContextTransaction,
+  TResult
+>(
+  runTransaction: TenantContextTransactionRunner<Tx>,
+  registrationId: string,
+  operation: (transaction: Tx) => Promise<TResult>
+): Promise<TResult> {
+  const id = typeof registrationId === "string" ? registrationId.trim() : "";
+  const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+  if (!uuidPattern.test(id)) throw new Error("A valid public organization registration ticket ID is required.");
+  return withTransactionLocalTenantContext(
+    runTransaction,
+    id,
+    TENANT_CONTEXT_SETTING_NAMES.publicOrganizationRegistrationTicket,
     operation
   );
 }
