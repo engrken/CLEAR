@@ -201,6 +201,61 @@ export function withOrganizationGroupContextTransaction<TResult>(
   }, TENANT_TRANSACTION_OPTIONS);
 }
 
+/**
+ * A separate public capability for verifying the email-code challenge that
+ * precedes organization provisioning. It is keyed to one registration only
+ * and must not be reused for general public registration or tenant reads.
+ *
+ * The exact row is locked for the full attempt/claim transaction so concurrent
+ * guesses cannot bypass the five-attempt counter or race the one-use claim.
+ */
+export class PublicOrganizationRegistrationChallengeContextError extends Error {
+  constructor() {
+    super('The public organization registration challenge is unavailable.');
+    this.name = 'PublicOrganizationRegistrationChallengeContextError';
+  }
+}
+
+export function withPublicOrganizationRegistrationChallengeTransaction<TResult>(
+  registrationId: string,
+  operation: (
+    transaction: Prisma.TransactionClient,
+    registrationExists: boolean
+  ) => Promise<TResult>,
+  options: { timeoutMs?: number; maxWaitMs?: number } = {}
+): Promise<TResult> {
+  const id = String(registrationId || '').trim();
+  const timeout = options.timeoutMs ?? 20_000;
+  const maxWait = options.maxWaitMs ?? 5_000;
+  const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+  if (process.env.PUBLIC_ORG_REGISTRATION_ENABLED !== 'true' ||
+      !uuidPattern.test(id) ||
+      !Number.isInteger(timeout) || timeout < 1_000 || timeout > 90_000 ||
+      !Number.isInteger(maxWait) || maxWait < 1_000 || maxWait > 30_000) {
+    throw new PublicOrganizationRegistrationChallengeContextError();
+  }
+
+  return prisma.$transaction(async tx =>
+    withTransactionLocalTenantContext<Prisma.TransactionClient, TResult>(
+      async callback => callback(tx),
+      id,
+      TENANT_CONTEXT_SETTING_NAMES.publicOrganizationRegistrationChallenge,
+      async contextualTx => {
+        const locked = await contextualTx.$queryRawUnsafe<Array<{ id: string }>>(
+          'SELECT "id" FROM "PublicOrganizationRegistration" WHERE "id" = $1 FOR UPDATE',
+          id
+        );
+        return operation(contextualTx, locked.length === 1);
+      }
+    ),
+    {
+      timeout,
+      maxWait,
+      isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted,
+    }
+  );
+}
+
 export type VerifiedPublicOrganizationRegistrationPrincipal = {
   registrationId: string;
   verifiedAt: Date;
