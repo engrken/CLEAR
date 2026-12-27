@@ -1,5 +1,4 @@
 import 'server-only';
-import { prisma } from '@/lib/prisma';
 import { withOrganizationContextTransaction, withGlobalAdminContextTransaction } from '@/lib/tenant-context';
 import {
   findWebHandoffTicketBootstrap,
