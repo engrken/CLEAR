@@ -133,7 +133,7 @@ test('NextAuth and browser page exchange ticket without exposing mobile bearer t
   assert.ok(page.includes("signIn('mobile-handoff'"));
   assert.ok(page.includes('history.replaceState'));
   assert.ok(redemption.includes('findWebHandoffTicketBootstrap'));
-  assert.ok(redemption.includes('verifyGlobalAdminSession'));
+  assert.ok(redemption.includes('withGlobalAdminContextTransaction'));
   assert.ok(redemption.includes('maintenanceForTenant'));
 });
 
@@ -166,7 +166,7 @@ test('module-specific browser handoffs stay tenant-scoped and server allowlisted
   assert.match(issuer, /isAllowedOfficerHandoffDestination/);
   assert.match(officer, /OFFICER_WEB_PATHS.has\(webPath\)/);
   assert.match(officer, /readJson/);
-  assert.match(redeem, /isAllowedOfficerHandoffDestination\(record.destination, user.organization.subdomain\)/);
+  assert.match(redeem, /isAllowedOfficerHandoffDestination\(bootstrap.destination, organization.subdomain\)/);
   assert.match(auth, /token.handoffDestination/);
   assert.match(web, /ALLOWED_WEB_MODULE_PATHS.has\(path.slice\(base.length\)\)/);
   assert.match(mobile, /requestOfficerModuleWebHandoff/);
@@ -183,7 +183,7 @@ test('global administration and maintenance web shortcuts use independently scop
   const page = source('app/auth/mobile-handoff/page.tsx');
   assert.match(issuer, /GLOBAL_WEB_PATHS\.has\(input.destination\)/);
   assert.match(route, /GLOBAL_WEB_PATHS\.has\(destination\)/);
-  assert.match(redeem, /GLOBAL_WEB_PATHS\.has\(record.destination\)/);
+  assert.match(redeem, /GLOBAL_WEB_PATHS\.has\(bootstrap.destination\)/);
   assert.match(client, /requestGlobalModuleWebHandoff\(session, destination\)/);
   assert.match(client, /openGlobalModule\('\/dashboard\/provisions\/maintenance'\)/);
   assert.match(page, /GLOBAL_WEB_PATHS\.has\(user.handoffDestination\)/);
