@@ -43,6 +43,12 @@ test('transaction-local organization context enforces synthetic RLS and clears o
     TENANT_CONTEXT_SETTING_NAMES.publicOrganizationRegistration,
     operation
   );
+  const withPublicRegistrationEmail = (adminEmail, operation) => withTransactionLocalTenantContext(
+    runTransaction,
+    adminEmail,
+    TENANT_CONTEXT_SETTING_NAMES.publicOrganizationRegistrationEmail,
+    operation
+  );
   const withPublicRegistrationChallenge = (registrationId, operation) => withTransactionLocalTenantContext(
     runTransaction,
     registrationId,
@@ -98,6 +104,21 @@ test('transaction-local organization context enforces synthetic RLS and clears o
       await transaction.$executeRawUnsafe('ALTER TABLE pg_temp.public_registration_context_probe FORCE ROW LEVEL SECURITY');
       await transaction.$executeRawUnsafe(
         "CREATE POLICY public_registration_context_probe_isolation ON pg_temp.public_registration_context_probe USING (registration_id = NULLIF(current_setting('app.current_public_organization_registration_id', true), '')) WITH CHECK (registration_id = NULLIF(current_setting('app.current_public_organization_registration_id', true), ''))"
+      );
+
+      await transaction.$executeRawUnsafe(
+        'CREATE TEMP TABLE public_registration_email_context_probe (admin_email text NOT NULL, registration_id text NOT NULL, send_count integer NOT NULL DEFAULT 1) ON COMMIT PRESERVE ROWS'
+      );
+      await transaction.$executeRawUnsafe(
+        "INSERT INTO pg_temp.public_registration_email_context_probe (admin_email, registration_id) VALUES ('admin-a@example.invalid', 'registration-a'), ('admin-b@example.invalid', 'registration-b')"
+      );
+      await transaction.$executeRawUnsafe(
+        'GRANT SELECT, INSERT, UPDATE ON public_registration_email_context_probe TO clear_tenant_context_runtime_test'
+      );
+      await transaction.$executeRawUnsafe('ALTER TABLE pg_temp.public_registration_email_context_probe ENABLE ROW LEVEL SECURITY');
+      await transaction.$executeRawUnsafe('ALTER TABLE pg_temp.public_registration_email_context_probe FORCE ROW LEVEL SECURITY');
+      await transaction.$executeRawUnsafe(
+        "CREATE POLICY public_registration_email_context_probe_isolation ON pg_temp.public_registration_email_context_probe USING (admin_email = NULLIF(current_setting('app.current_public_organization_registration_email', true), '')) WITH CHECK (admin_email = NULLIF(current_setting('app.current_public_organization_registration_email', true), ''))"
       );
 
       await transaction.$executeRawUnsafe(
@@ -244,6 +265,55 @@ test('transaction-local organization context enforces synthetic RLS and clears o
       'Missing public-registration context must expose no rows under the synthetic RLS policy.');
     assert.ok(unscopedRegistration.registrationId === null || unscopedRegistration.registrationId === '',
       'Public-registration context must not leak to the next pooled transaction.');
+
+    const readForPublicRegistrationEmail = async adminEmail => withPublicRegistrationEmail(adminEmail, async transaction => {
+      await transaction.$executeRawUnsafe('SET LOCAL ROLE clear_tenant_context_runtime_test');
+      const rows = await transaction.$queryRawUnsafe(
+        'SELECT admin_email, registration_id, send_count FROM pg_temp.public_registration_email_context_probe ORDER BY admin_email'
+      );
+      const [backend] = await transaction.$queryRawUnsafe('SELECT pg_backend_pid() AS backend_pid');
+      return { rows, backendPid: Number(backend.backend_pid) };
+    });
+    const emailA = await readForPublicRegistrationEmail('admin-a@example.invalid');
+    const emailB = await readForPublicRegistrationEmail('admin-b@example.invalid');
+    assert.deepEqual(emailA.rows.map(row => row.registration_id), ['registration-a']);
+    assert.deepEqual(emailB.rows.map(row => row.registration_id), ['registration-b']);
+    assert.equal(emailA.backendPid, emailB.backendPid,
+      'Email-scoped registration lookup must isolate addresses on a reused pooled backend.');
+
+    await withPublicRegistrationEmail('admin-a@example.invalid', async transaction => {
+      await transaction.$executeRawUnsafe('SET LOCAL ROLE clear_tenant_context_runtime_test');
+      const updated = await transaction.$executeRawUnsafe(
+        'UPDATE pg_temp.public_registration_email_context_probe SET send_count = send_count + 1 WHERE admin_email = $1',
+        'admin-a@example.invalid'
+      );
+      assert.equal(updated, 1, 'An email-scoped registration may update only its own send counter.');
+    });
+
+    await assert.rejects(withPublicRegistrationEmail('admin-a@example.invalid', async transaction => {
+      await transaction.$executeRawUnsafe('SET LOCAL ROLE clear_tenant_context_runtime_test');
+      await transaction.$executeRawUnsafe(
+        'UPDATE pg_temp.public_registration_email_context_probe SET admin_email = $1 WHERE admin_email = $2',
+        'admin-b@example.invalid',
+        'admin-a@example.invalid'
+      );
+    }), /row-level security/i, 'An email-scoped registration must not change its identity to another address.');
+
+    const unscopedEmail = await prisma.$transaction(async transaction => {
+      await transaction.$executeRawUnsafe('SET LOCAL ROLE clear_tenant_context_runtime_test');
+      const rows = await transaction.$queryRawUnsafe(
+        'SELECT admin_email FROM pg_temp.public_registration_email_context_probe ORDER BY admin_email'
+      );
+      const [setting] = await transaction.$queryRawUnsafe(
+        'SELECT current_setting($1, true) AS admin_email',
+        TENANT_CONTEXT_SETTING_NAMES.publicOrganizationRegistrationEmail
+      );
+      return { rows, adminEmail: setting.admin_email };
+    });
+    assert.deepEqual(unscopedEmail.rows, [],
+      'Missing public registration email context must expose no rows under the synthetic RLS policy.');
+    assert.ok(unscopedEmail.adminEmail === null || unscopedEmail.adminEmail === '',
+      'Public registration email context must not leak to the next pooled transaction.');
 
     const readForPublicRegistrationChallenge = async registrationId => withPublicRegistrationChallenge(registrationId, async transaction => {
       await transaction.$executeRawUnsafe('SET LOCAL ROLE clear_tenant_context_runtime_test');
