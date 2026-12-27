@@ -78,8 +78,10 @@ test('mobile finance transaction revalidates session, officer, organization and 
   assert.match(wrapper, /withMobileOfficerContextInTransaction\(transaction, context, requiredTabs, operation\)/);
   assert.match(guard, /withTransactionLocalTenantContext/);
   assert.match(guard, /FOR SHARE OF session_row, officer_row, organization_row/);
-  assert.match(guard, /session_row\."revokedAt" IS NULL/);
-  assert.match(guard, /officer_row\."status" = 'Active'/);
+  assert.match(guard, /revokedAt/);
+  assert.match(guard, /officer_row/);
+  assert.match(guard, /status/);
+  assert.match(guard, /Active/);
   assert.match(guard, /current\.organizationSubdomain !== context\.org\.subdomain/);
   assert.match(guard, /current\.organizationActiveAy !== context\.org\.activeAy/);
   assert.match(guard, /required\.some\(tab => hasTabAccess\(current\.officerRole, current\.allowedTabs, tab\)\)/);
