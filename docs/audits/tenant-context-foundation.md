@@ -67,3 +67,9 @@ No RLS policy, Production migration or row write, role/grant/ownership change, N
 - The public capability is deliberately not a tenant-user authentication claim. It is a route-specific public submission path; do not treat it as permission for arbitrary public reads/writes. Production RLS policies and restricted runtime-role grants must separately enforce table/action-specific access before any enforcement rollout.
 - Added a source regression test to keep the canonical roster lookup, stored identity fields, public authority and organization revalidation inside that same transaction.
 - This remains a draft source/CI migration tranche. No Production database, CLEAR Neon, RLS policy, runtime grant/role, environment/secret, Vercel deployment, restore or provider operation was performed.
+
+## 2026-12-27 — Correct bootstrap regression expectations after session-context refactor
+
+- Exact-head CLEAR builds showed the bootstrap-admin regression suite still asserted the older inline helper names and expected the global mobile bearer-session layer to call the web-session verifier directly.
+- The current policy is implemented through the dedicated `matchesConfiguredBootstrapEmail` / `isBootstrapAdminEnabled` policy helpers. Web and Entity Portal privileged paths use `verifyGlobalAdminSession`; the global mobile bearer path verifies the exact persisted mobile-session and GlobalSuperAdmin rows inside `withGlobalAdminContextTransaction`, including session-version equality and bootstrap policy revalidation.
+- Updated the bootstrap regression test to assert those actual enforcement points and preserve the reserved-email/no-tenant-fallback checks. This changes the test contract only; it does not turn off the bootstrap switch or provision a replacement Global Admin.
