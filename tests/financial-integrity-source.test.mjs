@@ -9,10 +9,12 @@ const cashierCore = () => read('lib/financial/authorized-payment.ts');
 test('web cashier retains authorization before delegating to shared posting core', () => {
   const webAction = read('app/department/[department]/(protected)/collections/actions.ts');
   assert.match(webAction, /await requireTabAccess\("tab-payment", cleanDepartment\)/);
-  assert.match(webAction, /return postAuthorizedPayment\(cleanDepartment, data, officer\)/);
+  assert.match(webAction, /return postAuthorizedPayment\(cleanDepartment, data, officer, \{/);
+  assert.match(webAction, /id: String\(officer\.organizationId\)/);
+  assert.match(webAction, /subdomain: cleanDepartment/);
   const mobileRoute = read('app/api/mobile/orgs/[org]/payments/route.ts');
   assert.match(mobileRoute, /requireMobileOfficer\(req, slug, 'tab-payment'\)/);
-  assert.match(mobileRoute, /postAuthorizedPayment\(org\.subdomain/);
+  assert.match(mobileRoute, /postAuthorizedPayment\(org\.subdomain[\s\S]*?officer, \{ id: org\.id, subdomain: org\.subdomain \}\)/);
 });
 
 test('both posting paths allocate receipts on the server', () => {
@@ -130,4 +132,58 @@ test('remittance retry verifies original live receipt', () => {
   const source = read('app/department/[department]/(protected)/remittances/actions.ts');
   assert.ok(source.includes('String(remit.status || "").toUpperCase() === "VERIFIED"'));
   assert.ok(source.includes('if (!prior) throw new Error('));
+});
+
+
+test('financial transactions install tenant context and revalidate authority on each attempt', () => {
+  const source = read('lib/financial-transaction.ts');
+  assert.ok(source.includes('TENANT_CONTEXT_SETTING_NAMES.organization'));
+  assert.ok(source.includes('withTransactionLocalTenantContext'));
+  assert.ok(source.includes('await revalidateFinancialAuthority(contextualTx, tenantContext)'));
+  assert.ok(source.includes('TransactionIsolationLevel.Serializable'));
+  assert.ok(source.includes('P2034'));
+  assert.ok(source.includes('hasTabAccess(officer.role, officer.allowedTabs, authority.requiredTab)'));
+  assert.ok(source.includes('lockOrganizationAuthorityRow'));
+  assert.ok(source.includes('lockTenantUserAuthorityRow'));
+  assert.ok(source.includes('lockGlobalSuperAdminAuthorityRow'));
+  const globalAuthority = source.indexOf('if (authority.kind === "global-admin")');
+  const globalAdminLock = source.indexOf('lockGlobalSuperAdminAuthorityRow', globalAuthority);
+  const globalOrganizationLock = source.indexOf('lockOrganizationAuthorityRow', globalAuthority);
+  assert.ok(globalAuthority >= 0 && globalAdminLock > globalAuthority && globalOrganizationLock > globalAdminLock,
+    'Global Admin lock order must be GlobalSuperAdmin then Organization.');
+  const ordinaryAuthority = source.indexOf('// Ordinary tenant and public authority');
+  const tenantOrganizationLock = source.indexOf('lockOrganizationAuthorityRow', ordinaryAuthority);
+  const tenantUserLock = source.indexOf('lockTenantUserAuthorityRow', ordinaryAuthority);
+  assert.ok(ordinaryAuthority >= 0 && tenantOrganizationLock > ordinaryAuthority &&
+    tenantUserLock > tenantOrganizationLock,
+    'Tenant lock order must remain Organization then TenantUser.');
+  const locks = read('lib/tenant-principal-lock.ts');
+  assert.ok(locks.includes('FOR SHARE'));
+});
+
+test('financial posting, remittance decisions, public submissions, and voids supply explicit authority', () => {
+  const payment = read('lib/financial/authorized-payment.ts');
+  const remittances = read('app/department/[department]/(protected)/remittances/actions.ts');
+  const voids = read('app/department/[department]/(protected)/void/actions.ts');
+  assert.ok(payment.includes('financialTenantContextForOfficer(org.id, officer, "tab-payment")'));
+  assert.ok(remittances.includes('financialTenantContextForOfficer(org.id, officer, "tab-remittances")'));
+  assert.ok(remittances.includes('authority: { kind: "public" }'));
+  assert.ok(voids.includes('financialTenantContextForOfficer(organization.id, officer, "tab-void")'));
+});
+
+
+test('public remittance submission revalidates scalar student ownership in the tenant write transaction', () => {
+  const source = read('app/department/[department]/(protected)/remittances/actions.ts');
+  const start = source.indexOf('export async function submitOnlineRemittance(');
+  const end = source.indexOf('export async function submitOnlineRemittanceDirect(', start);
+  assert.ok(start >= 0 && end > start, 'public submission function boundaries must be present');
+  const submit = source.slice(start, end);
+  const lookup = submit.indexOf('const student = await tx.student.findFirst(');
+  const insert = submit.indexOf('await tx.onlineRemittance.create(');
+  assert.ok(lookup >= 0 && insert > lookup, 'student lookup must precede the remittance insert in the same transaction');
+  assert.ok(!submit.includes('prisma.student.findFirst('), 'student ownership must not be trusted from a pre-transaction root query');
+  assert.match(submit, /where:\s*\{\s*organizationId: orgId,[\s\S]*?studentId:\s*\{ equals: targetStudentId, mode: 'insensitive' \}/);
+  assert.ok(submit.includes('studentId: student.studentId'));
+  assert.ok(submit.includes('studentName: student.fullName'));
+  assert.ok(submit.includes('registered student ${student.studentId}'));
 });

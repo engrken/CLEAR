@@ -1,13 +1,13 @@
 // /lib/mobile/session.ts
 //
-// Bearer-token sessions for the mobile app. The token is 32 random bytes; only
-// its SHA-256 hash is stored (MobileSession.tokenHash). Each request re-checks
-// the officer's status, role and tabs, so deactivating or demoting an officer
-// takes effect immediately. A token only works for the org it was issued in.
+// Mobile bearer sessions are bootstrapped only by their one-time token hash.
+// After that narrow lookup, the session, tenant officer, organization, role and
+// tab grant are revalidated within an organization-context transaction.
 
 import crypto from 'node:crypto';
-import type { Organization, TenantUser } from '@prisma/client';
+import type { Organization, Prisma, TenantUser } from '@prisma/client';
 import { prisma } from '@/lib/prisma';
+import { withOrganizationContextTransaction } from '@/lib/tenant-context';
 import { hasTabAccess, isOrganizationActive, normalizeDepartmentSlug } from '@/lib/roles';
 import { ApiFailure } from '@/lib/mobile/http';
 
@@ -23,17 +23,32 @@ function bearerToken(req: Request): string | null {
 }
 
 export async function createMobileSession(user: TenantUser, org: Organization, userAgent: string | null) {
+  if (user.organizationId !== org.id) {
+    throw new ApiFailure(403, 'forbidden', 'Officer organization membership is inconsistent.');
+  }
   const token = 'clr_' + crypto.randomBytes(32).toString('base64url');
   const expiresAt = new Date(Date.now() + MOBILE_SESSION_DAYS * 24 * 60 * 60 * 1000);
-  await prisma.mobileSession.create({
-    data: {
-      id: crypto.randomUUID(),
-      tokenHash: hashToken(token),
-      tenantUserId: user.id,
-      organizationId: org.id,
-      expiresAt,
-      userAgent: userAgent ? userAgent.slice(0, 200) : null,
-    },
+  await withOrganizationContextTransaction(org.id, async tx => {
+    const [currentOrg, currentUser] = await Promise.all([
+      tx.organization.findUnique({ where: { id: org.id }, select: { id: true, status: true } }),
+      tx.tenantUser.findFirst({
+        where: { id: user.id, organizationId: org.id, status: 'Active' },
+        select: { id: true },
+      }),
+    ]);
+    if (!currentOrg || !isOrganizationActive(currentOrg) || !currentUser) {
+      throw new ApiFailure(403, 'forbidden', 'Active organization membership is required to create a mobile session.');
+    }
+    await tx.mobileSession.create({
+      data: {
+        id: crypto.randomUUID(),
+        tokenHash: hashToken(token),
+        tenantUserId: user.id,
+        organizationId: org.id,
+        expiresAt,
+        userAgent: userAgent ? userAgent.slice(0, 200) : null,
+      },
+    });
   });
   return { token, expiresAt };
 }
@@ -44,59 +59,189 @@ export type MobileOfficerContext = {
   session: { id: string; expiresAt: Date };
 };
 
-const SESSION_ENDED = 'Your session has ended. Sign in again.';
+/**
+ * Run tenant-owned mobile API data work only after revalidating the exact
+ * bearer-session row, officer membership, organization lifecycle and tab grant
+ * in the same transaction as the protected reads/writes. The joined rows are
+ * held FOR SHARE through commit so revocation/status changes have a clear
+ * ordering against an in-flight request.
+ */
+export function withMobileOfficerContextTransaction<TResult>(
+  context: MobileOfficerContext,
+  requiredTabs: string | string[] | null,
+  operation: (transaction: Prisma.TransactionClient) => Promise<TResult>
+): Promise<TResult> {
+  if (!context?.session?.id || !context.officer?.id || !context.org?.id ||
+      !context.org?.subdomain) {
+    throw new ApiFailure(401, 'unauthorized', SESSION_ENDED);
+  }
 
-/** Resolves the bearer token to an active session, or null when there is none. */
-async function loadSession(req: Request) {
-  const token = bearerToken(req);
-  if (!token) return null;
-  const session = await prisma.mobileSession.findUnique({
-    where: { tokenHash: hashToken(token) },
-    include: { TenantUser: true, Organization: true },
+  return withOrganizationContextTransaction(context.org.id, async transaction => {
+    const rows = await transaction.$queryRaw<Array<{
+      officerRole: string;
+      allowedTabs: string;
+      organizationStatus: string;
+      organizationSubdomain: string;
+      organizationActiveAy: string;
+      organizationActiveTerm: string;
+    }>>`
+      SELECT
+        officer_row."role" AS "officerRole",
+        officer_row."allowedTabs" AS "allowedTabs",
+        organization_row."status" AS "organizationStatus",
+        organization_row."subdomain" AS "organizationSubdomain",
+        organization_row."activeAy" AS "organizationActiveAy",
+        organization_row."activeTerm" AS "organizationActiveTerm"
+      FROM "MobileSession" AS session_row
+      INNER JOIN "TenantUser" AS officer_row
+        ON officer_row."id" = session_row."tenantUserId"
+       AND officer_row."organizationId" = session_row."organizationId"
+      INNER JOIN "Organization" AS organization_row
+        ON organization_row."id" = session_row."organizationId"
+      WHERE session_row."id" = ${context.session.id}
+        AND session_row."tenantUserId" = ${context.officer.id}
+        AND session_row."organizationId" = ${context.org.id}
+        AND session_row."revokedAt" IS NULL
+        AND session_row."expiresAt" > CURRENT_TIMESTAMP
+        AND officer_row."status" = 'Active'
+      FOR SHARE OF session_row, officer_row, organization_row
+    `;
+
+    const current = rows[0];
+    if (rows.length !== 1 || !current) {
+      throw new ApiFailure(401, 'unauthorized', SESSION_ENDED);
+    }
+    if (!isOrganizationActive({ status: current.organizationStatus }) ||
+        current.organizationSubdomain !== context.org.subdomain) {
+      throw new ApiFailure(403, 'forbidden', 'This department is no longer active or no longer matches the signed-in organization.');
+    }
+    if (current.organizationActiveAy !== context.org.activeAy ||
+        current.organizationActiveTerm !== context.org.activeTerm) {
+      throw new ApiFailure(409, 'conflict', 'The active academic period changed. Refresh the finance review.');
+    }
+
+    const required = requiredTabs === null
+      ? []
+      : Array.isArray(requiredTabs) ? requiredTabs : [requiredTabs];
+    if (required.length > 0 &&
+        !required.some(tab => hasTabAccess(current.officerRole, current.allowedTabs, tab))) {
+      throw new ApiFailure(403, 'forbidden', 'Your role no longer has access to this.');
+    }
+
+    return operation(transaction);
   });
-  if (!session || session.revokedAt || session.expiresAt <= new Date()) return null;
-  return session;
 }
 
+type MobileOfficerResolution =
+  | { ok: true; context: MobileOfficerContext }
+  | { ok: false; status: 401 | 403; code: 'unauthorized' | 'forbidden'; message: string };
+
+const SESSION_ENDED = 'Your session has ended. Sign in again.';
+
 /**
- * Requires a valid officer token for the org in the path. `tabs` lists the
- * permission tabs that grant access (any one is enough); null = any officer.
+ * The token-hash lookup is a deliberately narrow bootstrap operation: it only
+ * obtains the candidate organization and session IDs. Every tenant relation
+ * and permission is then re-read under app.current_organization_id.
+ *
+ * RLS rollout must give this bootstrap lookup only the minimum SELECT needed
+ * for token-hash authentication; it must not expose general tenant sessions.
  */
 export async function requireMobileOfficer(
   req: Request,
   orgSlug: string,
   tabs: string | string[] | null
 ): Promise<MobileOfficerContext> {
-  const session = await loadSession(req);
-  if (!session) throw new ApiFailure(401, 'unauthorized', SESSION_ENDED);
+  const token = bearerToken(req);
+  if (!token) throw new ApiFailure(401, 'unauthorized', SESSION_ENDED);
 
-  const { TenantUser: officer, Organization: org } = session;
-  if (officer.organizationId !== org.id || session.organizationId !== org.id || session.tenantUserId !== officer.id) {
-    throw new ApiFailure(403, 'forbidden', 'Session tenant membership is inconsistent.');
-  }
-  if (officer.status !== 'Active') {
-    await prisma.mobileSession.update({ where: { id: session.id }, data: { revokedAt: new Date() } });
-    throw new ApiFailure(401, 'unauthorized', 'This officer account is no longer active.');
-  }
-  if (!isOrganizationActive(org)) {
-    throw new ApiFailure(403, 'forbidden', `This department is currently ${String(org.status).toLowerCase()} in CLEAR.`);
-  }
-  if (org.subdomain !== normalizeDepartmentSlug(orgSlug)) {
-    throw new ApiFailure(403, 'forbidden', 'This sign-in is for a different department.');
-  }
-
-  const required = tabs === null ? [] : Array.isArray(tabs) ? tabs : [tabs];
-  if (required.length > 0 && !required.some((t) => hasTabAccess(officer.role, officer.allowedTabs, t))) {
-    throw new ApiFailure(403, 'forbidden', 'Your role does not have access to this.');
+  const tokenHash = hashToken(token);
+  const bootstrap = await prisma.mobileSession.findUnique({
+    where: { tokenHash },
+    select: {
+      id: true,
+      organizationId: true,
+      tenantUserId: true,
+      revokedAt: true,
+      expiresAt: true,
+    },
+  });
+  if (!bootstrap || bootstrap.revokedAt || bootstrap.expiresAt <= new Date()) {
+    throw new ApiFailure(401, 'unauthorized', SESSION_ENDED);
   }
 
-  if (Date.now() - session.lastUsedAt.getTime() > TOUCH_INTERVAL_MS) {
-    prisma.mobileSession
-      .update({ where: { id: session.id }, data: { lastUsedAt: new Date() } })
-      .catch(() => {});
-  }
+  const resolution = await withOrganizationContextTransaction(
+    bootstrap.organizationId,
+    async (tx): Promise<MobileOfficerResolution> => {
+      const session = await tx.mobileSession.findFirst({
+        where: {
+          id: bootstrap.id,
+          tokenHash,
+          organizationId: bootstrap.organizationId,
+          tenantUserId: bootstrap.tenantUserId,
+        },
+        include: { TenantUser: true, Organization: true },
+      });
+      if (!session || session.revokedAt || session.expiresAt <= new Date()) {
+        return { ok: false, status: 401, code: 'unauthorized', message: SESSION_ENDED };
+      }
 
-  return { officer, org, session: { id: session.id, expiresAt: session.expiresAt } };
+      const { TenantUser: officer, Organization: org } = session;
+      if (officer.organizationId !== org.id || session.organizationId !== org.id ||
+          session.tenantUserId !== officer.id || officer.id !== bootstrap.tenantUserId) {
+        return {
+          ok: false, status: 403, code: 'forbidden',
+          message: 'Session tenant membership is inconsistent.',
+        };
+      }
+      if (officer.status !== 'Active') {
+        await tx.mobileSession.updateMany({
+          where: { id: session.id, organizationId: org.id, revokedAt: null },
+          data: { revokedAt: new Date() },
+        });
+        return {
+          ok: false, status: 401, code: 'unauthorized',
+          message: 'This officer account is no longer active.',
+        };
+      }
+      if (!isOrganizationActive(org)) {
+        return {
+          ok: false, status: 403, code: 'forbidden',
+          message: `This department is currently ${String(org.status).toLowerCase()} in CLEAR.`,
+        };
+      }
+      if (org.subdomain !== normalizeDepartmentSlug(orgSlug)) {
+        return {
+          ok: false, status: 403, code: 'forbidden',
+          message: 'This sign-in is for a different department.',
+        };
+      }
+
+      const required = tabs === null ? [] : Array.isArray(tabs) ? tabs : [tabs];
+      if (required.length > 0 && !required.some(tab => hasTabAccess(officer.role, officer.allowedTabs, tab))) {
+        return {
+          ok: false, status: 403, code: 'forbidden',
+          message: 'Your role does not have access to this.',
+        };
+      }
+
+      if (Date.now() - session.lastUsedAt.getTime() > TOUCH_INTERVAL_MS) {
+        await tx.mobileSession.updateMany({
+          where: { id: session.id, organizationId: org.id, revokedAt: null },
+          data: { lastUsedAt: new Date() },
+        });
+      }
+
+      return {
+        ok: true,
+        context: { officer, org, session: { id: session.id, expiresAt: session.expiresAt } },
+      };
+    }
+  );
+
+  if (!resolution.ok) {
+    throw new ApiFailure(resolution.status, resolution.code, resolution.message);
+  }
+  return resolution.context;
 }
 
 /** Like requireMobileOfficer but returns null instead of failing (for public endpoints). */
@@ -108,6 +253,21 @@ export async function optionalMobileOfficer(req: Request, orgSlug: string, tab: 
   }
 }
 
-export async function revokeMobileSession(sessionId: string) {
-  await prisma.mobileSession.update({ where: { id: sessionId }, data: { revokedAt: new Date() } });
+export async function revokeMobileSession(
+  sessionId: string,
+  organizationId: string,
+  tenantUserId: string
+) {
+  return withOrganizationContextTransaction(organizationId, async tx => {
+    const changed = await tx.mobileSession.updateMany({
+      where: {
+        id: sessionId,
+        organizationId,
+        tenantUserId,
+        revokedAt: null,
+      },
+      data: { revokedAt: new Date() },
+    });
+    if (changed.count !== 1) throw new ApiFailure(404, 'not_found', 'Mobile session not found.');
+  });
 }

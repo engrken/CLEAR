@@ -12,9 +12,18 @@ test('additive mobile finance endpoint requires tenant/role before reading recor
     penalties: 'tab-penalties', advances: 'tab-advances',
     liquidations: 'tab-audit', collections: 'tab-payment',
   })) assert.ok(source.includes(kind + ": '" + grant + "'"));
-  for (const op of ['prisma.penalty.findMany','prisma.cashAdvance.findMany',
-    'prisma.audit.findMany','prisma.collection.findMany'])
-    assert.ok(source.indexOf(op) > gate, op + ' must follow authorization');
+  const scopedTransaction = source.indexOf(
+    'return withMobileOfficerContextTransaction(mobileContext, PERMISSION[mode], async tx => {'
+  );
+  assert.ok(scopedTransaction > gate, 'financial reads must use the verified tenant transaction');
+  for (const op of ['tx.penalty.findMany','tx.cashAdvance.findMany',
+    'tx.audit.findMany','tx.collection.findMany'])
+    assert.ok(source.indexOf(op) > scopedTransaction, op + ' must use the revalidated transaction client');
+  for (const modelQuery of [
+    'prisma.penalty.', 'prisma.cashAdvance.', 'prisma.audit.', 'prisma.collection.',
+  ]) {
+    assert.ok(!source.includes(modelQuery), modelQuery + ' must not use the unscoped root client');
+  }
   assert.match(source, /organizationId: org\.id, academicYear: org\.activeAy, term: org\.activeTerm/);
   assert.match(source, /PAGE_LIMIT = 40/);
   assert.match(source, /return \{/);

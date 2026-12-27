@@ -4,7 +4,7 @@ import 'server-only';
 import crypto from 'node:crypto';
 import { cookies, headers } from 'next/headers';
 import { maintenanceForTenant } from '@/lib/maintenance/service';
-import { prisma } from '@/lib/prisma';
+import { financialTenantContextForMember, withFinancialContextTransaction } from '@/lib/financial-transaction';
 import { isReservedGlobalAdminEmail, verifyGlobalAdminSession } from '@/lib/super-admin';
 
 const SESSION_TTL_MS = 24 * 60 * 60 * 1000;
@@ -32,6 +32,8 @@ export type EntityAdminContext = {
   subdomain: string | null;
   schoolGroup: string | null;
   tier: string | null;
+  globalAdminId?: string;
+  globalAdminVersion?: number;
 };
 
 function getSigningSecret(): string {
@@ -225,6 +227,8 @@ export async function getAuthenticatedEntityAdmin():
         subdomain: null,
         schoolGroup: null,
         tier: null,
+        globalAdminId: permitted.id,
+        globalAdminVersion: permitted.sessionVersion,
       };
     }
 
@@ -237,7 +241,7 @@ export async function getAuthenticatedEntityAdmin():
       return null;
     }
 
-    const user = await prisma.tenantUser.findFirst({
+    const user = await withFinancialContextTransaction(tx => tx.tenantUser.findFirst({
       where: {
         id: claims.tenantUserId,
         organizationId: claims.organizationId,
@@ -264,7 +268,7 @@ export async function getAuthenticatedEntityAdmin():
           },
         },
       },
-    });
+    }), financialTenantContextForMember(claims.organizationId, { id: claims.tenantUserId }));
 
     if (!user || !['admin', 'administrator'].includes(
       String(user.role).trim().toLowerCase()

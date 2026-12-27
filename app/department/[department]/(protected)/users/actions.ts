@@ -4,6 +4,8 @@
 
 import { randomBytes } from 'node:crypto';
 import { auth } from '@/auth';
+import type { Prisma } from '@prisma/client';
+import { financialTenantContextForOfficer, withFinancialContextTransaction } from '@/lib/financial-transaction';
 import { prisma } from '@/lib/prisma';
 import { revalidatePath } from 'next/cache';
 import {
@@ -130,9 +132,9 @@ export async function requireTabAccess(
 // A department must always retain at least one ACTIVE administrator. Keep this
 // check inside a transaction before destructive status/role changes in production.
 const isAdmin = (role: unknown) => ['admin', 'administrator', 'master'].includes(String(role || '').trim().toLowerCase());
-async function preventLastAdminRemoval(organizationId: string, targetId: string, oldRole: string, oldStatus: string, nextRole: string, nextStatus: string) {
+async function preventLastAdminRemoval(tx: Pick<Prisma.TransactionClient, 'tenantUser'>, organizationId: string, targetId: string, oldRole: string, oldStatus: string, nextRole: string, nextStatus: string) {
   if (!(isAdmin(oldRole) && oldStatus === 'Active') || (isAdmin(nextRole) && nextStatus === 'Active')) return;
-  const otherActiveAdmins = await prisma.tenantUser.count({
+  const otherActiveAdmins = await tx.tenantUser.count({
     where: { organizationId, status: 'Active', role: { in: ['admin', 'Admin', 'administrator', 'master'] }, NOT: { id: targetId } },
   });
   if (otherActiveAdmins === 0) throw new Error('At least one active organization administrator must remain.');
@@ -190,9 +192,10 @@ export async function saveTenantUser(formData: {
   const tabsToSave = validateAllowedTabs(formData.allowedTabs, role);
   const tabsJsonString = JSON.stringify(tabsToSave);
 
+  const updatingExisting = await withFinancialContextTransaction(async tx => {
   // If updating, the target account MUST belong to this organization.
   const targetUser = targetId
-    ? await prisma.tenantUser.findFirst({
+    ? await tx.tenantUser.findFirst({
         where: {
           id: targetId,
           organizationId,
@@ -213,7 +216,7 @@ export async function saveTenantUser(formData: {
   }
 
   if (targetUser) {
-    await preventLastAdminRemoval(organizationId, targetUser.id, targetUser.role, targetUser.status, role, status);
+    await preventLastAdminRemoval(tx, organizationId, targetUser.id, targetUser.role, targetUser.status, role, status);
     // Administrators may edit their own profile but cannot deactivate,
     // block, or demote their currently authenticated account.
     if (await isActingOnOwnAccount(targetUser) &&
@@ -223,7 +226,7 @@ export async function saveTenantUser(formData: {
   }
 
   // Check username and email uniqueness within this organization only.
-  const existingUsers = await prisma.tenantUser.findMany({
+  const existingUsers = await tx.tenantUser.findMany({
     where: { organizationId },
     select: {
       id: true,
@@ -256,7 +259,7 @@ export async function saveTenantUser(formData: {
 
   if (targetUser) {
     // Include organizationId in the write as an additional tenant boundary.
-    const result = await prisma.tenantUser.updateMany({
+    const result = await tx.tenantUser.updateMany({
       where: {
         id: targetUser.id,
         organizationId,
@@ -286,7 +289,7 @@ export async function saveTenantUser(formData: {
       suppliedUserId ||
       `USR-${randomBytes(5).toString('hex').toUpperCase()}`;
 
-    await prisma.tenantUser.create({
+    await tx.tenantUser.create({
       data: {
         organizationId,
         userId: generatedUserId,
@@ -300,12 +303,15 @@ export async function saveTenantUser(formData: {
     });
   }
 
-  await prisma.systemLog.create({ data: { organizationId, user: String((await auth())?.user?.email || 'Admin'), action: targetUser ? 'UPDATE_TENANT_USER' : 'CREATE_TENANT_USER', details: `${email}: role=${role}, status=${status}` } });
+  await tx.systemLog.create({ data: { organizationId, user: String((await auth())?.user?.email || 'Admin'), action: targetUser ? 'UPDATE_TENANT_USER' : 'CREATE_TENANT_USER', details: `${email}: role=${role}, status=${status}` } });
+
+    return Boolean(targetUser);  }, financialTenantContextForOfficer(organizationId, access, "tab-users"));
+
   revalidatePath(`/department/${department}/users`);
 
   return {
     success: true,
-    message: targetUser
+    message: updatingExisting
       ? 'User record updated successfully.'
       : 'User record created successfully.',
   };
@@ -333,8 +339,9 @@ export async function updateUserAccountStatus(
 
   const status = normalizeUserStatus(newStatus);
 
+  await withFinancialContextTransaction(async tx => {
   // Never look up a target account globally by ID alone.
-  const targetUser = await prisma.tenantUser.findFirst({
+  const targetUser = await tx.tenantUser.findFirst({
     where: {
       id: cleanUserId,
       organizationId,
@@ -354,12 +361,12 @@ export async function updateUserAccountStatus(
     );
   }
 
-  await preventLastAdminRemoval(organizationId, targetUser.id, targetUser.role, targetUser.status, targetUser.role, status);
+  await preventLastAdminRemoval(tx, organizationId, targetUser.id, targetUser.role, targetUser.status, targetUser.role, status);
   if (status !== 'Active' && await isActingOnOwnAccount(targetUser)) {
     throw new Error('You cannot deactivate or block your currently signed-in account.');
   }
 
-  const result = await prisma.tenantUser.updateMany({
+  const result = await tx.tenantUser.updateMany({
     where: {
       id: targetUser.id,
       organizationId,
@@ -379,7 +386,9 @@ export async function updateUserAccountStatus(
     );
   }
 
-  await prisma.systemLog.create({ data: { organizationId, user: String((await auth())?.user?.email || 'Admin'), action: 'UPDATE_TENANT_USER_STATUS', details: `${targetUser.email} => ${status}` } });
+  await tx.systemLog.create({ data: { organizationId, user: String((await auth())?.user?.email || 'Admin'), action: 'UPDATE_TENANT_USER_STATUS', details: `${targetUser.email} => ${status}` } });
+  }, financialTenantContextForOfficer(organizationId, access, "tab-users"));
+
   revalidatePath(`/department/${cleanDepartment}/users`);
 
   return {
@@ -407,8 +416,9 @@ export async function deleteTenantUser(
     throw new Error('User ID is required.');
   }
 
+  await withFinancialContextTransaction(async tx => {
   // Look up the target only within the authenticated administrator's tenant.
-  const targetUser = await prisma.tenantUser.findFirst({
+  const targetUser = await tx.tenantUser.findFirst({
     where: {
       id: cleanUserId,
       organizationId,
@@ -425,12 +435,12 @@ export async function deleteTenantUser(
     );
   }
 
-  await preventLastAdminRemoval(organizationId, targetUser.id, targetUser.role, targetUser.status, 'viewer', 'Inactive');
+  await preventLastAdminRemoval(tx, organizationId, targetUser.id, targetUser.role, targetUser.status, 'viewer', 'Inactive');
   if (await isActingOnOwnAccount(targetUser)) {
     throw new Error('You cannot delete your currently signed-in account.');
   }
 
-  const result = await prisma.tenantUser.deleteMany({
+  const result = await tx.tenantUser.deleteMany({
     where: {
       id: targetUser.id,
       organizationId,
@@ -443,7 +453,9 @@ export async function deleteTenantUser(
     );
   }
 
-  await prisma.systemLog.create({ data: { organizationId, user: String((await auth())?.user?.email || 'Admin'), action: 'DELETE_TENANT_USER', details: `${targetUser.email}: ${targetUser.fullName}` } });
+  await tx.systemLog.create({ data: { organizationId, user: String((await auth())?.user?.email || 'Admin'), action: 'DELETE_TENANT_USER', details: `${targetUser.email}: ${targetUser.fullName}` } });
+  }, financialTenantContextForOfficer(organizationId, access, "tab-users"));
+
   revalidatePath(`/department/${cleanDepartment}/users`);
 
   return {

@@ -3,6 +3,7 @@ import { isValidClearAccountingDate, parseClearAccountingDate } from "@/lib/clea
 import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { requireTabAccess } from "@/lib/permissions";
+import { financialTenantContextForOfficer, withFinancialContextTransaction } from "@/lib/financial-transaction";
 import { revalidatePath } from "next/cache";
 import { listHistoricalDebts } from "@/lib/student-arrears";
 import { assertAcademicPeriod } from "@/lib/academic-period-guard";
@@ -44,7 +45,7 @@ export async function recordHistoricalArrearPayment(department: string, data: Ar
   let result: { remaining: number; receipt: string } | null = null;
   for (let attempt = 0; attempt < 3; attempt++) {
     try {
-      result = await prisma.$transaction(async tx => {
+      result = await withFinancialContextTransaction(async tx => {
         await assertAcademicPeriod(tx, org.id, data.ay, data.term);
         const ledger = await getPeriodLedger(tx, org.id, data.ay, data.term);
         if (ledger.activeRollover) throw new Error("Current period is closed.");
@@ -192,7 +193,11 @@ export async function recordHistoricalArrearPayment(department: string, data: Ar
           action: "RECEIVE_HISTORICAL_ARREAR", details: `OR ${orNumber}; student ${student.studentId}; historical ${due.obligationType} ${due.obligationId} from ${due.originTerm} (${due.originAY}); amount ₱${(amountCents / 100).toFixed(2)} allocated to ${fund}; new ${data.term} (${data.ay}); remaining ₱${((dueCents - amountCents) / 100).toFixed(2)}.` } });
         await enqueuePaymentReceipt(tx, { organizationId: org.id, orNumber, officerName: actor, officerEmail: String(user.email || ""), source: "HISTORICAL_ARREAR" });
         return { receipt: orNumber, remaining: (dueCents - amountCents) / 100 };
-      }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable, timeout: 20000 });
+      }, financialTenantContextForOfficer(org.id, user, "tab-payment"), {
+        isolationLevel: Prisma.TransactionIsolationLevel.Serializable,
+        timeoutMs: 20000,
+        maxWaitMs: 2000
+      });
       break;
     } catch (e: any) { if (e?.code === "P2034" && attempt < 2) continue; throw e; }
   }

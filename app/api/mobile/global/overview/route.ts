@@ -1,25 +1,26 @@
 // Read-only global overview. No user provisioning, impersonation or financial writes.
 import { handler, preflight } from '@/lib/mobile/http';
 import { requireGlobalMobileAdmin } from '@/lib/mobile/global-session';
-import { prisma } from '@/lib/prisma';
+import { withGlobalAdminContextTransaction } from '@/lib/tenant-context';
 
 export const GET = handler(async (req: Request) => {
-  await requireGlobalMobileAdmin(req);
-  const [orgs, adminCounts, officerRoles] = await Promise.all([
-    prisma.organization.findMany({
+  const { identity } = await requireGlobalMobileAdmin(req);
+  const principal = { id: identity.id, email: identity.email, sessionVersion: identity.sessionVersion };
+  const [orgs, adminCounts, officerRoles] = await withGlobalAdminContextTransaction(principal, tx => Promise.all([
+    tx.organization.findMany({
       select: {
         id: true, subdomain: true, name: true, type: true, status: true, activeAy: true, activeTerm: true,
         _count: { select: { students: true, tenantUsers: true } },
       },
       orderBy: [{ name: 'asc' }],
     }),
-    prisma.globalSuperAdmin.groupBy({ by: ['status'], _count: { _all: true } }),
-    prisma.tenantUser.groupBy({
+    tx.globalSuperAdmin.groupBy({ by: ['status'], _count: { _all: true } }),
+    tx.tenantUser.groupBy({
       by: ['organizationId', 'role'],
       where: { status: 'Active' },
       _count: { _all: true },
     }),
-  ]);
+  ]));
   return {
     generatedAt: new Date().toISOString(),
     organizations: orgs.map(({ _count, id, ...org }) => ({

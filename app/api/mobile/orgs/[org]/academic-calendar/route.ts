@@ -3,6 +3,7 @@
 // An administrator's module access never substitutes for a server action grant.
 import { Prisma } from '@prisma/client';
 import { prisma } from '@/lib/prisma';
+import { withOrganizationContextTransaction, withOrganizationPrincipalContextInTransaction } from '@/lib/tenant-context';
 import { academicYearStart, isCalendarMode, periodsFor } from '@/lib/academic-periods';
 import { ApiFailure, handler, preflight, readJson } from '@/lib/mobile/http';
 import { requireMobileOfficer } from '@/lib/mobile/session';
@@ -20,11 +21,11 @@ async function admin(req: Request, slug: string) {
 export const GET = handler(async (req, { params }: Ctx) => {
   const { org: slug } = await params;
   const { org } = await admin(req, slug);
-  const rows = await prisma.academicPeriodConfig.findMany({
+  const rows = await withOrganizationContextTransaction(org.id, tx => tx.academicPeriodConfig.findMany({
     where: { organizationId: org.id },
     select: { academicYear: true, mode: true, includeSummer: true, updatedAt: true },
     orderBy: { academicYear: 'desc' }, take: 100,
-  });
+  }));
   return { activeAy: org.activeAy, activeTerm: org.activeTerm,
     configurations: rows.map(row => ({ academicYear: row.academicYear,
       mode: row.mode, includeSummer: row.includeSummer, updatedAt: row.updatedAt.toISOString() })) };
@@ -54,7 +55,9 @@ export const POST = handler(async (req, { params }: Ctx) => {
     throw new ApiFailure(400, 'invalid', 'Refresh calendar before editing.');
   }
   try {
-    return await prisma.$transaction(async tx => {
+    return await prisma.$transaction(async transaction => withOrganizationPrincipalContextInTransaction(transaction, {
+      organizationId: org.id, tenantUserId: officer.id, requiredTab: 'tab-setup'
+    }, async tx => {
       const liveOrg=await tx.organization.findUnique({where:{id:org.id},
         select:{status:true,activeAy:true,activeTerm:true}});
       if (liveOrg?.status !== 'Active') throw new ApiFailure(403,'forbidden','Organization is not active.');
@@ -95,7 +98,7 @@ export const POST = handler(async (req, { params }: Ctx) => {
         details:ay+': '+(previous?.mode ?? 'Legacy')+' => '+body.mode+'; Summer:'+includeSummer,
       }});
       return {success:true};
-    },{isolationLevel:Prisma.TransactionIsolationLevel.Serializable});
+    }),{isolationLevel:Prisma.TransactionIsolationLevel.Serializable});
   } catch (error) {
     if ((error as {code?:string})?.code === 'P2034') {
       throw new ApiFailure(409,'conflict','Concurrent academic settings update. Refresh and retry.');

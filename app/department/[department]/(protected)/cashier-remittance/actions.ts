@@ -5,6 +5,7 @@ import { Prisma } from "@prisma/client";
 import { randomBytes } from "node:crypto";
 import { prisma } from "@/lib/prisma";
 import { requireTabAccess } from "@/lib/permissions";
+import { financialTenantContextForOfficer, withFinancialTransaction, type FinancialTenantContext } from "@/lib/financial-transaction";
 import { revalidatePath } from "next/cache";
 import { getCashierPosition, getPeriodLedger, toCents, fromCents } from "../realign/ledger";
 import { assertOpenCollectionPeriod } from "@/lib/academic-period-guard";
@@ -32,28 +33,30 @@ function refresh(department: string): void {
 async function authorize(department: string, tab: string) {
   const normalized = clean(department).toLowerCase();
   if (!normalized) throw new Error("Department is required.");
-  const officer = await requireTabAccess(tab, normalized);
+  const officerIdentity = await requireTabAccess(tab, normalized);
   const organization = await prisma.organization.findUnique({
     where: { subdomain: normalized },
     select: { id: true },
   });
   if (!organization) throw new Error("Department not found.");
-  return { normalized, orgId: organization.id, officer: actorName(officer), officerEmail: String((officer as any).email || "") };
+  return {
+    normalized,
+    orgId: organization.id,
+    officer: actorName(officerIdentity),
+    officerEmail: String((officerIdentity as any).email || ""),
+    tenantContext: financialTenantContextForOfficer(organization.id, officerIdentity, tab),
+  };
 }
 
-async function transaction<T>(work: (tx: Prisma.TransactionClient) => Promise<T>): Promise<T> {
-  for (let attempt = 0; attempt < 3; attempt++) {
-    try {
-      return await prisma.$transaction(work, {
-        isolationLevel: Prisma.TransactionIsolationLevel.Serializable,
-        timeout: 20000,
-      });
-    } catch (error: any) {
-      if (error?.code === "P2034" && attempt < 2) continue;
-      throw error;
-    }
-  }
-  throw new Error("Transaction conflict. Please retry.");
+async function transaction<T>(
+  work: (tx: Prisma.TransactionClient) => Promise<T>,
+  tenantContext: FinancialTenantContext
+): Promise<T> {
+  return withFinancialTransaction(work, {
+    maxAttempts: 3,
+    timeoutMs: 20000,
+    tenantContext
+  });
 }
 
 export async function recordCashierRemittance(
@@ -70,7 +73,7 @@ export async function recordCashierRemittance(
     term: string;
   }
 ) {
-  const { normalized, orgId, officer, officerEmail } = await authorize(department, "tab-payment");
+  const { normalized, orgId, officer, officerEmail, tenantContext } = await authorize(department, "tab-payment");
   const ay = clean(data.ay);
   const term = clean(data.term);
   const fundSource = clean(data.fundSource);
@@ -166,14 +169,14 @@ export async function recordCashierRemittance(
       details: [{label:"Fund",value:fundSource}, {label:"Cashier reference", value: cashierReceiptNo}],
     });
     return { success: true, remittanceId };
-  });
+  }, tenantContext);
   scheduleDigitalReceiptDispatch(orgId, `cashier:${result.remittanceId}`);
   refresh(normalized);
   return result;
 }
 
 export async function voidCashierRemittance(department: string, id: string) {
-  const { normalized, orgId, officer } = await authorize(department, "tab-void");
+  const { normalized, orgId, officer, tenantContext } = await authorize(department, "tab-void");
   const recordId = clean(id);
   if (!recordId) throw new Error("Record ID is missing.");
 
@@ -217,7 +220,7 @@ export async function voidCashierRemittance(department: string, id: string) {
       },
     });
     return { success: true };
-  });
+  }, tenantContext);
   refresh(normalized);
   return result;
 }

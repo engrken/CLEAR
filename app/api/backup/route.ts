@@ -5,7 +5,8 @@ import { manilaDateInput } from '@/lib/clear-timezone';
 import { NextResponse } from 'next/server';
 import { auth } from '@/auth';
 import { prisma } from '@/lib/prisma';
-import { isReservedGlobalAdminEmail, verifyGlobalAdminSession } from '@/lib/super-admin';
+import { requireOrgAdmin } from '@/lib/permissions';
+import { financialTenantContextForOfficer, withFinancialContextTransaction } from '@/lib/financial-transaction';
 import { encryptClearBackup, MissingBackupKeyError } from '@/lib/backup-security';
 
 export const runtime = 'nodejs';
@@ -19,15 +20,6 @@ export async function GET(req: Request) {
 
     const user = session.user as any;
     const cleanEmail = String(user.email).trim().toLowerCase();
-    const isSuper = Boolean(await verifyGlobalAdminSession({
-      email: user.email,
-      role: (user as any).role,
-      globalAdminId: (user as any).globalAdminId,
-      globalAdminVersion: (user as any).globalAdminVersion,
-    }));
-    if (await isReservedGlobalAdminEmail(cleanEmail) && !isSuper) {
-      return NextResponse.json({ success: false, message: 'Forbidden: Global administrator session is invalid or disabled.' }, { status: 403 });
-    }
 
     const { searchParams } = new URL(req.url);
     let orgId = searchParams.get('orgId');
@@ -54,117 +46,113 @@ export async function GET(req: Request) {
       );
     }
 
-    // =========================================================
-    // 1. TENANT ISOLATION & LIVE DB ROLE RE-VERIFICATION
-    // =========================================================
-    if (!isSuper) {
-      if (user.organizationId && user.organizationId !== orgId) {
-        return NextResponse.json(
-          { success: false, message: 'Forbidden: Cannot export data for another organization' },
-          { status: 403 }
-        );
-      }
-
-      const dbUser = await prisma.tenantUser.findFirst({
-        where: {
-          organizationId: orgId,
-          email: { equals: cleanEmail, mode: 'insensitive' },
-        },
-        select: {
-          id: true,
-          role: true,
-          status: true,
-        },
-      });
-
-      if (!dbUser) {
-        return NextResponse.json(
-          { success: false, message: 'Forbidden: Account is not registered under this organization' },
-          { status: 403 }
-        );
-      }
-
-      if (dbUser.status !== 'Active') {
-        return NextResponse.json(
-          { success: false, message: `Forbidden: Your account status is currently ${dbUser.status}` },
-          { status: 403 }
-        );
-      }
-
-      const normalizedRole = String(dbUser.role || '').trim().toLowerCase();
-      const isDepartmentAdmin = ['admin', 'administrator', 'master'].includes(normalizedRole);
-
-      if (!isDepartmentAdmin) {
-        return NextResponse.json(
-          { success: false, message: 'Forbidden: Only active Department Administrators can export system backups' },
-          { status: 403 }
-        );
-      }
-    }
-
-    // =========================================================
-    // 2. VERIFY ORGANIZATION EXISTS
-    // =========================================================
-    const organization = await prisma.organization.findUnique({
+    // Organization lookup is a narrow registry bootstrap used only to resolve
+    // the target slug. The actual tenant export is reauthorized and read in context.
+    const organizationBootstrap = await prisma.organization.findUnique({
       where: { id: orgId },
+      select: { id: true, subdomain: true },
     });
-
-    if (!organization) {
+    if (!organizationBootstrap) {
       return NextResponse.json({ success: false, message: 'Organization not found' }, { status: 404 });
     }
 
-    // =========================================================
-    // 3. MULTI-TENANT DATA DUMP
-    // =========================================================
-    const [
-      students,
-      enrollments,
-      collections,
-      collectionSetups,
-      collectibles,
-      funds,
-      fundTransfers,
-      realignments,
-      penalties,
-      cashAdvances,
-      audits,
-      expenseItems,
-      onlineRemittances,
-      cashierRemittances,
-      voidTransactions,
-      systemLogs,
-      signatories,
-      tenantUsers
-    ] = await Promise.all([
-      prisma.student.findMany({ where: { organizationId: orgId } }),
-      prisma.enrollment.findMany({ where: { organizationId: orgId } }),
-      prisma.collection.findMany({ where: { organizationId: orgId } }),
-      prisma.collectionSetup.findMany({ where: { organizationId: orgId } }),
-      prisma.collectible.findMany({ where: { organizationId: orgId } }),
-      prisma.fund.findMany({ where: { organizationId: orgId } }),
-      prisma.fundTransfer.findMany({ where: { organizationId: orgId } }),
-      prisma.fundRealignment.findMany({ where: { organizationId: orgId } }),
-      prisma.penalty.findMany({ where: { organizationId: orgId } }),
-      prisma.cashAdvance.findMany({ where: { organizationId: orgId } }),
-      prisma.audit.findMany({ where: { organizationId: orgId } }),
-      prisma.expenseItem.findMany({ where: { organizationId: orgId } }),
-      prisma.onlineRemittance.findMany({ where: { organizationId: orgId } }),
-      prisma.cashierRemittance.findMany({ where: { organizationId: orgId } }),
-      prisma.voidTransaction.findMany({ where: { organizationId: orgId } }),
-      prisma.systemLog.findMany({ where: { organizationId: orgId } }),
-      prisma.signatory.findMany({ where: { organizationId: orgId } }),
-      prisma.tenantUser.findMany({
-        where: { organizationId: orgId },
-        select: {
-          userId: true,
-          fullName: true,
-          username: true,
-          email: true,
-          role: true,
-          status: true,
+    let access: Awaited<ReturnType<typeof requireOrgAdmin>>;
+    try {
+      access = await requireOrgAdmin(organizationBootstrap.subdomain);
+    } catch {
+      return NextResponse.json({ success: false, message: 'Forbidden: active organization administrator or verified Global Super Admin access required.' }, { status: 403 });
+    }
+
+    // Tenant-owned data and the audit record are read/written using one
+    // organization context. Global Super Admin remains a distinct authority.
+    const backupData = await withFinancialContextTransaction(async tx => {
+      const organization = await tx.organization.findUnique({ where: { id: orgId } });
+      if (!organization) throw new Error('Organization not found.');
+
+      const [
+        students,
+        enrollments,
+        collections,
+        collectionSetups,
+        collectibles,
+        funds,
+        fundTransfers,
+        realignments,
+        penalties,
+        cashAdvances,
+        audits,
+        expenseItems,
+        onlineRemittances,
+        cashierRemittances,
+        voidTransactions,
+        systemLogs,
+        signatories,
+        tenantUsers
+      ] = await Promise.all([
+        tx.student.findMany({ where: { organizationId: orgId } }),
+        tx.enrollment.findMany({ where: { organizationId: orgId } }),
+        tx.collection.findMany({ where: { organizationId: orgId } }),
+        tx.collectionSetup.findMany({ where: { organizationId: orgId } }),
+        tx.collectible.findMany({ where: { organizationId: orgId } }),
+        tx.fund.findMany({ where: { organizationId: orgId } }),
+        tx.fundTransfer.findMany({ where: { organizationId: orgId } }),
+        tx.fundRealignment.findMany({ where: { organizationId: orgId } }),
+        tx.penalty.findMany({ where: { organizationId: orgId } }),
+        tx.cashAdvance.findMany({ where: { organizationId: orgId } }),
+        tx.audit.findMany({ where: { organizationId: orgId } }),
+        tx.expenseItem.findMany({ where: { organizationId: orgId } }),
+        tx.onlineRemittance.findMany({ where: { organizationId: orgId } }),
+        tx.cashierRemittance.findMany({ where: { organizationId: orgId } }),
+        tx.voidTransaction.findMany({ where: { organizationId: orgId } }),
+        tx.systemLog.findMany({ where: { organizationId: orgId } }),
+        tx.signatory.findMany({ where: { organizationId: orgId } }),
+        tx.tenantUser.findMany({
+          where: { organizationId: orgId },
+          select: { userId: true, fullName: true, username: true, email: true, role: true, status: true },
+        }),
+      ]);
+
+      await tx.systemLog.create({
+        data: {
+          organizationId: orgId,
+          user: cleanEmail || 'System Admin',
+          action: 'EXPORT_DATABASE_BACKUP',
+          details: `Exported full database backup for ${organization.name}`,
         },
-      }),
-    ]);
+      }).catch(() => {});
+
+      return {
+        organization,
+        students,
+        enrollments,
+        collections,
+        collectionSetups,
+        collectibles,
+        funds,
+        fundTransfers,
+        realignments,
+        penalties,
+        cashAdvances,
+        audits,
+        expenseItems,
+        onlineRemittances,
+        cashierRemittances,
+        voidTransactions,
+        systemLogs,
+        signatories,
+        tenantUsers,
+      };
+    }, financialTenantContextForOfficer(orgId, access, 'tab-overview'), {
+      timeoutMs: 60_000,
+      maxWaitMs: 10_000,
+    });
+
+    const {
+      organization, students, enrollments, collections, collectionSetups,
+      collectibles, funds, fundTransfers, realignments, penalties, cashAdvances,
+      audits, expenseItems, onlineRemittances, cashierRemittances, voidTransactions,
+      systemLogs, signatories, tenantUsers,
+    } = backupData;
 
     const exportedAtInstant = new Date();
     const backupPayload = {
@@ -202,15 +190,6 @@ export async function GET(req: Request) {
     // Never offer a plaintext financial snapshot as a downloadable backup.
     // AES-256-GCM provides confidentiality AND authenticated integrity.
     const encrypted = encryptClearBackup(backupPayload, orgId);
-    await prisma.systemLog.create({
-      data: {
-        organizationId: orgId,
-        user: cleanEmail || 'System Admin',
-        action: 'EXPORT_DATABASE_BACKUP',
-        details: `Exported full database backup for ${organization.name}`,
-      }
-    }).catch(() => {});
-
     const dateStr = manilaDateInput();
     const filename = `CLEAR_Backup_${organization.subdomain}_${dateStr}.encrypted.json`;
 

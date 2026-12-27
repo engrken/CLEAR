@@ -1,15 +1,12 @@
 
-import { moneyNumber } from "@/lib/money-precision";
 import { createHash } from "node:crypto";
 import { parseClearAccountingDate } from '@/lib/clear-timezone';
 
-import { prisma } from "@/lib/prisma";
 
 import { enqueuePaymentReceipt, scheduleDigitalReceiptDispatch } from "@/lib/digital-receipts";
 import { revalidatePath } from "next/cache";
-import { withFinancialTransaction } from "@/lib/financial-transaction";
+import { financialTenantContextForOfficer, withFinancialTransaction } from "@/lib/financial-transaction";
 import { allocateOfficialReceiptNumber, lockReceiptNumber } from "@/lib/receipt-number";
-import { summarizeValidCollectionCredits } from "@/lib/collection-payment-preview.mjs";
 import { getPeriodLedger, toCents } from "@/app/department/[department]/(protected)/realign/ledger";
 import { applyPaymentToStudentCollectibles } from "@/app/department/[department]/(protected)/collectibles/due-link";
 import { PENALTY_FUND_NAME } from "@/lib/penalty-fund";
@@ -32,12 +29,6 @@ function dateOnly(value: string): Date {
   catch { throw new Error("Invalid payment date."); }
 }
 
-function escapeHtml(value: unknown): string {
-  return String(value ?? "").replace(/[&<>"']/g, (c) => ({
-    "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;",
-  }[c] || c));
-}
-
 export async function postAuthorizedPayment(
   cleanDepartment: string,
   data: {
@@ -46,12 +37,17 @@ export async function postAuthorizedPayment(
     paymentType: string; standardRate: number; amountPaid: number;
     fundAllocation: string; ay: string; term: string; penaltyId?: string;
   },
-  officer: { name?: string | null; fullName?: string | null; email?: string | null },
+  officer: { id?: string | null; name?: string | null; fullName?: string | null; email?: string | null; isSuper?: boolean; globalAdminId?: string | null; globalAdminVersion?: number | null },
+  trustedOrganization: { id: string; subdomain: string },
 ) {
   const officerName = String(officer.name || officer.fullName || officer.email || "System Administrator");
-  const org = await prisma.organization.findUnique({ where: { subdomain: cleanDepartment },
-    select: { id: true, name: true, reportSchoolName: true } });
-  if (!org) throw new Error("Department not found.");
+  // When supplied by a server-side permission guard, this tenant identity
+  // is already resolved and must match the selected department. The database
+  // transaction revalidates active organization state before any ledger read.
+  if (!trustedOrganization.id || trustedOrganization.subdomain !== cleanDepartment) {
+    throw new Error("Verified organization context does not match the department.");
+  }
+  const org = { id: trustedOrganization.id };
 
   const ay = String(data.ay || "").trim();
   const term = String(data.term || "").trim();
@@ -354,7 +350,7 @@ export async function postAuthorizedPayment(
       organizationId: org.id, requestId, payloadHash, orNumber, outcomeJson: JSON.stringify(outcome),
     } });
     return outcome;
-  });
+  }, { tenantContext: financialTenantContextForOfficer(org.id, officer, "tab-payment") });
 
   const committed = await postOnce();
 

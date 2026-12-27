@@ -1,6 +1,6 @@
 // GET-only projection of the canonical web Void Center audit. No void action is
 // implemented here. Do not expose cross-tenant results or unbounded scans.
-import { prisma } from '@/lib/prisma';
+import { withOrganizationContextTransaction } from '@/lib/tenant-context';
 import { ApiFailure, handler, preflight } from '@/lib/mobile/http';
 import { requireMobileOfficer } from '@/lib/mobile/session';
 import { toCentavos } from '@/lib/mobile/serialize';
@@ -48,11 +48,11 @@ export const GET = handler(async (req: Request, { params }: Ctx) => {
       { date: new Date(cursor.at), id: { lt: cursor.id } },
     ] } : {}),
   };
-  const rows = await prisma.voidTransaction.findMany({
+  const rows = await withOrganizationContextTransaction(org.id, tx => tx.voidTransaction.findMany({
     where, orderBy: [{ date: 'desc' }, { id: 'desc' }], take: limit + 1,
     select: { id: true, referenceId: true, transactionType: true,
       reason: true, date: true, amount: true },
-  });
+  }));
   const page = rows.slice(0, limit);
   const records = page.map(r => {
     let amountCentavos: number;

@@ -4,6 +4,7 @@ import { randomUUID } from "node:crypto";
 import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { requireTabAccess } from "@/lib/permissions";
+import { financialTenantContextForOfficer, withFinancialTransaction } from "@/lib/financial-transaction";
 import { revalidatePath } from "next/cache";
 import {
   embedRolloverMetadata,
@@ -42,13 +43,10 @@ async function authorize(department: string) {
   const cleanDepartment = textValue(department).toLowerCase();
   if (!cleanDepartment) throw new Error("Department is required.");
   const officer = await requireTabAccess("tab-transfer", cleanDepartment);
-  const organization = await prisma.organization.findUnique({
-    where: { subdomain: cleanDepartment },
-    select: { id: true },
-  });
-  if (!organization) throw new Error("Department not found.");
+  const organization = { id: String(officer.organizationId || "").trim() };
+  if (!organization.id) throw new Error("Department not found.");
   const actor = String((officer as any).fullName || officer.name || officer.email || "Authorized Officer");
-  return { cleanDepartment, orgId: organization.id, actor };
+  return { cleanDepartment, orgId: organization.id, actor, officer };
 }
 
 function revalidateModule(department: string) {
@@ -59,24 +57,19 @@ function revalidateModule(department: string) {
 }
 
 /** Retry only serialization conflicts, never authorization/balance failures. */
-async function serializable<T>(work: (tx: Prisma.TransactionClient) => Promise<T>): Promise<T> {
-  for (let attempt = 0; attempt < 3; attempt++) {
-    try {
-      return await prisma.$transaction(work, {
-        isolationLevel: Prisma.TransactionIsolationLevel.Serializable,
-        timeout: 20000,
-        maxWait: 10000,
-      });
-    } catch (error: any) {
-      if (error?.code === "P2034" && attempt < 2) continue;
-      throw error;
-    }
-  }
-  throw new Error("Unable to complete transaction. Please retry.");
+async function serializable<T>(
+  work: (tx: Prisma.TransactionClient) => Promise<T>,
+  tenantContext: ReturnType<typeof financialTenantContextForOfficer>
+): Promise<T> {
+  return withFinancialTransaction(work, {
+    maxAttempts: 3,
+    timeoutMs: 20000,
+    tenantContext
+  });
 }
 
 export async function transferFunds(department: string, data: TransferRequest) {
-  const { cleanDepartment, orgId, actor } = await authorize(department);
+  const { cleanDepartment, orgId, actor, officer } = await authorize(department);
   const fromFund = textValue(data.fromFund);
   const toFund = textValue(data.toFund);
   const reason = textValue(data.reason);
@@ -128,8 +121,7 @@ export async function transferFunds(department: string, data: TransferRequest) {
       },
     });
     return { id: transfer?.id || "ZERO-BALANCE", amount: fromCents(cents) };
-  });
-
+  }, financialTenantContextForOfficer(orgId, officer, "tab-transfer"));
   revalidateModule(cleanDepartment);
   return { success: true, ...record };
 }
@@ -282,7 +274,7 @@ async function snapshotHistoricalPackageBalances(
 }
 
 export async function carryOverPreviousPeriod(department: string, data: DeferredCarryRequest) {
-  const { cleanDepartment, orgId, actor } = await authorize(department);
+  const { cleanDepartment, orgId, actor, officer } = await authorize(department);
   const sourceAY = textValue(data.sourceAY);
   const sourceTerm = textValue(data.sourceTerm);
   const destAY = textValue(data.destAY);
@@ -564,8 +556,7 @@ export async function carryOverPreviousPeriod(department: string, data: Deferred
       fallbackPoolCreated,
       fallbackSourceCount: destinationPlan.fallbackSources.length,
     };
-  });
-
+  }, financialTenantContextForOfficer(orgId, officer, "tab-transfer"));
   revalidateModule(cleanDepartment);
   return { success: true, ...record };
 }
@@ -582,7 +573,7 @@ export async function activateNextPeriodForCollections(
   department: string,
   data: ActivateNextPeriodRequest,
 ) {
-  const { cleanDepartment, orgId, actor } = await authorize(department);
+  const { cleanDepartment, orgId, actor, officer } = await authorize(department);
   const sourceAY = textValue(data.sourceAY);
   const sourceTerm = textValue(data.sourceTerm);
   const reason = textValue(data.reason);
@@ -684,7 +675,7 @@ export async function activateNextPeriodForCollections(
       details: `Activated ${next.term} (${next.ay}) while ${sourceTerm} (${sourceAY}) remains open for regular collections. No previous-period balance was carried over. Reason: ${reason}`,
     } });
     return next;
-  });
+  }, financialTenantContextForOfficer(orgId, officer, "tab-transfer"));
   revalidateModule(cleanDepartment);
   return { success: true, academicYear: activatedPeriod.ay, term: activatedPeriod.term };
 }

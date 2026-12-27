@@ -73,3 +73,12 @@ test("disabled bootstrap identity remains reserved and cannot fall back to tenan
   assert.match(permissions, /isReservedGlobalAdminEmail\(email\)\) && !isSuper/);
   assert.match(adminActions, /isConfiguredBootstrapAdminEmail\(email\)/);
 });
+
+
+test("reserved global administrator emails include the configured bootstrap identity and database-backed registry entries", async () => {
+  const { readFileSync } = await import("node:fs");
+  const identity = readFileSync(new URL("../../lib/super-admin.ts", import.meta.url), "utf8");
+  assert.match(identity, /const reserved = new Set\(emails\.filter\(isConfiguredBootstrapAdminEmail\)\)/);
+  assert.match(identity, /for \(const row of rows\) reserved\.add\(normalizeGlobalAdminEmail\(row\.email\)\)/);
+  assert.match(identity, /return \(await findReservedGlobalAdminEmails\(\[clean\]\)\)\.has\(clean\)/);
+});

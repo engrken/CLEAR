@@ -1,6 +1,6 @@
 // Current-period fee and opening-fund configuration, read-only on Android.
 // This is an informational setup view, NOT a live cash balance.
-import {prisma} from '@/lib/prisma';
+import {withOrganizationContextTransaction} from '@/lib/tenant-context';
 import {ApiFailure,handler,preflight} from '@/lib/mobile/http';
 import {requireMobileOfficer} from '@/lib/mobile/session';
 import {toCentavos} from '@/lib/mobile/serialize';
@@ -13,19 +13,19 @@ export const GET=handler(async(req,{params}:Ctx)=>{
  const {org:slug}=await params;
  const {org}=await requireMobileOfficer(req,slug,'tab-setup');
  const scope={organizationId:org.id,academicYear:org.activeAy,term:org.activeTerm};
- const [funds,fees,fundCount,feeCount,calendar]=await Promise.all([
-  prisma.fund.findMany({where:scope,select:{id:true,fundName:true,initialAllocation:true},
+ const [funds,fees,fundCount,feeCount,calendar]=await withOrganizationContextTransaction(org.id,tx=>Promise.all([
+  tx.fund.findMany({where:scope,select:{id:true,fundName:true,initialAllocation:true},
     orderBy:{fundName:'asc'},take:101}),
-  prisma.collectionSetup.findMany({where:scope,select:{
+  tx.collectionSetup.findMany({where:scope,select:{
     id:true,category:true,name:true,amount:true,targetFund:true,isPackage:true,
   },orderBy:[{category:'asc'},{name:'asc'},{id:'asc'}],take:101}),
-  prisma.fund.count({where:scope}),
-  prisma.collectionSetup.count({where:scope}),
-  prisma.academicPeriodConfig.findUnique({
+  tx.fund.count({where:scope}),
+  tx.collectionSetup.count({where:scope}),
+  tx.academicPeriodConfig.findUnique({
     where:{organizationId_academicYear:{organizationId:org.id,academicYear:org.activeAy}},
     select:{mode:true,includeSummer:true},
   }),
- ]);
+ ]));
  return {scope:'active_period' as const,ay:org.activeAy,term:org.activeTerm,
   calendar:calendar?{mode:calendar.mode,includeSummer:calendar.includeSummer}:null,
   fundsTotal:fundCount,feesTotal:feeCount,
