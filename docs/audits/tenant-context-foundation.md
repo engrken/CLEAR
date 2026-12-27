@@ -84,3 +84,8 @@ No RLS policy, Production migration or row write, role/grant/ownership change, N
 
 - The parent transaction-context branch retains its existing Global Web Handoff path using `verifyGlobalAdminSession`. The stacked Mobile Web Handoff child replaces that with exact source-session and one-time-ticket validation inside `withGlobalAdminContextTransaction`.
 - The shared bootstrap regression now checks the applicable secure path in each branch: canonical verifier on the parent; or locked Global Admin context, persisted session generation, and single-use ticket on the child. This allows the parent and child to be tested independently without weakening the child transaction assertions.
+
+## 2026-12-27 — Correct escaped handoff assertions in stacked parent regression
+
+- The first Mobile Web Handoff child run showed the shared parent/child bootstrap test had over-escaped two regular-expression literals. It searched for literal backslashes rather than the actual transaction-bound `tx.globalMobileSession` query and consumed-count check.
+- Corrected the source-test patterns only. Authorization logic and handoff runtime code are unchanged.

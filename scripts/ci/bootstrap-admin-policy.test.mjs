@@ -63,9 +63,9 @@ test("bootstrap kill switch invalidates already-issued web, entity-portal, and m
     // The child handoff implementation revalidates the source global session
     // and ticket inside the locked global principal transaction.
     assert.match(handoff, /findGlobalHandoffSessionBootstrap/);
-    assert.match(handoff, /tx\\.globalMobileSession\\.(?:findFirst|findUnique)/);
+    assert.match(handoff, /tx\.globalMobileSession\.(?:findFirst|findUnique)/);
     assert.match(handoff, /globalAdminVersion/);
-    assert.match(handoff, /consumed\\.count !== 1/);
+    assert.match(handoff, /consumed\.count !== 1/);
   } else {
     // The parent implementation delegates identity validation to the canonical
     // web session verifier before any global handoff operation.
