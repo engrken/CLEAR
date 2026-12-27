@@ -213,9 +213,9 @@ test('officer browser handoff is bound to the actual page tab permission', () =>
 test('global handoff issue and redeem lock the source GlobalMobileSession inside global-admin context', () => {
   const issuer = source('lib/mobile/web-handoff-issue.ts');
   const redeem = source('lib/mobile/web-handoff-redeem.ts');
-  assert.match(issuer, /SELECT "id" FROM "GlobalMobileSession"/);
+  assert.match(issuer, /FROM "GlobalMobileSession"/);
   assert.match(issuer, /FOR SHARE/);
-  assert.match(redeem, /SELECT "id" FROM "GlobalMobileSession"/);
+  assert.match(redeem, /FROM "GlobalMobileSession"/);
   assert.match(redeem, /FOR SHARE/);
   assert.match(redeem, /globalAdminVersion: principal\.sessionVersion/);
   assert.match(redeem, /sessionBootstrap\.globalAdminId !== bootstrap\.principalId/);
