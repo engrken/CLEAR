@@ -67,17 +67,21 @@ test('Global Admin OTP data access is email-scoped and transaction-local', () =>
   assert.match(otp, /tx\.globalSuperAdmin\.updateMany/);
   assert.match(otp, /tx\.globalAdminAudit\.create/);
 
-  assert.doesNotMatch(admin, /prisma\.globalSuperAdmin\.findUnique/);
+  assert.doesNotMatch(admin, /\bprisma\./);
   assert.match(admin, /withGlobalAdminOtpContextTransaction/);
   assert.match(admin, /withGlobalAdminContextTransaction/);
+  assert.match(admin, /withGlobalAdminIdentityRegistryContextTransaction/);
   assert.match(admin, /findEligibleGlobalAdminInTransaction/);
   assert.match(admin, /select: \{ email: true \}/,
     'The separate reserved-email registry lookup returns only email values.');
 
   assert.match(context, /withGlobalAdminOtpContextTransaction/);
+  assert.match(context, /withGlobalAdminIdentityRegistryContextTransaction/);
   assert.match(context, /withGlobalAdminContextInTransaction/);
   assert.match(context, /GlobalAdminPrincipalContextError/);
   assert.match(core, /globalAdminOtp: "app\.current_global_admin_otp_email"/);
+  assert.match(core, /globalAdminIdentityEmails: "app\.current_global_admin_identity_emails"/);
+  assert.match(core, /normalizedEmails\.length > 100/);
   assert.match(core, /withTransactionLocalGlobalAdminOtpContext/);
 });
 
@@ -117,6 +121,7 @@ test('Global Admin OTP eligibility and throttle rows are locked by one exact ema
   assert.match(core, /app\.current_global_admin_otp_email/);
   assert.match(core, /current_setting\(\$1, true\) AS otp_email/);
   assert.match(context, /withGlobalAdminOtpContextTransaction/);
+  assert.match(context, /withGlobalAdminIdentityRegistryContextTransaction/);
   assert.match(context, /withGlobalAdminContextInTransaction/);
 
   assert.match(otp, /SELECT "key" FROM "AuthThrottle" WHERE "key" IN \(\$1, \$2\) ORDER BY "key" FOR UPDATE/);
