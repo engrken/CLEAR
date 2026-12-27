@@ -51,6 +51,32 @@ test('binds public organization registration context as a separate transaction-l
   ]);
 });
 
+test('binds public organization registration challenge context separately from provisioning', async () => {
+  const fake = createFakeTransaction('registration-challenge-123');
+  let receivedTransaction;
+  const result = await withTransactionLocalTenantContext(
+    async work => work(fake.transaction),
+    ' registration-challenge-123 ',
+    TENANT_CONTEXT_SETTING_NAMES.publicOrganizationRegistrationChallenge,
+    async transaction => {
+      receivedTransaction = transaction;
+      return 'challenge-scoped';
+    }
+  );
+  assert.equal(result, 'challenge-scoped');
+  assert.equal(receivedTransaction, fake.transaction);
+  assert.deepEqual(fake.calls, [
+    {
+      sql: 'SELECT set_config($1, $2, true) AS tenant_id',
+      values: ['app.current_public_organization_registration_challenge_id', 'registration-challenge-123']
+    },
+    {
+      sql: 'SELECT current_setting($1, true) AS tenant_id',
+      values: ['app.current_public_organization_registration_challenge_id']
+    }
+  ]);
+});
+
 test('public registration provisioning compares all submitted tenant fields to its locked registration row', async () => {
   const { readFileSync } = await import('node:fs');
   const helper = readFileSync(new URL('../../lib/tenant-context.ts', import.meta.url), 'utf8');
@@ -1252,4 +1278,36 @@ test('public online remittance resolves the roster row and inserts the proof in 
   const publicReturn = financial.indexOf('if (authority.kind === "public") return;', activeCheck);
   assert.ok(publicSection >= 0 && organizationLock > publicSection && activeCheck > organizationLock && publicReturn > activeCheck,
     'Public submission authority must revalidate and lock the active organization before callback queries.');
+});
+
+
+test('public organization registration OTP attempts and claims use a separate exact-ID challenge transaction', async () => {
+  const { readFileSync } = await import('node:fs');
+  const core = readFileSync(new URL('../../lib/tenant-context-core.ts', import.meta.url), 'utf8');
+  const helper = readFileSync(new URL('../../lib/tenant-context.ts', import.meta.url), 'utf8');
+  const route = readFileSync(new URL('../../app/api/public/organization-registration/verify/route.ts', import.meta.url), 'utf8');
+
+  assert.match(core, /publicOrganizationRegistrationChallenge:\s*['"]app\.current_public_organization_registration_challenge_id['"]/);
+  assert.match(helper, /withPublicOrganizationRegistrationChallengeTransaction/);
+  assert.match(helper, /TENANT_CONTEXT_SETTING_NAMES\.publicOrganizationRegistrationChallenge/);
+  assert.match(helper, /WHERE "id" = \$1 FOR UPDATE/);
+  assert.match(helper, /Prisma\.TransactionIsolationLevel\.ReadCommitted/);
+
+  assert.doesNotMatch(route, /\bprisma\./, 'Challenge verification must not use root Prisma operations.');
+  assert.doesNotMatch(route, /await req\.json\(\)/);
+  assert.match(route, /readJsonBodyLimited\(req, MAX_REQUEST_BYTES\)/);
+  assert.equal((route.match(/withPublicOrganizationRegistrationChallengeTransaction\(/g) || []).length, 2,
+    'Verification and exact-claim rollback must each use the challenge capability.');
+
+  const challenge = route.indexOf('withPublicOrganizationRegistrationChallengeTransaction(');
+  const attempt = route.indexOf('tx.publicOrganizationRegistration.updateMany', challenge);
+  const lookup = route.indexOf('tx.publicOrganizationRegistration.findUnique', attempt);
+  const compare = route.indexOf('crypto.timingSafeEqual', lookup);
+  const claim = route.indexOf('tx.publicOrganizationRegistration.updateMany', lookup + 1);
+  assert.ok(challenge >= 0 && attempt > challenge && lookup > attempt && compare > lookup && claim > compare,
+    'Lock, attempt count, hash verification and one-use claim must remain in the same callback.');
+  assert.match(route, /attempts:\s*\{\s*lt:\s*5\s*\}/);
+  assert.match(route, /where:\s*\{\s*id,\s*verifiedAt:\s*null,\s*expiresAt:/);
+  assert.match(route, /where:\s*\{\s*id,\s*verifiedAt:\s*lockTime\s*\}/,
+    'Failed provisioning may release only the exact verification claim.');
 });
