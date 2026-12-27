@@ -113,3 +113,15 @@ test("all CLEAR Global OTP request entry points enforce a streamed 2 KiB limit",
   assert.match(mobileGlobalOtp, /MAX_REQUEST_BYTES\s*=\s*2048/);
   assert.match(mobileGlobalOtp, /readJson<\{ email: string \}>\(req, MAX_REQUEST_BYTES\)/);
 });
+
+test("public organization registration verification enforces the streamed 2 KiB body limit", async () => {
+  const { readFileSync } = await import("node:fs");
+  const route = readFileSync(
+    new URL("../../app/api/public/organization-registration/verify/route.ts", import.meta.url),
+    "utf8",
+  );
+  assert.match(route, /MAX_REQUEST_BYTES\s*=\s*2048/);
+  assert.match(route, /readJsonBodyLimited\(req, MAX_REQUEST_BYTES\)/);
+  assert.match(route, /RequestBodyTooLargeError/);
+  assert.doesNotMatch(route, /await req\.json\(\)/);
+});
