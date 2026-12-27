@@ -6,6 +6,7 @@ export const TENANT_CONTEXT_SETTING_NAMES = Object.freeze({
   organizationGroupChild: "app.current_organization_group_child_id",
   organizationGroupWriteIntent: "app.current_organization_group_write_intent",
   publicOrganizationRegistration: "app.current_public_organization_registration_id",
+  publicOrganizationRegistrationEmail: "app.current_public_organization_registration_email",
   publicOrganizationRegistrationChallenge: "app.current_public_organization_registration_challenge_id"
 } as const);
 
