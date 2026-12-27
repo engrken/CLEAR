@@ -48,3 +48,61 @@ test('Global Administrator OTP completion uses fresh document navigation to prev
   assert.doesNotMatch(modal, /querySelectorAll\([\s\S]*?\.modal-backdrop/);
   assert.match(modal, /signIn\(/);
 });
+
+test('Global Admin OTP data access is email-scoped and transaction-local', () => {
+  const otp = read('lib/super-admin-otp.ts');
+  const admin = read('lib/super-admin.ts');
+  const context = read('lib/tenant-context.ts');
+  const core = read('lib/tenant-context-core.ts');
+
+  assert.doesNotMatch(otp, /\bprisma\./);
+  assert.match(otp, /withGlobalAdminOtpContextTransaction/);
+  assert.match(otp, /findEligibleGlobalAdminInTransaction/);
+  assert.match(otp, /lockOtpThrottleRows/);
+  assert.match(otp, /ORDER BY "key" FOR UPDATE/);
+  assert.match(otp, /VerificationToken[^;]*FOR UPDATE/);
+  assert.match(otp, /token: token\.token/);
+  assert.match(otp, /consumed\.count !== 1/);
+  assert.match(otp, /withGlobalAdminContextInTransaction/);
+  assert.match(otp, /tx\.globalSuperAdmin\.updateMany/);
+  assert.match(otp, /tx\.globalAdminAudit\.create/);
+
+  assert.doesNotMatch(admin, /prisma\.globalSuperAdmin\.findUnique/);
+  assert.match(admin, /withGlobalAdminOtpContextTransaction/);
+  assert.match(admin, /withGlobalAdminContextTransaction/);
+  assert.match(admin, /findEligibleGlobalAdminInTransaction/);
+  assert.match(admin, /select: \{ email: true \}/,
+    'The separate reserved-email registry lookup returns only email values.');
+
+  assert.match(context, /withGlobalAdminOtpContextTransaction/);
+  assert.match(context, /withGlobalAdminContextInTransaction/);
+  assert.match(context, /GlobalAdminPrincipalContextError/);
+  assert.match(core, /globalAdminOtp: "app\.current_global_admin_otp_email"/);
+  assert.match(core, /withTransactionLocalGlobalAdminOtpContext/);
+});
+
+test('Global Admin OTP provider delivery remains outside the email-scoped transaction', () => {
+  const otp = read('lib/super-admin-otp.ts');
+  const issueStart = otp.indexOf('export async function issueSuperAdminOtp');
+  const issueEnd = otp.indexOf('// ----------------------------------------------------------------- VERIFY', issueStart);
+  const issue = otp.slice(issueStart, issueEnd);
+  const transaction = issue.indexOf('withGlobalAdminOtpContextTransaction');
+  const provider = issue.indexOf('await sendEmail');
+  assert.ok(transaction > -1 && provider > transaction);
+  assert.match(issue, /await tx\.verificationToken\.upsert/);
+  assert.match(issue, /await withGlobalAdminOtpContextTransaction\(normalizedEmail/);
+});
+
+test('Global Admin OTP response remains enumeration-safe and failed attempts remain bounded', () => {
+  const otp = read('lib/super-admin-otp.ts');
+  const route = read('app/api/auth/send-otp/route.ts');
+  assert.match(otp, /If this email is authorized, a verification code has been sent/);
+  assert.match(otp, /MAX_GUESSES = 5/);
+  assert.match(otp, /MAX_SENDS_PER_WINDOW = 5/);
+  assert.match(otp, /SEND_COOLDOWN_MS = 60 \\* 1000/);
+  assert.match(otp, /LOCK_MS = 30 \\* 60 \\* 1000/);
+  assert.match(otp, /timingSafeEqual/);
+  assert.match(route, /issueSuperAdminOtp\(email\)/);
+  assert.doesNotMatch(route, /console\.log\(.*email/i);
+});
+
