@@ -65,7 +65,7 @@ test('Global Admin OTP data access is email-scoped and transaction-local', () =>
   assert.match(otp, /consumed\.count !== 1/);
   assert.match(otp, /withGlobalAdminContextInTransaction/);
   assert.match(otp, /tx\.globalSuperAdmin\.updateMany/);
-  assert.match(otp, /globalTx\\.globalAdminAudit\\.create/);
+  assert.ok(otp.includes('globalTx.globalAdminAudit.create'));
 
   assert.doesNotMatch(admin, /\bprisma\./);
   assert.match(admin, /withGlobalAdminOtpContextTransaction/);
