@@ -60,7 +60,8 @@ test('new web workflows are visible but clearly web-only and remain behind serve
   assert.match(config, /REMITTANCE_WRITES_ENABLED = false/);
   assert.match(config, /MOBILE_BUSINESS_WRITES_ENABLED = false/);
   assert.match(mobileLinks, /'\/arrears-reconciliation', '\/cashier-remittance'/);
-  assert.match(serverHandoff, /"\/arrears-reconciliation","\/cashier-remittance"/);
+  assert.ok(serverHandoff.includes("'/arrears-reconciliation'"));
+  assert.ok(serverHandoff.includes("'/cashier-remittance'"));
 });
 
 test('module directory uses unique keys when one permission exposes multiple routes', () => {
