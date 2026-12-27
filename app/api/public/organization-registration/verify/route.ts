@@ -109,6 +109,7 @@ export async function POST(req: Request) {
         if (!record || !isCalendarMode(record.calendarMode)) {
           return { kind: 'invalid-registration' };
         }
+        const validatedCalendarMode: CalendarMode = record.calendarMode;
 
         if (!/^[a-f0-9]{64}$/i.test(record.verificationHash)) {
           return { kind: 'invalid-code' };
@@ -133,7 +134,10 @@ export async function POST(req: Request) {
 
         return {
           kind: 'verified',
-          record,
+          record: {
+            ...record,
+            calendarMode: validatedCalendarMode,
+          },
           lockTime,
         };
       }
