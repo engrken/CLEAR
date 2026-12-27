@@ -101,13 +101,13 @@ test('transaction-local organization context enforces synthetic RLS and clears o
       );
 
       await transaction.$executeRawUnsafe(
-        'CREATE TEMP TABLE public_registration_challenge_context_probe (registration_id text NOT NULL, payload text NOT NULL) ON COMMIT PRESERVE ROWS'
+        'CREATE TEMP TABLE public_registration_challenge_context_probe (registration_id text NOT NULL, payload text NOT NULL, attempts integer NOT NULL DEFAULT 0) ON COMMIT PRESERVE ROWS'
       );
       await transaction.$executeRawUnsafe(
         "INSERT INTO pg_temp.public_registration_challenge_context_probe (registration_id, payload) VALUES ('registration-a', 'A challenge'), ('registration-b', 'B challenge')"
       );
       await transaction.$executeRawUnsafe(
-        'GRANT SELECT, INSERT ON public_registration_challenge_context_probe TO clear_tenant_context_runtime_test'
+        'GRANT SELECT, INSERT, UPDATE ON public_registration_challenge_context_probe TO clear_tenant_context_runtime_test'
       );
       await transaction.$executeRawUnsafe('ALTER TABLE pg_temp.public_registration_challenge_context_probe ENABLE ROW LEVEL SECURITY');
       await transaction.$executeRawUnsafe('ALTER TABLE pg_temp.public_registration_challenge_context_probe FORCE ROW LEVEL SECURITY');
@@ -267,11 +267,21 @@ test('transaction-local organization context enforces synthetic RLS and clears o
         'registration-a',
         'allowed challenge write'
       );
+      const incremented = await transaction.$executeRawUnsafe(
+        'UPDATE pg_temp.public_registration_challenge_context_probe SET attempts = attempts + 1 WHERE registration_id = $1',
+        'registration-a'
+      );
+      assert.equal(incremented, 1, 'The exact registration challenge row must accept its scoped attempt update.');
       await assert.rejects(transaction.$executeRawUnsafe(
         'INSERT INTO pg_temp.public_registration_challenge_context_probe (registration_id, payload) VALUES ($1, $2)',
         'registration-b',
         'cross-registration challenge write must fail'
       ));
+      await assert.rejects(transaction.$executeRawUnsafe(
+        'UPDATE pg_temp.public_registration_challenge_context_probe SET registration_id = $1 WHERE registration_id = $2',
+        'registration-b',
+        'registration-a'
+      ), /row-level security/i, 'A challenge must not move or rewrite another registration identity.');
     });
 
     const unscopedChallenge = await prisma.$transaction(async transaction => {
