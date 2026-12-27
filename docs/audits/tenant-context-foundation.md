@@ -73,3 +73,9 @@ No RLS policy, Production migration or row write, role/grant/ownership change, N
 - Exact-head CLEAR builds showed the bootstrap-admin regression suite still asserted the older inline helper names and expected the global mobile bearer-session layer to call the web-session verifier directly.
 - The current policy is implemented through the dedicated `matchesConfiguredBootstrapEmail` / `isBootstrapAdminEnabled` policy helpers. Web and Entity Portal privileged paths use `verifyGlobalAdminSession`; the global mobile bearer path verifies the exact persisted mobile-session and GlobalSuperAdmin rows inside `withGlobalAdminContextTransaction`, including session-version equality and bootstrap policy revalidation.
 - Updated the bootstrap regression test to assert those actual enforcement points and preserve the reserved-email/no-tenant-fallback checks. This changes the test contract only; it does not turn off the bootstrap switch or provision a replacement Global Admin.
+
+## 2026-12-27 — Align handoff redemption regression with global principal transaction
+
+- The Mobile Web Handoff global-principal redemption path follows the same credential-bootstrap rule as global mobile session validation: read only the candidate session identifiers, then revalidate the active Global Admin, session generation, originating mobile session and exact one-time ticket inside `withGlobalAdminContextTransaction` before consuming the ticket.
+- Updated the bootstrap kill-switch regression to assert the transaction-bound global principal and exact session-version checks, instead of expecting a direct call to the web `verifyGlobalAdminSession` helper. This avoids weakening or duplicating the actual authorization path.
+- No feature activation, Production environment change, database operation, or deployment was performed.
