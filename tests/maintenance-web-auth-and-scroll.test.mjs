@@ -65,7 +65,7 @@ test('Global Admin OTP data access is email-scoped and transaction-local', () =>
   assert.match(otp, /consumed\.count !== 1/);
   assert.match(otp, /withGlobalAdminContextInTransaction/);
   assert.match(otp, /tx\.globalSuperAdmin\.updateMany/);
-  assert.match(otp, /tx\.globalAdminAudit\.create/);
+  assert.match(otp, /globalTx\\.globalAdminAudit\\.create/);
 
   assert.doesNotMatch(admin, /\bprisma\./);
   assert.match(admin, /withGlobalAdminOtpContextTransaction/);
@@ -103,8 +103,8 @@ test('Global Admin OTP response remains enumeration-safe and failed attempts rem
   assert.match(otp, /If this email is authorized, a verification code has been sent/);
   assert.match(otp, /MAX_GUESSES = 5/);
   assert.match(otp, /MAX_SENDS_PER_WINDOW = 5/);
-  assert.match(otp, /SEND_COOLDOWN_MS = 60 \\* 1000/);
-  assert.match(otp, /LOCK_MS = 30 \\* 60 \\* 1000/);
+  assert.ok(otp.includes('const SEND_COOLDOWN_MS = 60 * 1000;'));
+  assert.ok(otp.includes('const LOCK_MS = 30 * 60 * 1000;'));
   assert.match(otp, /timingSafeEqual/);
   assert.match(route, /issueSuperAdminOtp\(email\)/);
   assert.doesNotMatch(route, /console\.log\(.*email/i);
