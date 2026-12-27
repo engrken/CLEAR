@@ -75,7 +75,6 @@ export async function POST(req: NextRequest) {
     const now = new Date();
     const idForNewRecord = crypto.randomUUID();
     const code = crypto.randomInt(100000, 1000000).toString();
-    const verificationHash = hash(idForNewRecord, code);
     const expiresAt = new Date(now.getTime() + 10 * 60 * 1000);
 
     const result = await withPublicOrganizationRegistrationRequestTransaction(
@@ -122,7 +121,6 @@ export async function POST(req: NextRequest) {
           adminEmail,
           academicYear,
           calendarMode,
-          verificationHash,
           expiresAt,
           lastSentAt: now,
           attempts: 0,
@@ -130,7 +128,8 @@ export async function POST(req: NextRequest) {
         };
 
         if (existing) {
-          await tx.publicOrganizationRegistration.updateMany({
+          const verificationHash = hash(existing.id, code);
+          const updated = await tx.publicOrganizationRegistration.updateMany({
             where: {
               id: existing.id,
               adminEmail,
@@ -138,10 +137,12 @@ export async function POST(req: NextRequest) {
             },
             data: {
               ...data,
+              verificationHash,
               sendCount: resetWindow ? 1 : { increment: 1 },
               ...(resetWindow ? { createdAt: now } : {})
             }
           });
+          if (updated.count !== 1) throw new Error('The registration changed while the verification request was being prepared.');
           return {
             kind: 'queued' as const,
             id: existing.id,
@@ -149,10 +150,12 @@ export async function POST(req: NextRequest) {
           };
         }
 
+        const verificationHash = hash(idForNewRecord, code);
         await tx.publicOrganizationRegistration.create({
           data: {
             id: idForNewRecord,
             ...data,
+            verificationHash,
             sendCount: 1
           }
         });
