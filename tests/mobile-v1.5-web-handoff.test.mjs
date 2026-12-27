@@ -218,7 +218,7 @@ test('global handoff issue and redeem lock the source GlobalMobileSession inside
   assert.match(redeem, /SELECT "id" FROM "GlobalMobileSession"/);
   assert.match(redeem, /FOR SHARE/);
   assert.match(redeem, /globalAdminVersion: principal\.sessionVersion/);
-  assert.match(redeem, /globalAdminId: bootstrap\.principalId/);
+  assert.match(redeem, /sessionBootstrap\.globalAdminId !== bootstrap\.principalId/);
   assert.match(redeem, /withGlobalAdminContextTransaction/);
 });
 
