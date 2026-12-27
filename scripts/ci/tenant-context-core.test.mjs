@@ -1221,14 +1221,13 @@ test('web and financial principal revalidation lock organization and authority r
   assert.ok(financial.includes('return work(contextualTx)'));
 });
 
-
 test('public online remittance resolves the roster row and inserts the proof in one Serializable organization transaction', async () => {
   const { readFileSync } = await import('node:fs');
   const action = readFileSync(new URL('../../app/department/[department]/(protected)/remittances/actions.ts', import.meta.url), 'utf8');
   const financial = readFileSync(new URL('../../lib/financial-transaction.ts', import.meta.url), 'utf8');
 
   const start = action.indexOf('export async function submitOnlineRemittance(');
-  const end = action.indexOf('\\nexport async function submitOnlineRemittanceDirect', start);
+  const end = action.indexOf('\nexport async function submitOnlineRemittanceDirect', start);
   assert.ok(start >= 0 && end > start, 'Public submission action must remain discoverable.');
   const submit = action.slice(start, end);
   const transactionStart = submit.indexOf('await withFinancialTransaction(async (tx) =>');
@@ -1237,18 +1236,20 @@ test('public online remittance resolves the roster row and inserts the proof in 
 
   assert.ok(transactionStart >= 0 && studentLookup > transactionStart && insert > studentLookup,
     'Resolve the canonical roster row before inserting the proof inside the same transaction.');
-  assert.doesNotMatch(submit, /prisma\\.student\\.(?:findFirst|findUnique)/,
+  assert.doesNotMatch(submit, /prisma\.student\.(?:findFirst|findUnique)/,
     'Do not validate the student with a root Prisma lookup before the transaction.');
-  assert.match(submit, /organizationId: orgId,\\s*studentId: \\{ equals: targetStudentId, mode: ['"]insensitive['"] \\}/);
-  assert.match(submit, /studentId: student\\.studentId/);
-  assert.match(submit, /studentName: student\\.fullName/);
-  assert.match(submit, /tenantContext: \\{ organizationId: orgId, authority: \\{ kind: ['"]public['"] \\} \\} \\/);
+  assert.match(submit, /organizationId: orgId,\s*studentId:\s*\{\s*equals: targetStudentId,\s*mode: ['"]insensitive['"]\s*\}/);
+  assert.match(submit, /studentId:\s*student\.studentId/);
+  assert.match(submit, /studentName:\s*student\.fullName/);
+  assert.ok(submit.includes('authority: { kind: "public" }'));
+  assert.ok(submit.includes('}, { tenantContext: { organizationId: orgId, authority: { kind: "public" } } });'));
   assert.ok(financial.includes('Prisma.TransactionIsolationLevel.Serializable'));
   assert.ok(financial.includes('withTransactionLocalTenantContext'));
 
-  const organizationLock = financial.indexOf('lockOrganizationAuthorityRow(tx, context.organizationId)');
+  const publicSection = financial.indexOf('// Ordinary tenant and public authority follows Organization-first ordering.');
+  const organizationLock = financial.indexOf('lockOrganizationAuthorityRow(tx, context.organizationId)', publicSection);
   const activeCheck = financial.indexOf('String(organization.status || "")', organizationLock);
   const publicReturn = financial.indexOf('if (authority.kind === "public") return;', activeCheck);
-  assert.ok(organizationLock >= 0 && activeCheck > organizationLock && publicReturn > activeCheck,
+  assert.ok(publicSection >= 0 && organizationLock > publicSection && activeCheck > organizationLock && publicReturn > activeCheck,
     'Public submission authority must revalidate and lock the active organization before callback queries.');
 });
