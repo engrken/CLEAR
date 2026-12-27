@@ -4,6 +4,7 @@ import { hashWebHandoffTicket } from '@/lib/mobile/web-handoff-ticket.mjs';
 
 export type WebHandoffBootstrapRecord = {
   id: string;
+  ticketHash: string;
   principalType: string;
   principalId: string;
   organizationId: string | null;
@@ -27,6 +28,7 @@ export async function findWebHandoffTicketBootstrap(
     where: { ticketHash },
     select: {
       id: true,
+      ticketHash: true,
       principalType: true,
       principalId: true,
       organizationId: true,
