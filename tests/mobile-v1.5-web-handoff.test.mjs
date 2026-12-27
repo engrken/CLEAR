@@ -71,14 +71,14 @@ test('malformed or short signing keys cannot mint valid tickets', () => {
 test('database redemption uses a minimal credential bootstrap and consumes inside the correct principal transaction', () => {
   const store = source('lib/mobile/web-handoff-store.ts');
   const redeem = source('lib/mobile/web-handoff-redeem.ts');
-  assert.match(store, /prisma\\.mobileWebHandoff\\.findUnique/);
+  assert.match(store, /prisma\.mobileWebHandoff\.findUnique/);
   assert.match(store, /ticketHash/);
-  assert.doesNotMatch(store, /consumedAt: new Date\\(\\)/);
+  assert.doesNotMatch(store, /consumedAt: new Date\(\)/);
   assert.match(redeem, /withOrganizationContextTransaction/);
   assert.match(redeem, /withMobileOfficerContextInTransaction/);
   assert.match(redeem, /withGlobalAdminContextTransaction/);
   assert.match(redeem, /consumedAt: null/);
-  assert.match(redeem, /consumed\\.count !== 1/);
+  assert.match(redeem, /consumed\.count !== 1/);
   assert.match(redeem, /principalType: 'officer'/);
   assert.match(redeem, /principalType: 'global'/);
 });
@@ -141,11 +141,11 @@ test('new ticket issuance revokes prior tickets atomically under the matching pr
   const issuer = source('lib/mobile/web-handoff-issue.ts');
   assert.match(issuer, /withMobileOfficerContextTransaction/);
   assert.match(issuer, /withGlobalAdminContextTransaction/);
-  assert.match(issuer, /tx\\.mobileWebHandoff\\.updateMany/);
-  assert.match(issuer, /mobileSessionId: context\\.session\\.id/);
-  assert.match(issuer, /mobileSessionId: input\\.sessionId/);
-  assert.match(issuer, /consumedAt: null,\\s*revokedAt: null/);
-  assert.match(issuer, /pg_advisory_xact_lock\\(hashtextextended/);
+  assert.match(issuer, /tx\.mobileWebHandoff\.updateMany/);
+  assert.match(issuer, /mobileSessionId: context\.session\.id/);
+  assert.match(issuer, /mobileSessionId: input\.sessionId/);
+  assert.match(issuer, /consumedAt: null,\s*revokedAt: null/);
+  assert.match(issuer, /pg_advisory_xact_lock\(hashtextextended/);
 });
 
 test('handoff browser response denies referrer leakage and indexing', () => {
@@ -195,9 +195,9 @@ test('officer browser handoff is bound to the actual page tab permission', () =>
   assert.match(issuer, /OFFICER_PATH_TABS/);
   assert.match(issuer, /requiredTabForOfficerHandoffPath/);
   assert.match(issuer, /requiredTab !== requiredTabForOfficerHandoffPath/);
-  assert.match(route, /requireMobileOfficer\\(req, slug, requiredTab\\)/);
-  assert.match(redeem, /requiredTabForOfficerHandoffPath\\(webPath\\)/);
-  assert.match(redeem, /withMobileOfficerContextInTransaction\\(tx, context, requiredTab/);
+  assert.match(route, /requireMobileOfficer\(req, slug, requiredTab\)/);
+  assert.match(redeem, /requiredTabForOfficerHandoffPath\(webPath\)/);
+  assert.match(redeem, /withMobileOfficerContextInTransaction\(tx, context, requiredTab/);
   for (const mapping of [
     "'/summary': 'tab-report'", "'/students': 'tab-students'",
     "'/clearance': 'tab-clearance'", "'/collections': 'tab-payment'",
@@ -217,8 +217,8 @@ test('global handoff issue and redeem lock the source GlobalMobileSession inside
   assert.match(issuer, /FOR SHARE/);
   assert.match(redeem, /SELECT "id" FROM "GlobalMobileSession"/);
   assert.match(redeem, /FOR SHARE/);
-  assert.match(redeem, /globalAdminVersion: principal\\.sessionVersion/);
-  assert.match(redeem, /globalAdminId: bootstrap\\.principalId/);
+  assert.match(redeem, /globalAdminVersion: principal\.sessionVersion/);
+  assert.match(redeem, /globalAdminId: bootstrap\.principalId/);
   assert.match(redeem, /withGlobalAdminContextTransaction/);
 });
 
