@@ -248,6 +248,12 @@ export function withPublicOrganizationRegistrationEmailTransaction<TResult>(
       email,
       TENANT_CONTEXT_SETTING_NAMES.publicOrganizationRegistrationEmail,
       async contextualTx => {
+        // Serialize first-time requests too: a row lock cannot protect the
+        // absent-row case when two requests share the same administrator email.
+        await contextualTx.$queryRawUnsafe(
+          'SELECT pg_advisory_xact_lock(hashtextextended($1, 0))',
+          email
+        );
         const locked = await contextualTx.$queryRawUnsafe<Array<{ id: string }>>(
           'SELECT "id" FROM "PublicOrganizationRegistration" WHERE "adminEmail" = $1 FOR UPDATE',
           email
