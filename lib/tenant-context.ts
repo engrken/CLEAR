@@ -5,6 +5,8 @@ import { hasTabAccess } from './roles';
 import {
   TENANT_CONTEXT_SETTING_NAMES,
   withTransactionLocalTenantContext,
+  withTransactionLocalPublicOrganizationRegistrationRequestContext,
+  withTransactionLocalPublicOrganizationRegistrationTicketContext,
   withTransactionLocalDigitalReceiptQueueContext,
   withTransactionLocalGlobalAdminContext,
   withTransactionLocalGlobalAdminOtpContext,
@@ -201,6 +203,130 @@ export function withOrganizationGroupContextTransaction<TResult>(
       }
     );
   }, TENANT_TRANSACTION_OPTIONS);
+}
+
+export type PublicOrganizationRegistrationRequestScope = {
+  adminEmail: string;
+  subdomain: string;
+  registrationId?: string;
+};
+
+export type PublicOrganizationRegistrationTicketRecord = {
+  id: string;
+  organizationName: string;
+  subdomain: string;
+  type: string;
+  adminName: string;
+  adminEmail: string;
+  academicYear: string;
+  calendarMode: string;
+  verificationHash: string;
+  expiresAt: Date;
+  verifiedAt: Date | null;
+  lastSentAt: Date;
+  attempts: number;
+  sendCount: number;
+  createdAt: Date;
+};
+
+export class PublicOrganizationRegistrationRequestContextError extends Error {
+  constructor() {
+    super('The public organization registration request scope is invalid or no longer matches.');
+    this.name = 'PublicOrganizationRegistrationRequestContextError';
+  }
+}
+
+/** Serialize and scope a single public registration email/subdomain request. */
+export function withPublicOrganizationRegistrationRequestTransaction<TResult>(
+  scope: PublicOrganizationRegistrationRequestScope,
+  operation: (transaction: Prisma.TransactionClient) => Promise<TResult>,
+  options: { timeoutMs?: number; maxWaitMs?: number } = {}
+): Promise<TResult> {
+  const timeout = options.timeoutMs ?? 15_000;
+  const maxWait = options.maxWaitMs ?? 5_000;
+  if (!['true', '1'].includes(String(process.env.PUBLIC_ORG_REGISTRATION_ENABLED || '').toLowerCase()) ||
+      !Number.isInteger(timeout) || timeout < 1_000 || timeout > 90_000 ||
+      !Number.isInteger(maxWait) || maxWait < 1_000 || maxWait > 30_000) {
+    throw new PublicOrganizationRegistrationRequestContextError();
+  }
+
+  const runTransaction = <T>(
+    callback: (transaction: Prisma.TransactionClient) => Promise<T>
+  ) => prisma.$transaction(callback, { timeout, maxWait });
+
+  return withTransactionLocalPublicOrganizationRegistrationRequestContext(
+    runTransaction,
+    scope,
+    async tx => {
+      const lockKeys = [
+        'public-org-registration:email:' + scope.adminEmail.trim().toLowerCase(),
+        'public-org-registration:subdomain:' + scope.subdomain.trim().toLowerCase()
+      ].sort();
+      for (const key of lockKeys) {
+        await tx.$queryRawUnsafe(
+          'SELECT pg_advisory_xact_lock(hashtextextended($1, 0))',
+          key
+        );
+      }
+      return operation(tx);
+    }
+  );
+}
+
+/** Lock the exact unverified registration ticket while attempts/claim transition. */
+export function withPublicOrganizationRegistrationTicketTransaction<TResult>(
+  registrationId: string,
+  operation: (
+    transaction: Prisma.TransactionClient,
+    registration: PublicOrganizationRegistrationTicketRecord
+  ) => Promise<TResult>,
+  options: { timeoutMs?: number; maxWaitMs?: number } = {}
+): Promise<TResult> {
+  const timeout = options.timeoutMs ?? 15_000;
+  const maxWait = options.maxWaitMs ?? 5_000;
+  if (!['true', '1'].includes(String(process.env.PUBLIC_ORG_REGISTRATION_ENABLED || '').toLowerCase()) ||
+      !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(registrationId) ||
+      !Number.isInteger(timeout) || timeout < 1_000 || timeout > 90_000 ||
+      !Number.isInteger(maxWait) || maxWait < 1_000 || maxWait > 30_000) {
+    throw new PublicOrganizationRegistrationRequestContextError();
+  }
+  const runTransaction = <T>(
+    callback: (transaction: Prisma.TransactionClient) => Promise<T>
+  ) => prisma.$transaction(callback, { timeout, maxWait });
+
+  return withTransactionLocalPublicOrganizationRegistrationTicketContext(
+    runTransaction,
+    registrationId,
+    async tx => {
+      const locked = await tx.$queryRawUnsafe<Array<{ id: string }>>(
+        'SELECT "id" FROM "PublicOrganizationRegistration" WHERE "id" = $1 FOR UPDATE',
+        registrationId
+      );
+      if (locked.length !== 1) throw new PublicOrganizationRegistrationRequestContextError();
+      const registration = await tx.publicOrganizationRegistration.findUnique({
+        where: { id: registrationId },
+        select: {
+          id: true,
+          organizationName: true,
+          subdomain: true,
+          type: true,
+          adminName: true,
+          adminEmail: true,
+          academicYear: true,
+          calendarMode: true,
+          verificationHash: true,
+          expiresAt: true,
+          verifiedAt: true,
+          lastSentAt: true,
+          attempts: true,
+          sendCount: true,
+          createdAt: true
+        }
+      });
+      if (!registration) throw new PublicOrganizationRegistrationRequestContextError();
+      return operation(tx, registration as PublicOrganizationRegistrationTicketRecord);
+    }
+  );
 }
 
 export type VerifiedPublicOrganizationRegistrationPrincipal = {
