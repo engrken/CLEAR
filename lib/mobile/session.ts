@@ -8,6 +8,7 @@ import crypto from 'node:crypto';
 import type { Organization, Prisma, TenantUser } from '@prisma/client';
 import { prisma } from '@/lib/prisma';
 import { withOrganizationContextTransaction } from '@/lib/tenant-context';
+import { TENANT_CONTEXT_SETTING_NAMES, withTransactionLocalTenantContext } from '@/lib/tenant-context-core';
 import { hasTabAccess, isOrganizationActive, normalizeDepartmentSlug } from '@/lib/roles';
 import { ApiFailure } from '@/lib/mobile/http';
 
@@ -66,7 +67,8 @@ export type MobileOfficerContext = {
  * held FOR SHARE through commit so revocation/status changes have a clear
  * ordering against an in-flight request.
  */
-export function withMobileOfficerContextTransaction<TResult>(
+export function withMobileOfficerContextInTransaction<TResult>(
+  transaction: Prisma.TransactionClient,
   context: MobileOfficerContext,
   requiredTabs: string | string[] | null,
   operation: (transaction: Prisma.TransactionClient) => Promise<TResult>
@@ -76,60 +78,72 @@ export function withMobileOfficerContextTransaction<TResult>(
     throw new ApiFailure(401, 'unauthorized', SESSION_ENDED);
   }
 
-  return withOrganizationContextTransaction(context.org.id, async transaction => {
-    const rows = await transaction.$queryRaw<Array<{
-      officerRole: string;
-      allowedTabs: string;
-      organizationStatus: string;
-      organizationSubdomain: string;
-      organizationActiveAy: string;
-      organizationActiveTerm: string;
-    }>>`
-      SELECT
-        officer_row."role" AS "officerRole",
-        officer_row."allowedTabs" AS "allowedTabs",
-        organization_row."status" AS "organizationStatus",
-        organization_row."subdomain" AS "organizationSubdomain",
-        organization_row."activeAy" AS "organizationActiveAy",
-        organization_row."activeTerm" AS "organizationActiveTerm"
-      FROM "MobileSession" AS session_row
-      INNER JOIN "TenantUser" AS officer_row
-        ON officer_row."id" = session_row."tenantUserId"
-       AND officer_row."organizationId" = session_row."organizationId"
-      INNER JOIN "Organization" AS organization_row
-        ON organization_row."id" = session_row."organizationId"
-      WHERE session_row."id" = ${context.session.id}
-        AND session_row."tenantUserId" = ${context.officer.id}
-        AND session_row."organizationId" = ${context.org.id}
-        AND session_row."revokedAt" IS NULL
-        AND session_row."expiresAt" > CURRENT_TIMESTAMP
-        AND officer_row."status" = 'Active'
-      FOR SHARE OF session_row, officer_row, organization_row
-    `;
+  return withTransactionLocalTenantContext<Prisma.TransactionClient, TResult>(
+    async callback => callback(transaction),
+    context.org.id,
+    TENANT_CONTEXT_SETTING_NAMES.organization,
+    async contextualTransaction => {
+      const rows = await contextualTransaction.$queryRawUnsafe<Array<{
+        officerRole: string;
+        allowedTabs: string;
+        organizationStatus: string;
+        organizationSubdomain: string;
+        organizationActiveAy: string;
+        organizationActiveTerm: string;
+      }>>(
+        'SELECT officer_row."role" AS "officerRole", officer_row."allowedTabs" AS "allowedTabs", ' +
+        'organization_row."status" AS "organizationStatus", organization_row."subdomain" AS "organizationSubdomain", ' +
+        'organization_row."activeAy" AS "organizationActiveAy", organization_row."activeTerm" AS "organizationActiveTerm" ' +
+        'FROM "MobileSession" AS session_row ' +
+        'INNER JOIN "TenantUser" AS officer_row ON officer_row."id" = session_row."tenantUserId" ' +
+        'AND officer_row."organizationId" = session_row."organizationId" ' +
+        'INNER JOIN "Organization" AS organization_row ON organization_row."id" = session_row."organizationId" ' +
+        'WHERE session_row."id" = $1 AND session_row."tenantUserId" = $2 AND session_row."organizationId" = $3 ' +
+        'AND session_row."revokedAt" IS NULL AND session_row."expiresAt" > CURRENT_TIMESTAMP ' +
+        'AND officer_row."status" = $4 FOR SHARE OF session_row, officer_row, organization_row',
+        context.session.id,
+        context.officer.id,
+        context.org.id,
+        'Active'
+      );
 
-    const current = rows[0];
-    if (rows.length !== 1 || !current) {
-      throw new ApiFailure(401, 'unauthorized', SESSION_ENDED);
-    }
-    if (!isOrganizationActive({ status: current.organizationStatus }) ||
-        current.organizationSubdomain !== context.org.subdomain) {
-      throw new ApiFailure(403, 'forbidden', 'This department is no longer active or no longer matches the signed-in organization.');
-    }
-    if (current.organizationActiveAy !== context.org.activeAy ||
-        current.organizationActiveTerm !== context.org.activeTerm) {
-      throw new ApiFailure(409, 'conflict', 'The active academic period changed. Refresh the finance review.');
-    }
+      const current = rows[0];
+      if (rows.length !== 1 || !current) {
+        throw new ApiFailure(401, 'unauthorized', SESSION_ENDED);
+      }
+      if (!isOrganizationActive({ status: current.organizationStatus }) ||
+          current.organizationSubdomain !== context.org.subdomain) {
+        throw new ApiFailure(403, 'forbidden', 'This department is no longer active or no longer matches the signed-in organization.');
+      }
+      if (current.organizationActiveAy !== context.org.activeAy ||
+          current.organizationActiveTerm !== context.org.activeTerm) {
+        throw new ApiFailure(409, 'conflict', 'The active academic period changed. Refresh the finance review.');
+      }
 
-    const required = requiredTabs === null
-      ? []
-      : Array.isArray(requiredTabs) ? requiredTabs : [requiredTabs];
-    if (required.length > 0 &&
-        !required.some(tab => hasTabAccess(current.officerRole, current.allowedTabs, tab))) {
-      throw new ApiFailure(403, 'forbidden', 'Your role no longer has access to this.');
-    }
+      const required = requiredTabs === null
+        ? []
+        : Array.isArray(requiredTabs) ? requiredTabs : [requiredTabs];
+      if (required.length > 0 &&
+          !required.some(tab => hasTabAccess(current.officerRole, current.allowedTabs, tab))) {
+        throw new ApiFailure(403, 'forbidden', 'Your role no longer has access to this.');
+      }
 
-    return operation(transaction);
-  });
+      return operation(contextualTransaction);
+    }
+  );
+}
+
+/** Reuse the already-open organization transaction when the handoff ticket and
+ * source MobileSession must be checked and committed as one unit.
+ */
+export function withMobileOfficerContextTransaction<TResult>(
+  context: MobileOfficerContext,
+  requiredTabs: string | string[] | null,
+  operation: (transaction: Prisma.TransactionClient) => Promise<TResult>
+): Promise<TResult> {
+  return withOrganizationContextTransaction(context.org.id, transaction =>
+    withMobileOfficerContextInTransaction(transaction, context, requiredTabs, operation)
+  );
 }
 
 type MobileOfficerResolution =
