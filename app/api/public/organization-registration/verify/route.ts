@@ -5,7 +5,7 @@ import {
   readJsonBodyLimited,
   RequestBodyTooLargeError,
 } from '@/lib/request-body';
-import { isCalendarMode } from '@/lib/academic-periods';
+import { isCalendarMode, type CalendarMode } from '@/lib/academic-periods';
 import { provisionEntityWithTierCore } from '@/lib/provisioning/core';
 import { withPublicOrganizationRegistrationChallengeTransaction } from '@/lib/tenant-context';
 
@@ -38,7 +38,7 @@ type VerificationOutcome =
         adminName: string;
         adminEmail: string;
         academicYear: string;
-        calendarMode: string;
+        calendarMode: CalendarMode;
       };
       lockTime: Date;
     };
