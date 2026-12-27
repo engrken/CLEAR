@@ -5,7 +5,8 @@ export const TENANT_CONTEXT_SETTING_NAMES = Object.freeze({
   organizationGroupParent: "app.current_organization_group_parent_id",
   organizationGroupChild: "app.current_organization_group_child_id",
   organizationGroupWriteIntent: "app.current_organization_group_write_intent",
-  publicOrganizationRegistration: "app.current_public_organization_registration_id"
+  publicOrganizationRegistration: "app.current_public_organization_registration_id",
+  globalAdminOtp: "app.current_global_admin_otp_email"
 } as const);
 
 export type TenantContextSettingName =
@@ -222,4 +223,46 @@ export async function setTransactionLocalOrganizationGroupProvisioningContext(
       throw new Error("PostgreSQL did not retain child-provisioning transaction context.");
     }
   }
+}
+
+
+/**
+ * Narrow unauthenticated Global Admin OTP capability. It is keyed by one
+ * normalized email and is intended only for GlobalSuperAdmin eligibility plus
+ * that email's verification token and fixed OTP throttle keys. It is not a
+ * Global Admin principal and must never be used for control-plane business data.
+ */
+export async function withTransactionLocalGlobalAdminOtpContext<
+  Tx extends TenantContextTransaction,
+  TResult
+>(
+  runTransaction: TenantContextTransactionRunner<Tx>,
+  email: string,
+  operation: (transaction: Tx) => Promise<TResult>
+): Promise<TResult> {
+  const normalizedEmail = typeof email === "string" ? email.trim().toLowerCase() : "";
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalizedEmail) || normalizedEmail.length > 254) {
+    throw new Error("A valid Global Admin OTP email scope is required.");
+  }
+
+  return runTransaction(async transaction => {
+    const configuredRows = await transaction.$queryRawUnsafe<Array<{ otp_email: string }>>(
+      "SELECT set_config($1, $2, true) AS otp_email",
+      TENANT_CONTEXT_SETTING_NAMES.globalAdminOtp,
+      normalizedEmail
+    );
+    if (configuredRows[0]?.otp_email !== normalizedEmail) {
+      throw new Error("PostgreSQL did not confirm the Global Admin OTP email context.");
+    }
+
+    const verificationRows = await transaction.$queryRawUnsafe<Array<{ otp_email: string | null }>>(
+      "SELECT current_setting($1, true) AS otp_email",
+      TENANT_CONTEXT_SETTING_NAMES.globalAdminOtp
+    );
+    if (verificationRows[0]?.otp_email !== normalizedEmail) {
+      throw new Error("PostgreSQL did not retain the Global Admin OTP email context.");
+    }
+
+    return operation(transaction);
+  });
 }
