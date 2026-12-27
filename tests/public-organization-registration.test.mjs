@@ -10,11 +10,11 @@ test('registration defaults to Freemium through the dedicated verified-registrat
  const contextCore=read('lib/tenant-context-core.ts');
  assert.match(verify,/provisionEntityWithTierCore/);
  assert.match(verify,/tier:'Freemium'/);
- assert.match(verify,/schoolGroup:record.subdomain/);
+schoolGroup:claim.registration.subdomain
  assert.match(verify,/timingSafeEqual/);
- assert.match(verify,/attempts: \\{ lt: 5 \\}/);
+assert.match(verify,/attempts: \\{ lt: 5 \\}\/);
  assert.match(verify,/registrationId: id/);
- assert.match(verify,/verifiedAt \\}/);
+assert.match(verify,/verifiedAt \\}\/);
  assert.doesNotMatch(verify,/withGlobalAdminContextTransaction/);
  assert.match(core,/withVerifiedPublicOrganizationRegistrationTransaction/);
  assert.match(core,/actor !== 'PUBLIC_VERIFIED_REGISTRATION'/);
