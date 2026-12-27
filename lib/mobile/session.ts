@@ -141,6 +141,9 @@ export function withMobileOfficerContextTransaction<TResult>(
   requiredTabs: string | string[] | null,
   operation: (transaction: Prisma.TransactionClient) => Promise<TResult>
 ): Promise<TResult> {
+  if (!context?.org?.id) {
+    throw new ApiFailure(401, 'unauthorized', SESSION_ENDED);
+  }
   return withOrganizationContextTransaction(context.org.id, transaction =>
     withMobileOfficerContextInTransaction(transaction, context, requiredTabs, operation)
   );
