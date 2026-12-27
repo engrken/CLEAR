@@ -6,7 +6,8 @@ export const TENANT_CONTEXT_SETTING_NAMES = Object.freeze({
   organizationGroupChild: "app.current_organization_group_child_id",
   organizationGroupWriteIntent: "app.current_organization_group_write_intent",
   publicOrganizationRegistration: "app.current_public_organization_registration_id",
-  globalAdminOtp: "app.current_global_admin_otp_email"
+  globalAdminOtp: "app.current_global_admin_otp_email",
+  globalAdminIdentityEmails: "app.current_global_admin_identity_emails"
 } as const);
 
 export type TenantContextSettingName =
@@ -42,8 +43,10 @@ export async function withTransactionLocalTenantContext<
     throw new Error("A non-empty tenant identifier is required.");
   }
 
-  if (normalizedTenantId.length > 255) {
-    throw new Error("Tenant identifier exceeds the supported length.");
+  const maximumContextLength =
+    settingName === TENANT_CONTEXT_SETTING_NAMES.globalAdminIdentityEmails ? 32_768 : 255;
+  if (normalizedTenantId.length > maximumContextLength) {
+    throw new Error("Transaction-local context value exceeds the supported length.");
   }
 
   if (!Object.values(TENANT_CONTEXT_SETTING_NAMES).includes(settingName)) {
@@ -265,4 +268,42 @@ export async function withTransactionLocalGlobalAdminOtpContext<
 
     return operation(transaction);
   });
+}
+
+
+/**
+ * Narrow identity-registry capability for tenant-user collision checks. The
+ * bounded JSON email set is supplied by the server-side caller and is intended
+ * to authorize only SELECT of matching GlobalSuperAdmin.email values. It is
+ * not a general Global Admin context and must not expose other account fields.
+ */
+export async function withTransactionLocalGlobalAdminIdentityRegistryContext<
+  Tx extends TenantContextTransaction,
+  TResult
+>(
+  runTransaction: TenantContextTransactionRunner<Tx>,
+  emailValues: readonly unknown[],
+  operation: (transaction: Tx) => Promise<TResult>
+): Promise<TResult> {
+  const normalizedEmails = [...new Set(
+    emailValues
+      .map(value => typeof value === "string" ? value.trim().toLowerCase() : "")
+      .filter(value => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value) && value.length <= 254)
+  )].sort();
+
+  if (normalizedEmails.length === 0 || normalizedEmails.length > 100) {
+    throw new Error("The Global Admin email registry context requires between one and 100 valid email candidates.");
+  }
+
+  const encodedEmails = JSON.stringify(normalizedEmails);
+  if (encodedEmails.length > 32_768) {
+    throw new Error("The Global Admin email registry context exceeds the supported size.");
+  }
+
+  return withTransactionLocalTenantContext(
+    runTransaction,
+    encodedEmails,
+    TENANT_CONTEXT_SETTING_NAMES.globalAdminIdentityEmails,
+    operation
+  );
 }
