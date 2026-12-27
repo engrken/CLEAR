@@ -51,6 +51,32 @@ test('binds public organization registration context as a separate transaction-l
   ]);
 });
 
+test('binds public organization registration email lookup context separately from challenge IDs', async () => {
+  const fake = createFakeTransaction('admin-a@example.invalid');
+  let receivedTransaction;
+  const result = await withTransactionLocalTenantContext(
+    async work => work(fake.transaction),
+    ' ADMIN-A@example.invalid ',
+    TENANT_CONTEXT_SETTING_NAMES.publicOrganizationRegistrationEmail,
+    async transaction => {
+      receivedTransaction = transaction;
+      return 'email-scoped';
+    }
+  );
+  assert.equal(result, 'email-scoped');
+  assert.equal(receivedTransaction, fake.transaction);
+  assert.deepEqual(fake.calls, [
+    {
+      sql: 'SELECT set_config($1, $2, true) AS tenant_id',
+      values: ['app.current_public_organization_registration_email', 'admin-a@example.invalid']
+    },
+    {
+      sql: 'SELECT current_setting($1, true) AS tenant_id',
+      values: ['app.current_public_organization_registration_email']
+    }
+  ]);
+});
+
 test('binds public organization registration challenge context separately from provisioning', async () => {
   const fake = createFakeTransaction('registration-challenge-123');
   let receivedTransaction;
@@ -1310,4 +1336,34 @@ test('public organization registration OTP attempts and claims use a separate ex
   assert.match(route, /where:\s*\{\s*id,\s*verifiedAt:\s*null,\s*expiresAt:/);
   assert.match(route, /where:\s*\{\s*id,\s*verifiedAt:\s*lockTime\s*\}/,
     'Failed provisioning may release only the exact verification claim.');
+});
+
+
+test('public organization registration issuance is email-scoped, serialized and sends mail after commit', async () => {
+  const { readFileSync } = await import('node:fs');
+  const core = readFileSync(new URL('../../lib/tenant-context-core.ts', import.meta.url), 'utf8');
+  const helper = readFileSync(new URL('../../lib/tenant-context.ts', import.meta.url), 'utf8');
+  const route = readFileSync(new URL('../../app/api/public/organization-registration/route.ts', import.meta.url), 'utf8');
+
+  assert.match(core, /publicOrganizationRegistrationEmail:\s*['"]app\.current_public_organization_registration_email['"]/);
+  assert.match(helper, /withPublicOrganizationRegistrationEmailTransaction/);
+  assert.match(helper, /pg_advisory_xact_lock\(hashtextextended\(\$1, 0\)\)/);
+  assert.match(helper, /WHERE "adminEmail" = \$1 FOR UPDATE/);
+  assert.match(helper, /TENANT_CONTEXT_SETTING_NAMES\.publicOrganizationRegistrationEmail/);
+
+  assert.match(route, /withPublicOrganizationRegistrationEmailTransaction\(/);
+  assert.match(route, /tx\.publicOrganizationRegistration\.update\(/);
+  assert.match(route, /tx\.publicOrganizationRegistration\.create\(/);
+  assert.doesNotMatch(route, /prisma\.publicOrganizationRegistration/,
+    'Registration issuance must not read or write registration rows through the root Prisma client.');
+  assert.match(route, /prisma\.organization\.findUnique/,
+    'The only retained root lookup is the public subdomain availability check.');
+  assert.match(route, /readJsonBodyLimited\(req, MAX_REQUEST_BYTES\)/);
+  assert.doesNotMatch(route, /await req\.json\(\)/);
+
+  const transaction = route.indexOf('withPublicOrganizationRegistrationEmailTransaction(');
+  const completed = route.indexOf('\\n    );\\n\\n    if (issuance.kind', transaction);
+  const email = route.indexOf('await sendEmail(');
+  assert.ok(transaction >= 0 && completed > transaction && email > completed,
+    'SMTP delivery must happen only after the issuance transaction has committed.');
 });
