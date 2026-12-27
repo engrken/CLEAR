@@ -32,3 +32,44 @@ test("bootstrap administrator is explicitly revocable but remains reserved", asy
   assert.match(source, /if \(isConfiguredBootstrapAdminEmail\(email\)\)\s*\{\s*if \(!isSuperAdminEmail\(email\)\) return null/);
   assert.match(source, /if \(isConfiguredBootstrapAdminEmail\(clean\)\) return true/);
 });
+
+
+test("bootstrap kill switch invalidates already-issued web, entity-portal, and mobile sessions", async () => {
+  const { readFileSync } = await import("node:fs");
+  const source = (relative) => readFileSync(new URL(`../../${relative}`, import.meta.url), "utf8");
+
+  const identity = source("lib/super-admin.ts");
+  const permissions = source("lib/permissions.ts");
+  const entitySession = source("lib/entity-session.ts");
+  const mobileSession = source("lib/mobile/global-session.ts");
+  const handoff = source("lib/mobile/web-handoff-redeem.ts");
+  const departmentLayout = source("app/department/[department]/layout.tsx");
+
+  // The bootstrap JWT must be checked against the live environment switch on
+  // every privileged request, not merely when its original OTP was issued.
+  assert.match(identity, /if \(isConfiguredBootstrapAdminEmail\(email\)\)\s*\{\s*if \(!isSuperAdminEmail\(email\)\) return null/);
+  assert.match(identity, /if \(!isSuperAdminEmail\(email\)\) return null/);
+
+  // Web Server Actions/pages, entity-admin cookies, the global mobile bearer
+  // session, and the mobile-to-web redemption path share that same verifier.
+  assert.match(permissions, /verifyGlobalAdminSession/);
+  assert.match(entitySession, /if \(claims\.isSuperAdmin\)\s*\{[\s\S]*?verifyGlobalAdminSession/);
+  assert.match(mobileSession, /verifyGlobalAdminSession/);
+  assert.match(mobileSession, /if \(!identity\)\s*\{[\s\S]*?globalMobileSession\.updateMany[\s\S]*?revokedAt: new Date\(\)/);
+  assert.match(handoff, /verifyGlobalAdminSession/);
+  assert.match(departmentLayout, /verifyGlobalAdminSession/);
+});
+
+test("disabled bootstrap identity remains reserved and cannot fall back to tenant or invitation paths", async () => {
+  const { readFileSync } = await import("node:fs");
+  const source = (relative) => readFileSync(new URL(`../../${relative}`, import.meta.url), "utf8");
+
+  const identity = source("lib/super-admin.ts");
+  const permissions = source("lib/permissions.ts");
+  const adminActions = source("app/dashboard/provisions/super-admin-actions.ts");
+
+  assert.match(identity, /if \(isConfiguredBootstrapAdminEmail\(clean\)\) return true/);
+  assert.match(identity, /if \(isConfiguredBootstrapAdminEmail\(clean\)\)\s*\{\s*if \(!isSuperAdminEmail\(clean\)\) return null/);
+  assert.match(permissions, /isReservedGlobalAdminEmail\(email\)\) && !isSuper/);
+  assert.match(adminActions, /isConfiguredBootstrapAdminEmail\(email\)/);
+});
