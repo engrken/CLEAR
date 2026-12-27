@@ -79,3 +79,8 @@ No RLS policy, Production migration or row write, role/grant/ownership change, N
 - The Mobile Web Handoff global-principal redemption path follows the same credential-bootstrap rule as global mobile session validation: read only the candidate session identifiers, then revalidate the active Global Admin, session generation, originating mobile session and exact one-time ticket inside `withGlobalAdminContextTransaction` before consuming the ticket.
 - Updated the bootstrap kill-switch regression to assert the transaction-bound global principal and exact session-version checks, instead of expecting a direct call to the web `verifyGlobalAdminSession` helper. This avoids weakening or duplicating the actual authorization path.
 - No feature activation, Production environment change, database operation, or deployment was performed.
+
+## 2026-12-27 — Keep bootstrap handoff test valid across the stacked child refactor
+
+- The parent transaction-context branch retains its existing Global Web Handoff path using `verifyGlobalAdminSession`. The stacked Mobile Web Handoff child replaces that with exact source-session and one-time-ticket validation inside `withGlobalAdminContextTransaction`.
+- The shared bootstrap regression now checks the applicable secure path in each branch: canonical verifier on the parent; or locked Global Admin context, persisted session generation, and single-use ticket on the child. This allows the parent and child to be tested independently without weakening the child transaction assertions.
