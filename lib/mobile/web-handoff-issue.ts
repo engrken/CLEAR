@@ -137,6 +137,19 @@ export async function issueWebHandoff(input: OfficerHandoffInput | GlobalHandoff
     }
 
     await withGlobalAdminContextTransaction(input.principal, async tx => {
+      const lockedSession = await tx.$queryRaw<Array<{ id: string }>>`
+        SELECT "id"
+        FROM "GlobalMobileSession"
+        WHERE "id" = ${input.sessionId}
+          AND "globalAdminId" = ${input.principal.id}
+          AND lower(btrim("adminEmail")) = ${input.principal.email}
+          AND "globalAdminVersion" = ${input.principal.sessionVersion}
+          AND "revokedAt" IS NULL
+          AND "expiresAt" > CURRENT_TIMESTAMP
+        FOR SHARE
+      `;
+      if (lockedSession.length !== 1) throw new Error('The source Global Administrator session has ended.');
+
       const session = await tx.globalMobileSession.findFirst({
         where: {
           id: input.sessionId,
