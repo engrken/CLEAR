@@ -93,6 +93,12 @@ export async function issueWebHandoff(input: OfficerHandoffInput | GlobalHandoff
     }
 
     await withMobileOfficerContextTransaction(context, requiredTab, async tx => {
+      // Serialize concurrent ticket issues for the same source session so two
+      // simultaneous taps cannot leave multiple outstanding tickets active.
+      await tx.$queryRawUnsafe(
+        'SELECT pg_advisory_xact_lock(hashtextextended($1, 0))',
+        'web-handoff:officer:' + context.session.id
+      );
       const currentSession = await tx.mobileSession.findFirst({
         where: {
           id: context.session.id,
@@ -137,6 +143,11 @@ export async function issueWebHandoff(input: OfficerHandoffInput | GlobalHandoff
     }
 
     await withGlobalAdminContextTransaction(input.principal, async tx => {
+      // Serialize concurrent ticket issues for the same global mobile session.
+      await tx.$queryRawUnsafe(
+        'SELECT pg_advisory_xact_lock(hashtextextended($1, 0))',
+        'web-handoff:global:' + input.sessionId
+      );
       const lockedSession = await tx.$queryRaw<Array<{ id: string }>>`
         SELECT "id"
         FROM "GlobalMobileSession"
