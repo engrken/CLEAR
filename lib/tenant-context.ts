@@ -10,7 +10,7 @@ import {
   withTransactionLocalGlobalAdminOtpContext,
   setTransactionLocalOrganizationGroupProvisioningContext
 } from './tenant-context-core';
-import { isConfiguredBootstrapAdminEmail, isSuperAdminEmail } from '@/lib/super-admin';
+import { isBootstrapAdminEnabled, matchesConfiguredBootstrapEmail } from '@/lib/bootstrap-admin-policy';
 import {
   lockOrganizationAuthorityRow,
   lockTenantUserAuthorityRow,
@@ -370,7 +370,9 @@ export function withGlobalAdminContextInTransaction<TResult>(
     id,
     async tx => {
       if (id === 'bootstrap') {
-        if (sessionVersion !== 1 || !isConfiguredBootstrapAdminEmail(email) || !isSuperAdminEmail(email)) {
+        if (sessionVersion !== 1 ||
+            !matchesConfiguredBootstrapEmail(email, process.env.SUPER_ADMIN_EMAIL) ||
+            !isBootstrapAdminEnabled(process.env.BOOTSTRAP_SUPER_ADMIN_ENABLED)) {
           throw new GlobalAdminPrincipalContextError();
         }
       } else {
