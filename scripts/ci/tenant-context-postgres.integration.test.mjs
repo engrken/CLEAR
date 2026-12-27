@@ -272,17 +272,25 @@ test('transaction-local organization context enforces synthetic RLS and clears o
         'registration-a'
       );
       assert.equal(incremented, 1, 'The exact registration challenge row must accept its scoped attempt update.');
-      await assert.rejects(transaction.$executeRawUnsafe(
+    });
+
+    await assert.rejects(withPublicRegistrationChallenge('registration-a', async transaction => {
+      await transaction.$executeRawUnsafe('SET LOCAL ROLE clear_tenant_context_runtime_test');
+      await transaction.$executeRawUnsafe(
         'INSERT INTO pg_temp.public_registration_challenge_context_probe (registration_id, payload) VALUES ($1, $2)',
         'registration-b',
         'cross-registration challenge write must fail'
-      ));
-      await assert.rejects(transaction.$executeRawUnsafe(
+      );
+    }), /row-level security/i);
+
+    await assert.rejects(withPublicRegistrationChallenge('registration-a', async transaction => {
+      await transaction.$executeRawUnsafe('SET LOCAL ROLE clear_tenant_context_runtime_test');
+      await transaction.$executeRawUnsafe(
         'UPDATE pg_temp.public_registration_challenge_context_probe SET registration_id = $1 WHERE registration_id = $2',
         'registration-b',
         'registration-a'
-      ), /row-level security/i, 'A challenge must not move or rewrite another registration identity.');
-    });
+      );
+    }), /row-level security/i, 'A challenge must not move or rewrite another registration identity.');
 
     const unscopedChallenge = await prisma.$transaction(async transaction => {
       await transaction.$executeRawUnsafe('SET LOCAL ROLE clear_tenant_context_runtime_test');
