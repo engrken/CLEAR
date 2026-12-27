@@ -155,7 +155,7 @@ export async function POST(req: NextRequest) {
             id,
             verifiedAt: claim.verifiedAt
           },
-          data: { verifiedAt: null }
+          data: { verifiedAt: null, attempts: 0 }
         })
       );
       console.error('Public Freemium provisioning failed', error instanceof Error ? error.message : 'unknown');
