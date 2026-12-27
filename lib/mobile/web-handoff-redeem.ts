@@ -160,6 +160,17 @@ export async function redeemWebHandoff(ticket: string) {
     };
 
     return withGlobalAdminContextTransaction(principal, async tx => {
+      const lockedSession = await tx.$queryRawUnsafe<Array<{ id: string }>>(
+        'SELECT "id" FROM "GlobalMobileSession" WHERE "id" = $1 AND "globalAdminId" = $2 ' +
+        'AND lower(btrim("adminEmail")) = $3 AND "globalAdminVersion" = $4 ' +
+        'AND "revokedAt" IS NULL AND "expiresAt" > CURRENT_TIMESTAMP FOR SHARE',
+        bootstrap.mobileSessionId,
+        principal.id,
+        principal.email,
+        principal.sessionVersion
+      );
+      if (lockedSession.length !== 1) return null;
+
       const [currentSession, currentTicket] = await Promise.all([
         tx.globalMobileSession.findFirst({
           where: {
