@@ -202,6 +202,82 @@ export function withOrganizationGroupContextTransaction<TResult>(
 }
 
 /**
+ * Pre-tenant email lookup/issuance capability for one normalized administrator
+ * address. It can inspect only the registration metadata needed for cooldown,
+ * daily-send and verified-state decisions. Existing rows are locked while the
+ * issuance callback updates them; new rows are created under the same exact
+ * email context. SMTP delivery must happen after this transaction commits.
+ */
+export type PublicOrganizationRegistrationIssueRecord = {
+  id: string;
+  verifiedAt: Date | null;
+  lastSentAt: Date;
+  createdAt: Date;
+  sendCount: number;
+};
+
+export class PublicOrganizationRegistrationEmailContextError extends Error {
+  constructor() {
+    super('The public organization registration email scope is unavailable.');
+    this.name = 'PublicOrganizationRegistrationEmailContextError';
+  }
+}
+
+export function withPublicOrganizationRegistrationEmailTransaction<TResult>(
+  adminEmail: string,
+  operation: (
+    transaction: Prisma.TransactionClient,
+    existing: PublicOrganizationRegistrationIssueRecord | null
+  ) => Promise<TResult>,
+  options: { timeoutMs?: number; maxWaitMs?: number } = {}
+): Promise<TResult> {
+  const email = String(adminEmail || '').trim().toLowerCase();
+  const timeout = options.timeoutMs ?? 20_000;
+  const maxWait = options.maxWaitMs ?? 5_000;
+  if (process.env.PUBLIC_ORG_REGISTRATION_ENABLED !== 'true' ||
+      email.length > 254 ||
+      !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) ||
+      !Number.isInteger(timeout) || timeout < 1_000 || timeout > 90_000 ||
+      !Number.isInteger(maxWait) || maxWait < 1_000 || maxWait > 30_000) {
+    throw new PublicOrganizationRegistrationEmailContextError();
+  }
+
+  return prisma.$transaction(async tx =>
+    withTransactionLocalTenantContext<Prisma.TransactionClient, TResult>(
+      async callback => callback(tx),
+      email,
+      TENANT_CONTEXT_SETTING_NAMES.publicOrganizationRegistrationEmail,
+      async contextualTx => {
+        const locked = await contextualTx.$queryRawUnsafe<Array<{ id: string }>>(
+          'SELECT "id" FROM "PublicOrganizationRegistration" WHERE "adminEmail" = $1 FOR UPDATE',
+          email
+        );
+        if (locked.length > 1) throw new PublicOrganizationRegistrationEmailContextError();
+
+        const existing = locked.length === 1
+          ? await contextualTx.publicOrganizationRegistration.findUnique({
+              where: { adminEmail: email },
+              select: {
+                id: true,
+                verifiedAt: true,
+                lastSentAt: true,
+                createdAt: true,
+                sendCount: true,
+              },
+            })
+          : null;
+        return operation(contextualTx, existing);
+      }
+    ),
+    {
+      timeout,
+      maxWait,
+      isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted,
+    }
+  );
+}
+
+/**
  * A separate public capability for verifying the email-code challenge that
  * precedes organization provisioning. It is keyed to one registration only
  * and must not be reused for general public registration or tenant reads.
