@@ -2,7 +2,8 @@ import 'server-only';
 import { withOrganizationContextTransaction, withGlobalAdminContextTransaction } from '@/lib/tenant-context';
 import {
   findWebHandoffTicketBootstrap,
-  findGlobalHandoffSessionBootstrap
+  findGlobalHandoffSessionBootstrap,
+  type WebHandoffBootstrapRecord
 } from '@/lib/mobile/web-handoff-store';
 import { withMobileOfficerContextInTransaction, type MobileOfficerContext } from '@/lib/mobile/session';
 import {
@@ -26,7 +27,7 @@ export async function redeemWebHandoff(ticket: string) {
   const secret = process.env.MOBILE_WEB_HANDOFF_SECRET;
   if (!secret || secret.length < 32) return null;
 
-  let bootstrap;
+  let bootstrap: WebHandoffBootstrapRecord | null;
   try {
     bootstrap = await findWebHandoffTicketBootstrap(ticket, secret);
   } catch {
