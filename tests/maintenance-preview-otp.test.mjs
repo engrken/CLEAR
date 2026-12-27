@@ -27,11 +27,11 @@ test('OTP diagnostics avoid recipient, codes, hashes and mail-provider exception
     '[admin-otp] preview request suppressed by eligibility, lock, cooldown or send cap',
 
 
-    'preview mail provider accepted dispatch',
-    'delivery failure (details suppressed)',
+    '[admin-otp] preview mail provider accepted dispatch',
+    '[admin-otp] delivery failure (details suppressed)',
   ]) assert.ok(s.includes(message));
   assert.doesNotMatch(s, /console\.error\('Super Admin OTP email failed:', err\)/);
   assert.match(s, /tx\\.verificationToken\\.deleteMany/);
-  assert.match(s, /identifier: normalizedEmail, token: tokenHash/);
+  assert.ok(s.includes('identifier: normalizedEmail, token: tokenHash'));
   // This is a source contract, not an end-to-end SMTP connectivity test.
 });
