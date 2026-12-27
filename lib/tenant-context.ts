@@ -8,6 +8,7 @@ import {
   withTransactionLocalDigitalReceiptQueueContext,
   withTransactionLocalGlobalAdminContext,
   withTransactionLocalGlobalAdminOtpContext,
+  withTransactionLocalGlobalAdminIdentityRegistryContext,
   setTransactionLocalOrganizationGroupProvisioningContext
 } from './tenant-context-core';
 import { isBootstrapAdminEnabled, matchesConfiguredBootstrapEmail } from '@/lib/bootstrap-admin-policy';
@@ -404,6 +405,26 @@ export function withGlobalAdminContextInTransaction<TResult>(
  * GlobalSuperAdmin row, its verification token, and the two fixed OTP
  * AuthThrottle keys. This is not a privileged Global Admin session.
  */
+/**
+ * Read-only identity-registry capability for exact candidate Global Admin
+ * email addresses. Callers receive only matching email values; account fields,
+ * OTP state and control-plane writes are not part of this capability.
+ */
+export function withGlobalAdminIdentityRegistryContextTransaction<TResult>(
+  emails: readonly unknown[],
+  operation: (transaction: Prisma.TransactionClient) => Promise<TResult>
+): Promise<TResult> {
+  const runTransaction = <T>(
+    callback: (transaction: Prisma.TransactionClient) => Promise<T>
+  ) => prisma.$transaction(callback, TENANT_TRANSACTION_OPTIONS);
+
+  return withTransactionLocalGlobalAdminIdentityRegistryContext(
+    runTransaction,
+    emails,
+    operation
+  );
+}
+
 export function withGlobalAdminOtpContextTransaction<TResult>(
   email: string,
   operation: (transaction: Prisma.TransactionClient) => Promise<TResult>,
