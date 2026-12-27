@@ -106,3 +106,33 @@ test('Global Admin OTP response remains enumeration-safe and failed attempts rem
   assert.doesNotMatch(route, /console\.log\(.*email/i);
 });
 
+test('Global Admin OTP eligibility and throttle rows are locked by one exact email capability', () => {
+  const otp = read('lib/super-admin-otp.ts');
+  const admin = read('lib/super-admin.ts');
+  const context = read('lib/tenant-context.ts');
+  const core = read('lib/tenant-context-core.ts');
+
+  assert.match(admin, /FROM "GlobalSuperAdmin" WHERE lower\(btrim\("email"\)\) = \$1 FOR SHARE/);
+  assert.match(admin, /withGlobalAdminOtpContextTransaction\(clean/);
+  assert.match(core, /app\.current_global_admin_otp_email/);
+  assert.match(core, /current_setting\(\$1, true\) AS otp_email/);
+  assert.match(context, /withGlobalAdminOtpContextTransaction/);
+  assert.match(context, /withGlobalAdminContextInTransaction/);
+
+  assert.match(otp, /SELECT "key" FROM "AuthThrottle" WHERE "key" IN \(\$1, \$2\) ORDER BY "key" FOR UPDATE/);
+  assert.match(otp, /SELECT "identifier" FROM "VerificationToken" WHERE "identifier" = \$1 FOR UPDATE/);
+  assert.match(otp, /withGlobalAdminContextInTransaction\(\s*tx,/);
+  assert.match(otp, /status: 'Active'/);
+  assert.match(otp, /sessionVersion: account\.sessionVersion/);
+  assert.match(otp, /BOOTSTRAP_GLOBAL_SIGN_IN/);
+  assert.match(otp, /ACTIVATE_GLOBAL_ADMIN/);
+  assert.match(otp, /GLOBAL_ADMIN_SIGN_IN/);
+});
+
+test('Global Admin OTP email failure deletes only the exact token without exposing identity', () => {
+  const otp = read('lib/super-admin-otp.ts');
+  assert.match(otp, /catch \{\s*console\.error\('\[admin-otp\] delivery failure \(details suppressed\)'\)/);
+  assert.match(otp, /where: \{ identifier: normalizedEmail, token: tokenHash \}/);
+  assert.doesNotMatch(otp, /console\.(?:log|error)\([^)]*(?:normalizedEmail|code|tokenHash)/);
+});
+
