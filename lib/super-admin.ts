@@ -1,8 +1,11 @@
 // lib/super-admin.ts
 import 'server-only';
-import { prisma } from '@/lib/prisma';
 import type { Prisma } from '@prisma/client';
-import { withGlobalAdminContextTransaction, withGlobalAdminOtpContextTransaction } from '@/lib/tenant-context';
+import {
+  withGlobalAdminContextTransaction,
+  withGlobalAdminOtpContextTransaction,
+  withGlobalAdminIdentityRegistryContextTransaction
+} from '@/lib/tenant-context';
 import { isBootstrapAdminEnabled, matchesConfiguredBootstrapEmail } from '@/lib/bootstrap-admin-policy';
 
 // Environment-configured break-glass identity, with an explicit disable switch.
@@ -91,10 +94,12 @@ export async function findReservedGlobalAdminEmails(values: readonly unknown[]):
   const emails = [...new Set(values.map(normalizeGlobalAdminEmail).filter(Boolean))];
   if (emails.length === 0) return new Set();
   const reserved = new Set(emails.filter(isConfiguredBootstrapAdminEmail));
-  const rows = await prisma.globalSuperAdmin.findMany({
-    where: { email: { in: emails } },
-    select: { email: true },
-  });
+  const rows = await withGlobalAdminIdentityRegistryContextTransaction(emails, tx =>
+    tx.globalSuperAdmin.findMany({
+      where: { email: { in: emails } },
+      select: { email: true },
+    })
+  );
   for (const row of rows) reserved.add(normalizeGlobalAdminEmail(row.email));
   return reserved;
 }
