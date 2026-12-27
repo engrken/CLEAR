@@ -43,7 +43,7 @@ Some migrated tenant paths still rely on an outer web/mobile guard before callin
 
 ## Isolated CI proof
 
-The PostgreSQL integration test is restricted to the GitHub Actions PostgreSQL 16 disposable service and refuses remote database hosts. It uses forced RLS and a restricted fixture role to test two-organization reads/writes, cross-organization denial, missing-context denial, one-connection pool reuse and cleanup after commit/rollback. A second forced-RLS fixture tests the distinct global-admin GUC for two-admin visibility, missing-context denial and pool cleanup. A third forced-RLS fixture tests the organization-group GUC for sibling-organization visibility, group isolation, missing-context denial, pool cleanup and READ ONLY write rejection. These are synthetic policy proofs, not Production runtime-role certification or proof that every migrated application path is complete.
+The PostgreSQL integration test is restricted to the GitHub Actions PostgreSQL 16 disposable service and refuses remote database hosts. It uses forced RLS and a restricted fixture role to test two-organization reads/writes, cross-organization denial, missing-context denial, one-connection pool reuse and cleanup after commit/rollback. A second forced-RLS fixture tests the distinct global-admin GUC for two-admin visibility, missing-context denial and pool cleanup. A third forced-RLS fixture tests the organization-group GUC for sibling-organization visibility, group isolation, missing-context denial, pool cleanup and READ ONLY write rejection. A fourth fixture distinguishes the public registration OTP challenge context from the one-use verified-provisioning context and tests exact-registration reads/writes plus pooled-connection cleanup. These are synthetic policy proofs, not Production runtime-role certification or proof that every migrated application path is complete.
 
 ## Remaining work before enforcement
 
@@ -89,3 +89,11 @@ No RLS policy, Production migration or row write, role/grant/ownership change, N
 
 - The first Mobile Web Handoff child run showed the shared parent/child bootstrap test had over-escaped two regular-expression literals. It searched for literal backslashes rather than the actual transaction-bound `tx.globalMobileSession` query and consumed-count check.
 - Corrected the source-test patterns only. Authorization logic and handoff runtime code are unchanged.
+
+## 2026-12-27 — Scope public organization registration OTP challenges
+
+- Public registration verification now uses a separate transaction-local challenge setting, \`app.current_public_organization_registration_challenge_id\`, keyed to the exact registration UUID. It is intentionally distinct from \`app.current_public_organization_registration_id\`, which remains reserved for the post-verification provisioning capability.
+- The challenge transaction locks only that registration row with \`FOR UPDATE\`. The attempt increment, verification-hash comparison, and one-use \`verifiedAt\` claim use the same transaction client and commit together. Invalid codes return a normal outcome rather than throwing, so the failed-attempt counter is not rolled back.
+- A provisioning failure clears \`verifiedAt\` only when both registration ID and the original claim timestamp match, using the same exact-registration challenge context. It cannot clear a different registration or a later claim.
+- The public verification request now uses the shared streamed 2 KiB JSON-body limit. This is source/CI hardening only; no database policy, schema, migration, Production environment, deployment or provider setting changed.
+- The synthetic PostgreSQL RLS test adds a distinct challenge fixture for two-registration visibility, cross-registration write denial, missing-context denial and pooled-connection cleanup. This is not Production RLS certification.
