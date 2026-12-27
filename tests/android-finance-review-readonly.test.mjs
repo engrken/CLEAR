@@ -74,16 +74,16 @@ test('mobile finance transaction revalidates session, officer, organization and 
   assert.ok(guardStart > -1 && guardEnd > guardStart, 'in-transaction mobile-officer authority guard must exist');
   const wrapper = source.slice(wrapperStart, nextType);
   const guard = source.slice(guardStart, guardEnd);
-  assert.match(wrapper, /withOrganizationContextTransaction\\(context\\.org\\.id/);
-  assert.match(wrapper, /withMobileOfficerContextInTransaction\\(transaction, context, requiredTabs, operation\\)/);
+  assert.match(wrapper, /withOrganizationContextTransaction\(context\.org\.id/);
+  assert.match(wrapper, /withMobileOfficerContextInTransaction\(transaction, context, requiredTabs, operation\)/);
   assert.match(guard, /withTransactionLocalTenantContext/);
   assert.match(guard, /FOR SHARE OF session_row, officer_row, organization_row/);
-  assert.match(guard, /session_row\\.\\"revokedAt\\" IS NULL/);
-  assert.match(guard, /officer_row\\.\\"status\\" = 'Active'/);
-  assert.match(guard, /current\\.organizationSubdomain !== context\\.org\\.subdomain/);
-  assert.match(guard, /current\\.organizationActiveAy !== context\\.org\\.activeAy/);
-  assert.match(guard, /required\\.some\\(tab => hasTabAccess\\(current\\.officerRole, current\\.allowedTabs, tab\\)\\)/);
-  assert.match(guard, /return operation\\(contextualTransaction\\)/);
+  assert.match(guard, /session_row\."revokedAt" IS NULL/);
+  assert.match(guard, /officer_row\."status" = 'Active'/);
+  assert.match(guard, /current\.organizationSubdomain !== context\.org\.subdomain/);
+  assert.match(guard, /current\.organizationActiveAy !== context\.org\.activeAy/);
+  assert.match(guard, /required\.some\(tab => hasTabAccess\(current\.officerRole, current\.allowedTabs, tab\)\)/);
+  assert.match(guard, /return operation\(contextualTransaction\)/);
 });
 
 test('native financial records screen blocks ungranted modes and never submits financial writes', () => {
