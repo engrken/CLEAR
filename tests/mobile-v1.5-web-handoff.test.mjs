@@ -16,7 +16,8 @@ test('mobile handoff URL only accepts first-party HTTPS ticket endpoint', () => 
 test('both issuance endpoints authenticate before minting tickets and require rollout flag', () => {
   const officer = source('app/api/mobile/orgs/[org]/auth/web-handoff/route.ts');
   const global = source('app/api/mobile/global/auth/web-handoff/route.ts');
-  assert.ok(officer.includes('requireMobileOfficer(req, slug, [])'));
+  assert.match(officer, /requiredTabForOfficerHandoffPath\(webPath\)/);
+  assert.match(officer, /requireMobileOfficer\(req, slug, requiredTab\)/);
   assert.ok(global.includes('requireGlobalMobileAdmin(req)'));
   for (const route of [officer, global]) {
     assert.ok(route.includes('isWebHandoffEnabled()'));
@@ -67,12 +68,19 @@ test('malformed or short signing keys cannot mint valid tickets', () => {
   assert.equal(matchesWebHandoffTicket('bad', '0'.repeat(64), signingKey), false);
 });
 
-test('database redemption is consume-once under concurrent requests', () => {
+test('database redemption uses a minimal credential bootstrap and consumes inside the correct principal transaction', () => {
   const store = source('lib/mobile/web-handoff-store.ts');
-  assert.match(store, /updateMany\(/);
-  assert.match(store, /consumedAt: null, revokedAt: null, expiresAt: \{ gt: now \}/);
-  assert.match(store, /changed\.count !== 1/);
-  assert.match(store, /\$transaction\(/);
+  const redeem = source('lib/mobile/web-handoff-redeem.ts');
+  assert.match(store, /prisma\.mobileWebHandoff\.findUnique/);
+  assert.match(store, /ticketHash/);
+  assert.doesNotMatch(store, /consumedAt: new Date\(\)/);
+  assert.match(redeem, /withOrganizationContextTransaction/);
+  assert.match(redeem, /withMobileOfficerContextInTransaction/);
+  assert.match(redeem, /withGlobalAdminContextTransaction/);
+  assert.match(redeem, /consumedAt: null/);
+  assert.match(redeem, /consumed\.count !== 1/);
+  assert.match(redeem, /principalType: 'officer'/);
+  assert.match(redeem, /principalType: 'global'/);
 });
 
 test('database schema constrains ticket lifetime and principal tenant separation', () => {
@@ -124,16 +132,20 @@ test('NextAuth and browser page exchange ticket without exposing mobile bearer t
   assert.ok(auth.includes('redeemWebHandoff(ticket)'));
   assert.ok(page.includes("signIn('mobile-handoff'"));
   assert.ok(page.includes('history.replaceState'));
-  assert.ok(redemption.includes('consumeWebHandoffTicket'));
-  assert.ok(redemption.includes('verifyGlobalAdminSession'));
+  assert.ok(redemption.includes('findWebHandoffTicketBootstrap'));
+  assert.ok(redemption.includes('withGlobalAdminContextTransaction'));
   assert.ok(redemption.includes('maintenanceForTenant'));
 });
 
-test('new ticket issuance revokes previously unconsumed tickets for the same mobile session', () => {
+test('new ticket issuance revokes prior tickets atomically under the matching principal context', () => {
   const issuer = source('lib/mobile/web-handoff-issue.ts');
-  assert.ok(issuer.includes('mobileWebHandoff.updateMany'));
-  assert.ok(issuer.includes('mobileSessionId: input.mobileSessionId'));
-  assert.ok(issuer.includes('consumedAt: null, revokedAt: null'));
+  assert.match(issuer, /withMobileOfficerContextTransaction/);
+  assert.match(issuer, /withGlobalAdminContextTransaction/);
+  assert.match(issuer, /tx\.mobileWebHandoff\.updateMany/);
+  assert.match(issuer, /mobileSessionId: context\.session\.id/);
+  assert.match(issuer, /mobileSessionId: input\.sessionId/);
+  assert.match(issuer, /consumedAt: null,\s*revokedAt: null/);
+  assert.match(issuer, /pg_advisory_xact_lock\(hashtextextended/);
 });
 
 test('handoff browser response denies referrer leakage and indexing', () => {
@@ -154,7 +166,7 @@ test('module-specific browser handoffs stay tenant-scoped and server allowlisted
   assert.match(issuer, /isAllowedOfficerHandoffDestination/);
   assert.match(officer, /OFFICER_WEB_PATHS.has\(webPath\)/);
   assert.match(officer, /readJson/);
-  assert.match(redeem, /isAllowedOfficerHandoffDestination\(record.destination, user.organization.subdomain\)/);
+  assert.match(redeem, /isAllowedOfficerHandoffDestination\(bootstrap.destination, organization.subdomain\)/);
   assert.match(auth, /token.handoffDestination/);
   assert.match(web, /ALLOWED_WEB_MODULE_PATHS.has\(path.slice\(base.length\)\)/);
   assert.match(mobile, /requestOfficerModuleWebHandoff/);
@@ -171,8 +183,48 @@ test('global administration and maintenance web shortcuts use independently scop
   const page = source('app/auth/mobile-handoff/page.tsx');
   assert.match(issuer, /GLOBAL_WEB_PATHS\.has\(input.destination\)/);
   assert.match(route, /GLOBAL_WEB_PATHS\.has\(destination\)/);
-  assert.match(redeem, /GLOBAL_WEB_PATHS\.has\(record.destination\)/);
+  assert.match(redeem, /GLOBAL_WEB_PATHS\.has\(bootstrap.destination\)/);
   assert.match(client, /requestGlobalModuleWebHandoff\(session, destination\)/);
   assert.match(client, /openGlobalModule\('\/dashboard\/provisions\/maintenance'\)/);
   assert.match(page, /GLOBAL_WEB_PATHS\.has\(user.handoffDestination\)/);
+});
+test('officer browser handoff is bound to the actual page tab permission', () => {
+  const issuer = source('lib/mobile/web-handoff-issue.ts');
+  const route = source('app/api/mobile/orgs/[org]/auth/web-handoff/route.ts');
+  const redeem = source('lib/mobile/web-handoff-redeem.ts');
+  assert.match(issuer, /OFFICER_PATH_TABS/);
+  assert.match(issuer, /requiredTabForOfficerHandoffPath/);
+  assert.match(issuer, /requiredTab !== requiredTabForOfficerHandoffPath/);
+  assert.match(route, /requireMobileOfficer\(req, slug, requiredTab\)/);
+  assert.match(redeem, /requiredTabForOfficerHandoffPath\(webPath\)/);
+  assert.match(redeem, /withMobileOfficerContextInTransaction\(tx, context, requiredTab/);
+  for (const mapping of [
+    "'/summary': 'tab-report'", "'/students': 'tab-students'",
+    "'/clearance': 'tab-clearance'", "'/collections': 'tab-payment'",
+    "'/remittances': 'tab-remittances'", "'/penalties': 'tab-penalties'",
+    "'/advances': 'tab-advances'", "'/liquidations': 'tab-audit'",
+    "'/collectibles': 'tab-collectibles'", "'/reports': 'tab-reports'",
+    "'/void': 'tab-void'", "'/realign': 'tab-transfer'",
+    "'/users': 'tab-users'", "'/setup': 'tab-setup'",
+    "'/arrears-reconciliation': 'tab-reports'", "'/cashier-remittance': 'tab-payment'"
+  ]) assert.ok(issuer.includes(mapping), mapping);
+});
+
+test('global handoff issue and redeem lock the source GlobalMobileSession inside global-admin context', () => {
+  const issuer = source('lib/mobile/web-handoff-issue.ts');
+  const redeem = source('lib/mobile/web-handoff-redeem.ts');
+  assert.match(issuer, /FROM "GlobalMobileSession"/);
+  assert.match(issuer, /FOR SHARE/);
+  assert.match(redeem, /FROM "GlobalMobileSession"/);
+  assert.match(redeem, /FOR SHARE/);
+  assert.match(redeem, /globalAdminVersion: principal\.sessionVersion/);
+  assert.match(redeem, /sessionBootstrap\.globalAdminId !== bootstrap\.principalId/);
+  assert.match(redeem, /withGlobalAdminContextTransaction/);
+});
+
+test('handoff feature remains disabled outside the explicitly authorized Production main release', () => {
+  const issuer = source('lib/mobile/web-handoff-issue.ts');
+  assert.match(issuer, /MOBILE_WEB_HANDOFF_ENABLED/);
+  assert.match(issuer, /VERCEL_ENV === 'production'/);
+  assert.match(issuer, /VERCEL_GIT_COMMIT_REF === 'main'/);
 });
