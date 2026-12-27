@@ -12,9 +12,9 @@ test('registration defaults to Freemium through the dedicated verified-registrat
  assert.match(verify,/tier:'Freemium'/);
  assert.match(verify,/schoolGroup:record.subdomain/);
  assert.match(verify,/timingSafeEqual/);
- assert.ok(verify.includes('attempts:{lt:5}'));
+ assert.match(verify,/attempts: \\{ lt: 5 \\}/);
  assert.match(verify,/registrationId: id/);
- assert.match(verify,/verifiedAt: lockTime/);
+ assert.match(verify,/verifiedAt \\}/);
  assert.doesNotMatch(verify,/withGlobalAdminContextTransaction/);
  assert.match(core,/withVerifiedPublicOrganizationRegistrationTransaction/);
  assert.match(core,/actor !== 'PUBLIC_VERIFIED_REGISTRATION'/);
