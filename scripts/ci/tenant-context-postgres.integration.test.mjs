@@ -338,8 +338,9 @@ test('transaction-local organization context enforces synthetic RLS and clears o
         'allowed challenge write'
       );
       const incremented = await transaction.$executeRawUnsafe(
-        'UPDATE pg_temp.public_registration_challenge_context_probe SET attempts = attempts + 1 WHERE registration_id = $1',
-        'registration-a'
+        'UPDATE pg_temp.public_registration_challenge_context_probe SET attempts = attempts + 1 WHERE registration_id = $1 AND payload = $2',
+        'registration-a',
+        'A challenge'
       );
       assert.equal(incremented, 1, 'The exact registration challenge row must accept its scoped attempt update.');
     });
