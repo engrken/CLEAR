@@ -21,3 +21,23 @@ CREATE TABLE "GlobalAdminBootstrapRevocation" (
 
 CREATE INDEX "GlobalAdminBootstrapRevocation_revokedAt_idx"
     ON "GlobalAdminBootstrapRevocation"("revokedAt");
+
+CREATE OR REPLACE FUNCTION "clear_reject_global_admin_bootstrap_revocation_mutation"()
+RETURNS trigger
+LANGUAGE plpgsql
+AS $$
+BEGIN
+  RAISE EXCEPTION 'GlobalAdminBootstrapRevocation is append-only; % is not permitted', TG_OP
+    USING ERRCODE = '55000';
+END;
+$$;
+
+CREATE TRIGGER "GlobalAdminBootstrapRevocation_reject_update_delete"
+BEFORE UPDATE OR DELETE ON "GlobalAdminBootstrapRevocation"
+FOR EACH ROW
+EXECUTE FUNCTION "clear_reject_global_admin_bootstrap_revocation_mutation"();
+
+CREATE TRIGGER "GlobalAdminBootstrapRevocation_reject_truncate"
+BEFORE TRUNCATE ON "GlobalAdminBootstrapRevocation"
+FOR EACH STATEMENT
+EXECUTE FUNCTION "clear_reject_global_admin_bootstrap_revocation_mutation"();
