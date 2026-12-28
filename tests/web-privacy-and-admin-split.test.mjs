@@ -34,7 +34,7 @@ test('tenant provisioning is clean, with protected administrator and audit pages
   assert.doesNotMatch(overview, /<GlobalAdminManager/);
   assert.doesNotMatch(overview, /globalAdminAudit\.findMany/);
   assert.match(admins, /await requireSuperAdmin\(\)/);
-  assert.match(admins, /<GlobalAdminManager accounts=\{accounts\}/);
+  assert.match(admins, /<GlobalAdminManager\s+accounts=\{accounts\}/);
   assert.match(logs, /await requireSuperAdmin\(\)/);
   assert.match(logs, /globalAdminAudit\.count\(\)/);
   assert.match(logs, /take: PAGE_SIZE/);
