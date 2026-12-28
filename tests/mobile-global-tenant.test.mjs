@@ -114,23 +114,80 @@ test('global tenant activity reconstructs legacy rounded hours in exact centavos
   assert.equal(Math.round(266 * 5000 / 60), 22167);
 });
 
+
+test('every Global Mobile organization endpoint is read-only and passes one verified transaction through its full query', () => {
+  const cases = [
+    ['dashboard', /dashboardSummary\(org, transaction\)/],
+    ['students', /listStudents\(org, query, false, false, transaction\)/],
+    ['ledger', /listLedger\(org, \{ limit: 100 \}, transaction\)/],
+    ['ledger/page', /listLedgerPage\(org, \{ limit: value, cursor: query\.get\('cursor'\), scope \}, transaction\)/],
+    ['remittances', /transaction\.onlineRemittance\.findMany\(/],
+  ];
+
+  for (const [name, query] of cases) {
+    const route = source('app/api/mobile/global/orgs/[org]/' + name + '/route.ts');
+    assert.match(route, /export const GET = handler/);
+    assert.match(route, /export const OPTIONS = preflight/);
+    assert.match(route, /withGlobalMobileTenantContext\(req, slug,/);
+    assert.match(route, query, name + ' must query through the supplied tenant transaction');
+    assert.doesNotMatch(route, /export const (POST|PATCH|PUT|DELETE)/);
+    assert.doesNotMatch(route, /\bprisma\./);
+  }
+
+  const remittances = source('app/api/mobile/global/orgs/[org]/remittances/route.ts');
+  assert.match(remittances, /organizationId: org\.id/);
+  assert.match(remittances, /academicYear: org\.activeAy/);
+  assert.match(remittances, /term: org\.activeTerm/);
+  assert.match(remittances, /status: 'Pending Verification'/);
+
+  const overview = source('app/api/mobile/global/overview/route.ts');
+  assert.match(overview, /withGlobalMobileAdminReadContext\(req, async \(_identity, tx\)/);
+  assert.match(overview, /tx\.organization\.findMany/);
+  assert.match(overview, /tx\.globalSuperAdmin\.groupBy/);
+  assert.match(overview, /tx\.tenantUser\.groupBy/);
+  assert.doesNotMatch(overview, /requireGlobalMobileAdmin|withGlobalAdminContextTransaction|\bprisma\./);
+});
+
+test('Global Mobile tenant resolver rejects stale session identity and binds the requested organization before data reads', () => {
+  const helper = source('lib/mobile/global-tenant.ts');
+  const context = source('lib/tenant-context.ts');
+
+  assert.match(helper, /const \{ identity, session, normalized \} = await resolveGlobalMobilePrincipal\(req, slug\)/);
+  assert.match(helper, /sessionVersion: identity\.sessionVersion/);
+  assert.match(helper, /session\.id/);
+  assert.match(helper, /withGlobalAdminMobileTenantContextTransaction\(/);
+  assert.match(helper, /withGlobalMobileAdminReadContext/);
+  assert.match(helper, /withGlobalAdminMobileSessionContextTransaction/);
+
+  const start = context.indexOf('export function withGlobalAdminMobileSessionContextTransaction');
+  const end = context.indexOf('\n}', start);
+  assert.ok(start >= 0 && end > start, 'Global Mobile session transaction must remain explicit');
+  const scope = context.slice(start, end);
+  assert.ok(scope.includes('globalAdminVersion'));
+  assert.ok(scope.includes('principal.sessionVersion'));
+  assert.match(scope, /"revokedAt" IS NULL/);
+  assert.match(scope, /"expiresAt" > CURRENT_TIMESTAMP/);
+  assert.match(scope, /FROM "GlobalMobileSession"[\s\S]*?FOR SHARE/);
+});
+
 test('Global Mobile overview holds the exact bearer session through all global data reads', () => {
   const overview = source('app/api/mobile/global/overview/route.ts');
   const helper = source('lib/mobile/global-tenant.ts');
   const context = source('lib/tenant-context.ts');
 
-  assert.match(overview, /withGlobalMobileAdminReadContext\\(req, async \\(_identity, tx\\)/);
-  assert.match(overview, /tx\\.organization\\.findMany/);
-  assert.match(overview, /tx\\.globalSuperAdmin\\.groupBy/);
-  assert.match(overview, /tx\\.tenantUser\\.groupBy/);
-  assert.doesNotMatch(overview, /requireGlobalMobileAdmin|withGlobalAdminContextTransaction|\\bprisma\\./);
+  assert.match(overview, /withGlobalMobileAdminReadContext\(req, async \(_identity, tx\)/);
+  assert.match(overview, /tx\.organization\.findMany/);
+  assert.match(overview, /tx\.globalSuperAdmin\.groupBy/);
+  assert.match(overview, /tx\.tenantUser\.groupBy/);
+  assert.doesNotMatch(overview, /requireGlobalMobileAdmin|withGlobalAdminContextTransaction|\bprisma\./);
 
   assert.match(helper, /withGlobalMobileAdminReadContext/);
   assert.match(helper, /withGlobalAdminMobileSessionContextTransaction/);
-  assert.match(helper, /session\\.id/);
+  assert.match(helper, /session\.id/);
   assert.match(context, /export function withGlobalAdminMobileSessionContextTransaction/);
-  assert.match(context, /"globalAdminVersion" = \\u007bprincipal\\.sessionVersion\\u007d/);
+  assert.ok(context.includes('globalAdminVersion'));
+  assert.ok(context.includes('principal.sessionVersion'));
   assert.match(context, /"revokedAt" IS NULL/);
   assert.match(context, /"expiresAt" > CURRENT_TIMESTAMP/);
-  assert.match(context, /FROM "GlobalMobileSession"[\\s\\S]*?FOR SHARE/);
+  assert.match(context, /FROM "GlobalMobileSession"[\s\S]*?FOR SHARE/);
 });

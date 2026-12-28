@@ -105,7 +105,7 @@ The final forced-RLS CI probe explicitly verifies the synthetic runtime role is 
 
 All required release/security contexts passed, including web Next.js production build plus lint, mobile TypeScript plus lint, financial concurrency, Student Clearance isolated runtime, Prisma migration rehearsal, receipt sequence, append-only audit trigger, Android v1.5 contracts, live-viewer preflight, Dependency Security and time checks. Preview API smoke was skipped.
 
-The active main ruleset requires GitHub Actions contexts clear-web, clear-mobile, authenticated-actions, audit, migrate and sequence. CircleCI is retired by the owner until further notice; it must not be used or required. The ruleset has zero required approvals and privileged bypass actors; owner should identify each integration/bypass actor and review whether approval/code-owner review should be required. No ruleset/bypass setting was changed.
+The active main ruleset requires GitHub Actions contexts clear-web, clear-mobile, authenticated-actions, audit, migrate and sequence. CircleCI is retired by the owner until further notice; it must not be used, dispatched, rerun or required. The checked-in retirement is proposed in Draft PR #229 and is not merged to main yet. The ruleset has zero required approvals and privileged bypass actors; owner should identify each integration/bypass actor and review whether approval/code-owner review should be required. No ruleset/bypass setting was changed.
 
 
 ## Phase 1 — CLEAR bootstrap administrator revocation (2026-12-28)
