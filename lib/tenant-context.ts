@@ -1,5 +1,5 @@
 import 'server-only';
-import { Prisma } from '@prisma/client';
+import { Prisma, type Organization } from '@prisma/client';
 import { prisma } from './prisma';
 import { hasTabAccess } from './roles';
 import {
@@ -533,6 +533,90 @@ export function withGlobalAdminContextTransaction<TResult>(
       return operation(tx);
     }
   );
+}
+
+
+export class GlobalMobileSessionContextError extends Error {
+  constructor() {
+    super('The global mobile session is no longer active or does not match its administrator.');
+    this.name = 'GlobalMobileSessionContextError';
+  }
+}
+
+export class GlobalMobileOrganizationContextError extends Error {
+  constructor() {
+    super('The requested organization is no longer available.');
+    this.name = 'GlobalMobileOrganizationContextError';
+  }
+}
+
+/**
+ * Keeps the verified Global Super Admin, its exact mobile session, the
+ * organization row lock and the organization transaction-local context in
+ * one database transaction for cross-tenant mobile reads.
+ *
+ * requireGlobalMobileAdmin performs an initial opaque-token lookup. This
+ * second transaction is authoritative: it rechecks and locks the Global
+ * Mobile Session (including revocation, expiry and session version), while
+ * withGlobalAdminContextTransaction locks/revalidates the GlobalSuperAdmin.
+ * The organization is resolved and locked by its normalized subdomain, then
+ * app.current_organization_id is installed on this same transaction client.
+ *
+ * This is context plumbing plus in-transaction identity validation; it is not
+ * a substitute for the final table-by-table RLS policies and least-privilege
+ * runtime grants. Every data read must use the transaction passed to callback.
+ */
+export function withGlobalAdminMobileTenantContextTransaction<TResult>(
+  principal: GlobalAdminTransactionPrincipal,
+  mobileSessionId: string,
+  normalizedSubdomain: string,
+  operation: (transaction: Prisma.TransactionClient, organization: Organization) => Promise<TResult>
+): Promise<TResult> {
+  const sessionId = String(mobileSessionId || '').trim();
+  const subdomain = String(normalizedSubdomain || '').trim().toLowerCase();
+  if (!sessionId || sessionId.length > 128 ||
+      !/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(subdomain)) {
+    throw new GlobalMobileSessionContextError();
+  }
+
+  return withGlobalAdminContextTransaction(principal, async transaction => {
+    const sessions = await transaction.$queryRaw<Array<{ id: string }>>`
+      SELECT "id"
+      FROM "GlobalMobileSession"
+      WHERE "id" = ${sessionId}
+        AND "globalAdminId" = ${principal.id}
+        AND LOWER("adminEmail") = ${principal.email.trim().toLowerCase()}
+        AND "globalAdminVersion" = ${principal.sessionVersion}
+        AND "revokedAt" IS NULL
+        AND "expiresAt" > CURRENT_TIMESTAMP
+      FOR SHARE
+    `;
+    if (sessions.length !== 1) throw new GlobalMobileSessionContextError();
+
+    const organizations = await transaction.$queryRaw<Array<{ id: string }>>`
+      SELECT "id"
+      FROM "Organization"
+      WHERE "subdomain" = ${subdomain}
+      FOR SHARE
+    `;
+    if (organizations.length !== 1) throw new GlobalMobileOrganizationContextError();
+
+    const organizationId = organizations[0].id;
+    return withTransactionLocalTenantContext<Prisma.TransactionClient, TResult>(
+      async callback => callback(transaction),
+      organizationId,
+      TENANT_CONTEXT_SETTING_NAMES.organization,
+      async contextualTransaction => {
+        const organization = await contextualTransaction.organization.findUnique({
+          where: { id: organizationId },
+        });
+        if (!organization || organization.subdomain !== subdomain) {
+          throw new GlobalMobileOrganizationContextError();
+        }
+        return operation(contextualTransaction, organization);
+      }
+    );
+  });
 }
 
 
