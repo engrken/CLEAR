@@ -7,6 +7,7 @@ import {
   withGlobalAdminIdentityRegistryContextTransaction
 } from '@/lib/tenant-context';
 import { isBootstrapAdminEnabled, matchesConfiguredBootstrapEmail } from '@/lib/bootstrap-admin-policy';
+import { lockAndCheckBootstrapAdminRevocation } from '@/lib/tenant-context-core';
 
 // Environment-configured break-glass identity, with an explicit disable switch.
 export function isConfiguredBootstrapAdminEmail(email?: string | null): boolean {
@@ -36,7 +37,7 @@ export async function findEligibleGlobalAdminInTransaction(
   const clean = normalizeGlobalAdminEmail(email);
   if (!clean) return null;
   if (isConfiguredBootstrapAdminEmail(clean)) {
-    if (!isSuperAdminEmail(clean)) return null;
+    if (!isSuperAdminEmail(clean) || await lockAndCheckBootstrapAdminRevocation(tx, clean)) return null;
     return {
       id: 'bootstrap', email: clean, fullName: 'Primary Super Admin',
       sessionVersion: 1, source: 'bootstrap',
@@ -70,11 +71,6 @@ export async function findEligibleGlobalAdminInTransaction(
 export async function findEligibleGlobalAdmin(email: string): Promise<GlobalIdentity | null> {
   const clean = normalizeGlobalAdminEmail(email);
   if (!clean) return null;
-  if (isConfiguredBootstrapAdminEmail(clean)) {
-    return isSuperAdminEmail(clean)
-      ? { id: 'bootstrap', email: clean, fullName: 'Primary Super Admin', sessionVersion: 1, source: 'bootstrap' }
-      : null;
-  }
   return withGlobalAdminOtpContextTransaction(clean, tx =>
     findEligibleGlobalAdminInTransaction(tx, clean)
   );
@@ -94,13 +90,22 @@ export async function findReservedGlobalAdminEmails(values: readonly unknown[]):
   const emails = [...new Set(values.map(normalizeGlobalAdminEmail).filter(Boolean))];
   if (emails.length === 0) return new Set();
   const reserved = new Set(emails.filter(isConfiguredBootstrapAdminEmail));
-  const rows = await withGlobalAdminIdentityRegistryContextTransaction(emails, tx =>
-    tx.globalSuperAdmin.findMany({
-      where: { email: { in: emails } },
-      select: { email: true },
-    })
+  const { globalAdmins, bootstrapRevocations } = await withGlobalAdminIdentityRegistryContextTransaction(
+    emails,
+    async tx => {
+      const globalAdmins = await tx.globalSuperAdmin.findMany({
+        where: { email: { in: emails } },
+        select: { email: true },
+      });
+      const bootstrapRevocations = await tx.globalAdminBootstrapRevocation.findMany({
+        where: { email: { in: emails } },
+        select: { email: true },
+      });
+      return { globalAdmins, bootstrapRevocations };
+    }
   );
-  for (const row of rows) reserved.add(normalizeGlobalAdminEmail(row.email));
+  for (const row of globalAdmins) reserved.add(normalizeGlobalAdminEmail(row.email));
+  for (const row of bootstrapRevocations) reserved.add(normalizeGlobalAdminEmail(row.email));
   return reserved;
 }
 
@@ -120,6 +125,14 @@ export async function verifyGlobalAdminSession(user: {
   if (isConfiguredBootstrapAdminEmail(email)) {
     if (!isSuperAdminEmail(email)) return null;
     if (user.globalAdminId && user.globalAdminId !== 'bootstrap') return null;
+    try {
+      const revoked = await withGlobalAdminOtpContextTransaction(email, tx =>
+        lockAndCheckBootstrapAdminRevocation(tx, email)
+      );
+      if (revoked) return null;
+    } catch {
+      return null;
+    }
     return {
       id: 'bootstrap', email, fullName: 'Primary Super Admin',
       sessionVersion: 1, source: 'bootstrap',
