@@ -144,3 +144,14 @@ The original SUPER_ADMIN_EMAIL remains protected by default, but is designed for
 - CI's synthetic RLS role can read only the exact OTP email/candidate registry and can insert only when the actor GUC matches. It has no UPDATE/DELETE grant.
 
 Do not change BOOTSTRAP_SUPER_ADMIN_ENABLED or revoke the Production bootstrap identity as part of this code PR. First apply the new additive migration in an approved release, verify a replacement DB-backed Global Admin login and management access, then perform any actual Production revocation as a separately reviewed operator action.
+
+
+## 2026-12-28 — implementation and disposable CI validation
+
+The one-way bootstrap retirement flow is implemented on Draft PR #225 and passed the current feature-branch CI suite at 2b7918766faf5aa76fd24fce125c7afabf6d4e59.
+
+The migration creates GlobalAdminBootstrapRevocation with a restrictive actor FK, normalized-email/reason checks and an append-only PostgreSQL trigger rejecting UPDATE/DELETE/TRUNCATE. A shared advisory transaction lock serializes bootstrap OTP eligibility, existing-session checks, privileged bootstrap operations and marker insertion for the same normalized email. The lookup uses a normal SELECT after the lock so the OTP capability remains SELECT-only. Identity registry lookup preserves the old bootstrap address as reserved after revocation, even if SUPER_ADMIN_EMAIL is changed later.
+
+The revocation action is available only to an active database-backed Global Super Admin and rejects the bootstrap principal. It requires the exact configured bootstrap email, the typed phrase REVOKE BOOTSTRAP ADMIN and a reason of 10–500 characters. Marker creation and the GlobalAdminAudit event are atomic. There is no application un-revoke/update/delete operation. CI tests both the exact-email and bounded-candidate RLS scope, actor-GUC-bound insert and append-only trigger behavior.
+
+The UI reports the revocation state and who/when/reason. It does not change BOOTSTRAP_SUPER_ADMIN_ENABLED. This is source/CI work only: apply the migration before deploying the application code, verify a replacement database-backed administrator in the deployment, and only then perform any real revocation with separate approval.
