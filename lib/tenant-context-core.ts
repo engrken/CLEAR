@@ -23,6 +23,32 @@ export type TenantContextTransactionRunner<Tx extends TenantContextTransaction> 
   <TResult>(work: (transaction: Tx) => Promise<TResult>) => Promise<TResult>;
 
 /**
+ * Serialize bootstrap-admin authorization checks and the one-way revocation
+ * insert on the same normalized email. The advisory lock also protects the
+ * absent-row case, where SELECT FOR UPDATE alone cannot prevent a concurrent
+ * first insert.
+ */
+export async function lockAndCheckBootstrapAdminRevocation<Tx extends TenantContextTransaction>(
+  transaction: Tx,
+  email: string
+): Promise<boolean> {
+  const normalizedEmail = typeof email === "string" ? email.trim().toLowerCase() : "";
+  if (!/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(normalizedEmail) || normalizedEmail.length > 254) {
+    throw new Error("A valid bootstrap administrator email is required.");
+  }
+
+  await transaction.$queryRawUnsafe(
+    "SELECT pg_advisory_xact_lock(hashtextextended($1, 0))",
+    "clear:bootstrap-admin-revocation:" + normalizedEmail
+  );
+  const rows = await transaction.$queryRawUnsafe<Array<{ email: string }>>(
+    'SELECT "email" FROM "GlobalAdminBootstrapRevocation" WHERE "email" = $1 FOR KEY SHARE',
+    normalizedEmail
+  );
+  return rows.length > 0;
+}
+
+/**
  * Installs tenant context only for the lifetime of the current interactive
  * transaction. Every protected query must use the transaction client passed
  * to the callback; using the root Prisma client escapes this context.
