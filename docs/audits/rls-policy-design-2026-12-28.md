@@ -63,3 +63,15 @@ The combined test still must pass on the latest integrated PR head. It does not 
 6. Only then prepare additive, model-by-model policies and a separately reviewed Production migration plan. Do not enable broad RLS or change Production grants as part of this feature PR.
 
 No Neon Production connection, branch/compute, migration, role/grant, environment secret or deployment was used to create this design.
+
+
+## Verification update — combined OTP and identity-registry probes passed (2026-12-28)
+
+The corrected test role setup avoids dollar-quoted anonymous blocks: the test checks pg_roles, conditionally creates the disposable role, then explicitly alters and verifies all flags. This avoids the earlier Prisma raw-query dollar-quote parsing failure.
+
+The latest main-targeted validation head passed forced-RLS tests for:
+- exact Global Admin OTP email visibility/update, cross-email key change rejection and post-commit GUC cleanup;
+- bounded candidate-email registry normalization/deduplication, SELECT-only privilege and empty/over-limit rejection;
+- all earlier tenant/public-registration/global-admin/group/worker probes.
+
+This remains synthetic test evidence only. The actual Vercel Production principal, its ownership/grants, transitive memberships, views/routines/default privileges and schema privileges have not been checked. Production RLS is not enabled.
