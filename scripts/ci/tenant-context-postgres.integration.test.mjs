@@ -192,7 +192,7 @@ test('transaction-local organization context enforces synthetic RLS and clears o
       await transaction.$executeRawUnsafe('ALTER TABLE pg_temp.global_admin_identity_registry_probe ENABLE ROW LEVEL SECURITY');
       await transaction.$executeRawUnsafe('ALTER TABLE pg_temp.global_admin_identity_registry_probe FORCE ROW LEVEL SECURITY');
       await transaction.$executeRawUnsafe(
-        "CREATE POLICY global_admin_identity_registry_probe_isolation ON pg_temp.global_admin_identity_registry_probe FOR SELECT USING (admin_email = ANY (ARRAY(SELECT jsonb_array_elements_text(NULLIF(current_setting('app.current_global_admin_identity_emails', true), '')::jsonb))))"
+        "CREATE POLICY global_admin_identity_registry_probe_isolation ON pg_temp.global_admin_identity_registry_probe FOR SELECT USING (jsonb_exists(NULLIF(current_setting('app.current_global_admin_identity_emails', true), '')::jsonb, admin_email))"
       );
 
       await transaction.$executeRawUnsafe(
