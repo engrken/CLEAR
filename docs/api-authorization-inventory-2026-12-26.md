@@ -250,3 +250,12 @@ The final integrated source head 15f3dcdfa3987ad3570d340b19834da5244ef0ff passed
 The temporary runtime test role is created or found in the isolated CI database, then forced to NOLOGIN, NOSUPERUSER, NOBYPASSRLS, NOCREATEDB, NOCREATEROLE, NOREPLICATION, NOINHERIT and zero memberships. It is not an actual Vercel/Production role. The identity registry is granted SELECT only; email candidates are normalized, de-duplicated, bounded (1–100) and missing context sees no rows. The OTP context permits only the selected normalized email. The test also verifies both new GUCs clear after commit on a reused pool backend.
 
 The complete route/Server Action/page-local action/raw-SQL/callback/worker authorization inventory remains open. The current 38-model ownership map and 128-route count are bounded source inventories; they do not prove every nested relationship or all database privileges.
+
+
+## 2026-12-28 — bootstrap revocation privileged operation
+
+The Global Admin provisions area now has a dedicated one-way bootstrap revocation action. Its server action refuses the bootstrap principal, requires a separate active database-backed Global Super Admin, validates the exact configured email and typed confirmation phrase, bounds the operator reason, checks that an active database-backed administrator remains, and writes the permanent marker and audit row in one authenticated global transaction.
+
+All bootstrap OTP, signed-in session and transaction-bound privilege paths consult the same per-email advisory-locked marker helper. The old bootstrap address remains reserved by the bounded identity registry. The UI displays marker status, actor, timestamp and reason. It does not change the environment switch and no live revocation was performed.
+
+The full feature-branch forced-RLS and source suite passed at 2b7918766faf5aa76fd24fce125c7afabf6d4e59. Production role/grant/RLS policy and deployment gates remain open.
