@@ -577,7 +577,7 @@ model GlobalAdminBootstrapRevocation {
   revokedByEmail String
   reason        String          @db.VarChar(500)
   revokedAt     DateTime        @default(now()) @db.Timestamptz(3)
-  revokedBy     GlobalSuperAdmin @relation("BootstrapRevocationActor", fields: [revokedById], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  revokedBy     GlobalSuperAdmin @relation("BootstrapRevocationActor", fields: [revokedById], references: [id], onDelete: Restrict, onUpdate: Cascade, map: "GlobalAdminBootstrapRevocation_actor_fk")
 
   @@index([revokedAt])
 }
