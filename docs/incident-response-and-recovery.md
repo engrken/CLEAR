@@ -75,3 +75,12 @@ Record timeline, exact recovery point, affected tenant scope, credential rotatio
 - SAGA R2 application controls and dry-run orphan cleanup are in place, but bucket lifecycle/token scope/retention/versioning/finite storage cap still need Cloudflare read-only verification.
 - CLEAR main ruleset's required GitHub Actions contexts passed. The ruleset currently has no required approving review and has bypass actors; an owner should map those actors and review the required-review policy before considering branch governance complete.
 - A successful isolated backup restore rehearsal has not yet been documented. Do not claim recovery readiness until backup restore, key/secret recovery, object-storage restore and application rollback are rehearsed with synthetic data.
+
+
+## 2026-12-28 — bootstrap retirement and release sequencing
+
+- CLEAR's bootstrap revocation marker/action is implemented on Draft PR #225 and passed all required feature-branch GitHub Actions checks at 2b7918766faf5aa76fd24fce125c7afabf6d4e59. The new migration has not been applied to Production.
+- Keep the configured bootstrap switch unchanged until a separate active database-backed administrator signs in and verifies access. Deploy the additive migration before the app code, then perform any Production revocation as a separately authorized operation. The application action does not mutate Vercel environment settings.
+- SAGA account-wide session revocation migration rehearsal is now included in the existing Live Quiz PostgreSQL CI workflow and passed on disposable PostgreSQL. The comprehensive account-session/auth/tenant workflow remains manual-only and un-dispatched.
+- A successful isolated backup restore rehearsal has not yet been documented. Recovery readiness remains unproven until DB restore, R2 object restore, key/secret recovery and application rollback are rehearsed with synthetic data.
+- Cloudflare R2 bucket lifecycle/token scope/public access/versioning/retention remain unverified because no Cloudflare management connector is available in this workspace.
