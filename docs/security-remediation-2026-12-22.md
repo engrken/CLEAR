@@ -58,3 +58,10 @@ This note replaces the original checklist that marked already-merged work as pen
 - The source changes preserve the existing read-only API response shapes and do not add Global Mobile write capabilities. Automated validation for the new follow-up is pending; do not treat source changes as released or Production acceptance.
 - The remaining route-by-route method/export inventory, full restricted-role two-organization runtime coverage, least-privilege grants and Production RLS migration remain open. This fix does not enable RLS.
 - No CLEAR Neon/Production database, migration, role/grant, environment/secret, Vercel deployment, financial write, production mobile session or live tenant record was accessed or changed.
+
+
+### CI follow-up — updated Global Mobile transaction assertions (2026-12-28)
+
+The first CI run against the Global Mobile transaction follow-up exposed source-contract assertions still bound to the prior helper layout. The current tests now verify the actual stronger contract: the global administrator context locks the GlobalMobileSession row and checks revocation/expiry/version, then installs organization context; Global Mobile reads use the combined helper; the existing dashboard reader accepts the supplied transaction while ordinary tenant requests retain their organization-context fallback. The pending-remittance read is similarly required to use the supplied transaction. One further multiline formatting assertion was corrected to check the wrapper and its organization/transaction arguments separately.
+
+The isolated PostgreSQL forced-RLS probes continued to pass during these runs. The main-targeted validation PR is required to certify the updated source and the full web typecheck/lint/build; no Production DB/RLS change or deployment is implied.
