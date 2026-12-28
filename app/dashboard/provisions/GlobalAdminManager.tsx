@@ -1,4 +1,5 @@
 import { updateGlobalAdminStatus, renewGlobalAdminInvitation } from './super-admin-actions';
+import { BootstrapAdminRevocationPanel } from './BootstrapAdminRevocationPanel';
 import GlobalAdminInviteForm from './GlobalAdminInviteForm';
 
 type Account = {
@@ -6,8 +7,12 @@ type Account = {
   invitationExpiresAt: Date; lastLoginAt: Date | null; activatedAt: Date | null;
   createdAt: Date;
 };
-export function GlobalAdminManager({ accounts, actorEmail }: {
-  accounts: Account[]; actorEmail: string;
+export function GlobalAdminManager({ accounts, actorEmail, bootstrapEmail, bootstrapRevocation, canRevokeBootstrap }: {
+  accounts: Account[];
+  actorEmail: string;
+  bootstrapEmail: string;
+  bootstrapRevocation: { revokedAt: Date; revokedByEmail: string; reason: string } | null;
+  canRevokeBootstrap: boolean;
 }) {
   return <section className="card bg-dark border-info border-opacity-50 p-4 mt-4" aria-label="Global Administrator accounts">
     <h2 className="h5 text-info mb-2">Global Administrator Accounts</h2>
@@ -16,9 +21,18 @@ export function GlobalAdminManager({ accounts, actorEmail }: {
       Each additional administrator has an independent verified email, audit identity and revocable access.
     </p>
     <div className="small border border-secondary rounded p-3 mb-3">
-      <strong>Bootstrap administrator:</strong> {process.env.SUPER_ADMIN_EMAIL?.trim().toLowerCase() || 'Not configured'}
-      <span className="badge bg-info text-dark ms-2">Protected</span>
+      <strong>Bootstrap administrator:</strong> {bootstrapEmail || 'Not configured'}
+      <span className={`badge ms-2 ${bootstrapRevocation ? 'bg-danger' : 'bg-info text-dark'}`}>
+        {bootstrapRevocation ? 'Revoked' : 'Protected'}
+      </span>
     </div>
+    {bootstrapEmail && <BootstrapAdminRevocationPanel
+      bootstrapEmail={bootstrapEmail}
+      revokedAt={bootstrapRevocation?.revokedAt ?? null}
+      revokedByEmail={bootstrapRevocation?.revokedByEmail ?? null}
+      reason={bootstrapRevocation?.reason ?? null}
+      canRevoke={canRevokeBootstrap}
+    />}
     <GlobalAdminInviteForm />
     <p className="small text-secondary">
       Invitation expires after 7 days. The invited administrator activates their account by
