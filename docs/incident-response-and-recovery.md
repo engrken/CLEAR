@@ -64,3 +64,14 @@ Record timeline, exact recovery point, affected tenant scope, credential rotatio
 - `BOOTSTRAP_SUPER_ADMIN_ENABLED` is not currently set in Vercel Production, so the bootstrap identity remains enabled by default. Do not disable it before a replacement admin is verified.
 - PR #211/#213 and PR #216 are source proposals; their database posture/RLS/audit protections must not be treated as deployed Production controls until their migrations and exact commits are released and verified.
 - The workflow-removal and audit-append-only changes are in separate draft PRs. No Production configuration, database restore, secret rotation, deployment rollback or incident simulation was performed while preparing this runbook.
+
+
+## Audit cycle update — integrated validation and open recovery controls (2026-12-28)
+
+- CLEAR combined Global Admin OTP/public-registration/Global Mobile code passed its full Draft main-targeted CI validation. Production RLS remains disabled; the role used by CI is a temporary synthetic no-login, non-owner, NOBYPASSRLS role.
+- SAGA account-wide session revocation PR #365 remains Draft. Six automatic checks passed, but its separate comprehensive auth/session/tenant workflow is manual-only and has not been dispatched. No account sessions were revoked in Production.
+- CLEAR bootstrap-admin disable switch remains default-on because the replacement DB-backed super administrator has not been verified in Production. Do not set BOOTSTRAP_SUPER_ADMIN_ENABLED=false until the replacement login is confirmed through an owner-approved process.
+- Vercel BLOB_READ_WRITE_TOKEN is a Secret in both projects; SAGA Functions use Singapore sin1; both projects use Node 24.x. No deployment was created.
+- SAGA R2 application controls and dry-run orphan cleanup are in place, but bucket lifecycle/token scope/retention/versioning/finite storage cap still need Cloudflare read-only verification.
+- CLEAR main ruleset's required GitHub Actions contexts passed. The ruleset currently has no required approving review and has bypass actors; an owner should map those actors and review the required-review policy before considering branch governance complete.
+- A successful isolated backup restore rehearsal has not yet been documented. Do not claim recovery readiness until backup restore, key/secret recovery, object-storage restore and application rollback are rehearsed with synthetic data.
