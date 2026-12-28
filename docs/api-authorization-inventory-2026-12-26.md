@@ -225,3 +225,10 @@ The composed stack `#213 → #224 → #225` was validated through draft-only mai
 All five global tenant-data routes use the transaction callback; the old resolver that returned a tenant outside that transaction is removed. The global admin row, exact mobile session and organization remain revalidated/locked while the selected tenant query runs. Dashboard, roster, both ledger readers and pending remittances consume the same transaction client. Global Mobile remains GET-only for those cross-tenant tenant-data surfaces.
 
 The preview API smoke job was skipped by the workflow. This test evidence is from isolated CI PostgreSQL and synthetic records, not the live Production database. The separate Global Admin OTP PR #221 has its own green required checks, but remains a sibling to #224 and was not included in PR #226's composed head; compose/rebase and retest the #221 + #224 + #225 stack before merge. This work does not activate Production RLS or prove restricted-role isolation across two live tenants.
+
+
+## 2026-12-28 — Global Admin OTP and Global Mobile contexts combined
+
+PR #221's Global Admin OTP/session context changes are being integrated with the #224 public-registration and #225 Global Mobile contexts on `integration/clear-global-admin-mobile-otp-20261228`. The merge preserves all three separate unauthenticated/public/authenticated context types and exposes an in-transaction Global Admin principal validator for OTP token consumption, account activation and audit logging. It also retains the exact mobile-session and organization locks used by Global Mobile reads.
+
+The legacy Global Mobile resolver remains removed. This combined code has not yet passed its own CI; the validation runs for #221 and #226 are not substitutes. Keep the integration branch feature-only and revalidate the combined source before merging to any upstream branch.
