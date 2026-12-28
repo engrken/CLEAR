@@ -162,3 +162,26 @@ The manifest is complete as a file-tree count, but the sampled guard review abov
 - global admin tenant switching and all mobile write-capability gates.
 
 Do not infer protection from the UI, route path, middleware alone, a JWT role string, or the fact that a helper exists. Each actual operation must revalidate the current identity and tenant in its own server execution path. No Production rows or credentials were used to produce this inventory.
+
+
+## 2026-12-28 follow-up — Global Mobile tenant read transaction scope
+
+The Global Mobile cross-tenant read handlers now use a single transaction-bound helper for:
+- `GET /api/mobile/global/orgs/[org]/dashboard`
+- `GET /api/mobile/global/orgs/[org]/students`
+- `GET /api/mobile/global/orgs/[org]/ledger`
+- `GET /api/mobile/global/orgs/[org]/ledger/page`
+- `GET /api/mobile/global/orgs/[org]/remittances`
+
+The transaction:
+1. Revalidates the Global Super Admin through the existing control-plane helper and holds the administrator row lock.
+2. Rechecks and holds a `FOR SHARE` lock on the exact `GlobalMobileSession`, matching session ID, global admin ID, normalized email, session version, non-revoked status and database-side expiry.
+3. Resolves and locks the selected Organization by its normalized subdomain.
+4. Sets and verifies `app.current_organization_id` transaction-locally on that same Prisma transaction client.
+5. Executes the tenant-owned data reads through that client before releasing the locks.
+
+The shared dashboard, roster and legacy ledger readers now accept an optional, trusted `Prisma.TransactionClient`; ordinary tenant routes continue to open their own organization context. Paginated ledger reads were changed from root-Prisma queries to a transaction client as well, using an organization-context transaction for ordinary callers and the supplied context for Global Mobile.
+
+Existing organization ID, academic year/term filters, cursor validation, read-only methods and response shapes are preserved. The pending-remittance endpoint now uses the same session-bound tenant transaction rather than opening a separate global-admin transaction after authorization.
+
+This is an application transaction/authorization hardening step and RLS-context plumbing only. It does not install or activate Production RLS, restrict the Production role, prove two-tenant isolation under the restricted role, or complete the full 73-route/26-Server-Action adversarial inventory. The follow-up is tracked in Draft PR #225; automated validation is pending.
