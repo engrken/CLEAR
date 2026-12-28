@@ -76,3 +76,10 @@ The isolated PostgreSQL forced-RLS probes continued to pass during these runs. T
 - Android Preview API smoke #707 was intentionally skipped by the existing workflow; it is not counted as passed.
 - The related Global Admin OTP/session PR #221 separately passed its recorded required workflows (dependency security, receipt sequence, Prisma migration rehearsal, financial concurrency, Student Clearance runtime security, Manila time and GitHub release checks). It remains a sibling of the #224 → #225 stack, not part of PR #226's composed source head. Before any merge, rebase/recompose #221 with #224/#225 and run one combined validation to catch interactions across their shared tenant-context files.
 - PR #225 and validation-only PR #226 remain Draft; no merge or deployment was performed. The tests use isolated/disposable PostgreSQL and synthetic records. Production RLS activation, restricted-role adversarial two-organization testing, full route/Server Action authorization closure and production acceptance remain separate work.
+
+
+## 2026-12-28 — Global Admin OTP context integrated into tenant transaction stack
+
+The implementation from PR #221 is being integrated into the #213 → #224 → #225 feature stack on `integration/clear-global-admin-mobile-otp-20261228`. The branch combines email-scoped unauthenticated OTP capability, exact-email identity-registry lookup, authenticated Global Admin context, public registration challenge context and transaction-bound Global Mobile reads. The Global Admin principal verification helper is now callable inside the outer OTP transaction, preserving the account row lock across token consumption and audit writes.
+
+The previous child-branch checks remain useful but do not certify this combined head. A feature-branch integration PR and a new main-targeted validation are required before promotion. RLS activation and Production bootstrap revocation remain gated.
