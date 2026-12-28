@@ -25,6 +25,13 @@ This note replaces the original checklist that marked already-merged work as pen
 
 **Production activation remains pending.** The latest environment inventory did not show `BOOTSTRAP_SUPER_ADMIN_ENABLED` configured in Production, so the original bootstrap identity remains enabled by default. Do not set it to false until a replacement database-backed Global Super Admin has successfully authenticated and its required privileges have been independently verified. No Production variable was changed.
 
+## Global Mobile OTP verification request limit — 2026-12-28
+
+- Added a streamed 2 KiB request-body ceiling to `/api/mobile/global/auth/verify-code`, matching the existing Global Mobile OTP request-code ceiling.
+- The shared mobile `readJson` parser enforces the byte limit while reading the request stream and returns the standard `413 payload_too_large` response through the route handler. Malformed/non-object JSON continues to use the standard 400 response.
+- Extended `scripts/ci/request-body-limit.test.mjs` so all four Global OTP entry points (Entity Admin login, web OTP issuance, Global Mobile OTP issuance and Global Mobile OTP verification) have explicit source contracts for their bounded request parsing.
+- This is a source/test change only. It does not change OTP lifecycle, send/guess throttling, identity eligibility, sessions, database state, or deployment configuration. The test was updated but has not been executed in this session.
+
 ## Open security work
 
 - **PR #213 — transaction-scoped organization context:** still Draft. It adds selected organization/global/group/public-registration transaction scopes and disposable forced-RLS coverage. It does not install Production RLS or reduce runtime grants.
