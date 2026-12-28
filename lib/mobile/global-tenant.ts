@@ -54,23 +54,3 @@ export async function withGlobalMobileTenantContext<TResult>(
     return mapGlobalMobileTenantContextError(error);
   }
 }
-
-/**
- * Compatibility resolver for any non-data caller. Prefer
- * withGlobalMobileTenantContext for reads so session/tenant authority is held
- * through the query rather than ending before the query starts.
- */
-export async function requireGlobalMobileTenant(req: Request, slug: string) {
-  const { identity, session, normalized } = await resolveGlobalMobilePrincipal(req, slug);
-  try {
-    const org = await withGlobalAdminMobileTenantContextTransaction(
-      { id: identity.id, email: identity.email, sessionVersion: identity.sessionVersion },
-      session.id,
-      normalized,
-      async (_transaction, organization) => organization
-    );
-    return { identity, org };
-  } catch (error) {
-    return mapGlobalMobileTenantContextError(error);
-  }
-}
