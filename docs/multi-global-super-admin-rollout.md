@@ -129,3 +129,18 @@ the original `SUPER_ADMIN_EMAIL` because the migration was additive.
 
 The historical manual 33-column PHT timestamp cutover is **not** a migration
 tracked by Prisma. Do not `prisma db push` or rerun that conversion.
+
+
+## 2026-12-28 — durable bootstrap revocation
+
+The original SUPER_ADMIN_EMAIL remains protected by default, but is designed for an explicit, durable one-way retirement after replacement Global Super Admin access is proven.
+
+- A new GlobalAdminBootstrapRevocation row permanently reserves the normalized bootstrap email and records the revoking active database-backed admin, reason and timestamp.
+- The revocation action rejects the bootstrap principal, requires the exact configured bootstrap email, a typed REVOKE BOOTSTRAP ADMIN phrase and a 10–500 character reason.
+- Marker insertion and GlobalAdminAudit creation happen inside the same transaction after the actor's active database-backed identity is revalidated and locked.
+- OTP eligibility, already-issued web-session verification and every transaction-bound bootstrap principal operation consult the marker.
+- The same advisory transaction lock is used by all authorization checks and by the revocation action, preventing an OTP/session check from racing the first marker insert.
+- Marker addresses remain reserved by the Global Admin identity registry. The application has no un-revoke, update or delete operation.
+- CI's synthetic RLS role can read only the exact OTP email/candidate registry and can insert only when the actor GUC matches. It has no UPDATE/DELETE grant.
+
+Do not change BOOTSTRAP_SUPER_ADMIN_ENABLED or revoke the Production bootstrap identity as part of this code PR. First apply the new additive migration in an approved release, verify a replacement DB-backed Global Admin login and management access, then perform any actual Production revocation as a separately reviewed operator action.
