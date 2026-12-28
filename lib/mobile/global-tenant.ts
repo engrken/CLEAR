@@ -6,6 +6,7 @@ import {
   GlobalAdminPrincipalContextError,
   GlobalMobileOrganizationContextError,
   GlobalMobileSessionContextError,
+  withGlobalAdminMobileSessionContextTransaction,
   withGlobalAdminMobileTenantContextTransaction,
 } from '@/lib/tenant-context';
 import { requireGlobalMobileAdmin } from '@/lib/mobile/global-session';
@@ -49,6 +50,30 @@ export async function withGlobalMobileTenantContext<TResult>(
       session.id,
       normalized,
       (transaction, organization) => operation(organization, transaction)
+    );
+  } catch (error) {
+    return mapGlobalMobileTenantContextError(error);
+  }
+}
+
+
+/**
+ * Runs a read-only Global Mobile overview while the exact bearer session and
+ * Global Super Admin principal remain locked for the complete query.
+ */
+export async function withGlobalMobileAdminReadContext<TResult>(
+  req: Request,
+  operation: (
+    identity: Awaited<ReturnType<typeof requireGlobalMobileAdmin>>['identity'],
+    transaction: Prisma.TransactionClient
+  ) => Promise<TResult>
+): Promise<TResult> {
+  const { identity, session } = await requireGlobalMobileAdmin(req);
+  try {
+    return await withGlobalAdminMobileSessionContextTransaction(
+      { id: identity.id, email: identity.email, sessionVersion: identity.sessionVersion },
+      session.id,
+      transaction => operation(identity, transaction)
     );
   } catch (error) {
     return mapGlobalMobileTenantContextError(error);

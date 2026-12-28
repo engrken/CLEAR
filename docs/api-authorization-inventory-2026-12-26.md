@@ -259,3 +259,10 @@ The Global Admin provisions area now has a dedicated one-way bootstrap revocatio
 All bootstrap OTP, signed-in session and transaction-bound privilege paths consult the same per-email advisory-locked marker helper. The old bootstrap address remains reserved by the bounded identity registry. The UI displays marker status, actor, timestamp and reason. It does not change the environment switch and no live revocation was performed.
 
 The full feature-branch forced-RLS and source suite passed at 2b7918766faf5aa76fd24fce125c7afabf6d4e59. Production role/grant/RLS policy and deployment gates remain open.
+
+
+### Global Mobile overview revocation race — 2026-12-28
+
+The global overview previously performed a valid Global Mobile bearer-session check and then opened a separate Global Admin data transaction. A session revoked between those operations could still reach the overview query after the initial check. The overview now uses `withGlobalMobileAdminReadContext`, which revalidates and holds the exact GlobalMobileSession row with `FOR SHARE` for the full duration of the organization/admin-count reads. The same reusable session transaction helper is used by the selected-organization tenant wrapper, avoiding a second implementation of the session predicate.
+
+The source regression requires the overview's organization, Global Admin and TenantUser queries to use the supplied transaction client. Production RLS and runtime-role restrictions remain separate rollout gates.

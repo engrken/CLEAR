@@ -113,3 +113,24 @@ test('global tenant activity reconstructs legacy rounded hours in exact centavos
   assert.equal(String(4.4333 * 50), '221.665');
   assert.equal(Math.round(266 * 5000 / 60), 22167);
 });
+
+test('Global Mobile overview holds the exact bearer session through all global data reads', () => {
+  const overview = source('app/api/mobile/global/overview/route.ts');
+  const helper = source('lib/mobile/global-tenant.ts');
+  const context = source('lib/tenant-context.ts');
+
+  assert.match(overview, /withGlobalMobileAdminReadContext\\(req, async \\(_identity, tx\\)/);
+  assert.match(overview, /tx\\.organization\\.findMany/);
+  assert.match(overview, /tx\\.globalSuperAdmin\\.groupBy/);
+  assert.match(overview, /tx\\.tenantUser\\.groupBy/);
+  assert.doesNotMatch(overview, /requireGlobalMobileAdmin|withGlobalAdminContextTransaction|\\bprisma\\./);
+
+  assert.match(helper, /withGlobalMobileAdminReadContext/);
+  assert.match(helper, /withGlobalAdminMobileSessionContextTransaction/);
+  assert.match(helper, /session\\.id/);
+  assert.match(context, /export function withGlobalAdminMobileSessionContextTransaction/);
+  assert.match(context, /"globalAdminVersion" = \\u007bprincipal\\.sessionVersion\\u007d/);
+  assert.match(context, /"revokedAt" IS NULL/);
+  assert.match(context, /"expiresAt" > CURRENT_TIMESTAMP/);
+  assert.match(context, /FROM "GlobalMobileSession"[\\s\\S]*?FOR SHARE/);
+});

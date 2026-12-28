@@ -105,7 +105,7 @@ The final forced-RLS CI probe explicitly verifies the synthetic runtime role is 
 
 All required release/security contexts passed, including web Next.js production build plus lint, mobile TypeScript plus lint, financial concurrency, Student Clearance isolated runtime, Prisma migration rehearsal, receipt sequence, append-only audit trigger, Android v1.5 contracts, live-viewer preflight, Dependency Security and time checks. Preview API smoke was skipped.
 
-The active main ruleset requires GitHub Actions contexts clear-web, clear-mobile, authenticated-actions, audit, migrate and sequence. A stale CircleCI starter status is not required. The ruleset has zero required approvals and privileged bypass actors; owner should identify each integration/bypass actor and review whether approval/code-owner review should be required. No ruleset/bypass setting was changed.
+The active main ruleset requires GitHub Actions contexts clear-web, clear-mobile, authenticated-actions, audit, migrate and sequence. CircleCI is retired by the owner until further notice; it must not be used or required. The ruleset has zero required approvals and privileged bypass actors; owner should identify each integration/bypass actor and review whether approval/code-owner review should be required. No ruleset/bypass setting was changed.
 
 
 ## Phase 1 — CLEAR bootstrap administrator revocation (2026-12-28)
@@ -152,3 +152,12 @@ Vercel production uses Node 24.x. CLEAR's web and database validation CI now use
 - Manila/time workflow's type/time, isolated Next.js build and future-only migration jobs — Node 24.
 
 The Android/Expo/EAS workflows remain on Node 22 as a separate mobile toolchain decision. Added `tests/web-node-runtime-config.test.mjs` to the normal source acceptance suite so the web/mobile split cannot silently drift. These changes require a fresh main-targeted CI run; do not infer success from the previous runtime head.
+
+
+## 2026-12-28 — Global Mobile cross-tenant regression and overview session-lock follow-up
+
+- Added a source-level matrix for all five organization-scoped Global Mobile read routes plus the global overview. It requires GET-only APIs, same-transaction data reads, explicit organization/period filtering and no root-Prisma access in the handlers.
+- Closed a revocation race in the global overview: the exact GlobalMobileSession row is now revalidated and held with `FOR SHARE` throughout the overview data reads, rather than validating the bearer in one transaction and opening a second transaction afterward.
+- Extracted a reusable Global Mobile session context transaction and used it for both the global overview and selected-organization reads. The session ID, Global Admin ID, normalized email, session version, revocation state and expiry remain part of the exact check.
+- A new isolated PostgreSQL regression source simulates valid tenant A/B reads and denies foreign, stale-version, revoked and expired session identifiers; it uses a local-only `clear_ci` database, synthetic records and a `FORCE ROW LEVEL SECURITY` policy.
+- **Not validated yet:** this is newly added source/test coverage only. No tests, workflows, builds, Production database, RLS activation, role/grant, secret, deployment or live Global Admin session was changed. Testing remains deferred until all requested updates are complete.

@@ -640,16 +640,19 @@ export class GlobalMobileOrganizationContextError extends Error {
  * a substitute for the final table-by-table RLS policies and least-privilege
  * runtime grants. Every data read must use the transaction passed to callback.
  */
-export function withGlobalAdminMobileTenantContextTransaction<TResult>(
+/**
+ * Keeps the verified Global Super Admin and its exact Global Mobile session
+ * locked through the full read operation. The selected session is rechecked
+ * by ID, admin identity, normalized email, session generation, revocation and
+ * database-side expiry inside the same global-admin transaction.
+ */
+export function withGlobalAdminMobileSessionContextTransaction<TResult>(
   principal: GlobalAdminTransactionPrincipal,
   mobileSessionId: string,
-  normalizedSubdomain: string,
-  operation: (transaction: Prisma.TransactionClient, organization: Organization) => Promise<TResult>
+  operation: (transaction: Prisma.TransactionClient) => Promise<TResult>
 ): Promise<TResult> {
   const sessionId = String(mobileSessionId || '').trim();
-  const subdomain = String(normalizedSubdomain || '').trim().toLowerCase();
-  if (!sessionId || sessionId.length > 128 ||
-      !/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(subdomain)) {
+  if (!sessionId || sessionId.length > 128) {
     throw new GlobalMobileSessionContextError();
   }
 
@@ -666,31 +669,55 @@ export function withGlobalAdminMobileTenantContextTransaction<TResult>(
       FOR SHARE
     `;
     if (sessions.length !== 1) throw new GlobalMobileSessionContextError();
-
-    const organizations = await transaction.$queryRaw<Array<{ id: string }>>`
-      SELECT "id"
-      FROM "Organization"
-      WHERE "subdomain" = ${subdomain}
-      FOR SHARE
-    `;
-    if (organizations.length !== 1) throw new GlobalMobileOrganizationContextError();
-
-    const organizationId = organizations[0].id;
-    return withTransactionLocalTenantContext<Prisma.TransactionClient, TResult>(
-      async callback => callback(transaction),
-      organizationId,
-      TENANT_CONTEXT_SETTING_NAMES.organization,
-      async contextualTransaction => {
-        const organization = await contextualTransaction.organization.findUnique({
-          where: { id: organizationId },
-        });
-        if (!organization || organization.subdomain !== subdomain) {
-          throw new GlobalMobileOrganizationContextError();
-        }
-        return operation(contextualTransaction, organization);
-      }
-    );
+    return operation(transaction);
   });
+}
+
+/**
+ * Keeps the verified Global Super Admin, exact GlobalMobileSession and
+ * selected organization row locked while organization context and the tenant
+ * data reads use the same transaction client.
+ */
+export function withGlobalAdminMobileTenantContextTransaction<TResult>(
+  principal: GlobalAdminTransactionPrincipal,
+  mobileSessionId: string,
+  normalizedSubdomain: string,
+  operation: (transaction: Prisma.TransactionClient, organization: Organization) => Promise<TResult>
+): Promise<TResult> {
+  const subdomain = String(normalizedSubdomain || '').trim().toLowerCase();
+  if (!/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(subdomain)) {
+    throw new GlobalMobileSessionContextError();
+  }
+
+  return withGlobalAdminMobileSessionContextTransaction(
+    principal,
+    mobileSessionId,
+    async transaction => {
+      const organizations = await transaction.$queryRaw<Array<{ id: string }>>`
+        SELECT "id"
+        FROM "Organization"
+        WHERE "subdomain" = ${subdomain}
+        FOR SHARE
+      `;
+      if (organizations.length !== 1) throw new GlobalMobileOrganizationContextError();
+
+      const organizationId = organizations[0].id;
+      return withTransactionLocalTenantContext<Prisma.TransactionClient, TResult>(
+        async callback => callback(transaction),
+        organizationId,
+        TENANT_CONTEXT_SETTING_NAMES.organization,
+        async contextualTransaction => {
+          const organization = await contextualTransaction.organization.findUnique({
+            where: { id: organizationId },
+          });
+          if (!organization || organization.subdomain !== subdomain) {
+            throw new GlobalMobileOrganizationContextError();
+          }
+          return operation(contextualTransaction, organization);
+        }
+      );
+    }
+  );
 }
 
 
