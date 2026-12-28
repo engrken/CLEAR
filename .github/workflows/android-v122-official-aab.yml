@@ -1,15 +1,14 @@
 name: CLEAR v1.2.2 official signed AAB (build only)
 
-# Runs once when the reviewed workflow is introduced on main.
-# Can be manually dispatched again by an authorized maintainer.
+# Manual-only build. The confirmation input is required for every EAS queue.
 # NEVER submits a build to Google Play or enables business writes.
 on:
-  push:
-    branches:
-      - main
-    paths:
-      - '.github/workflows/android-v122-official-aab.yml'
   workflow_dispatch:
+    inputs:
+      confirmation:
+        description: 'Type BUILD_CLEAR_V1_2_2_AAB_AFTER_APPROVAL'
+        required: true
+        type: string
 
 permissions:
   contents: read
@@ -20,7 +19,7 @@ concurrency:
 
 jobs:
   eas-production-aab:
-    if: github.ref == 'refs/heads/main'
+    if: github.ref == 'refs/heads/main' && inputs.confirmation == 'BUILD_CLEAR_V1_2_2_AAB_AFTER_APPROVAL'
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     defaults:
@@ -32,10 +31,10 @@ jobs:
       FORCE_COLOR: '0'
       EXPO_PUBLIC_CLEAR_TENANT_OPERATIONS: 'false'
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           persist-credentials: false
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
         with:
           node-version: '22'
           cache: npm
