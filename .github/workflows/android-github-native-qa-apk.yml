@@ -119,7 +119,7 @@ jobs:
             echo "::error::Android SDK license acceptance failed."
             exit "$sdk_status"
           fi
-      - uses: gradle/actions/setup-gradle@v4
+      - uses: gradle/actions/setup-gradle@017a9effdb900e5b5b2fddfb590a105619dca3c3
       - name: Generate Android native project locally (no Expo cloud build)
         run: npx expo prebuild --platform android --non-interactive --no-install
       - name: Confirm release variant is QA debug-signed (never a store release)
