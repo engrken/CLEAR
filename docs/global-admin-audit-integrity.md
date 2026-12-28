@@ -23,3 +23,12 @@ The row/statement triggers are confirmed by disposable PostgreSQL CI to reject U
 Before Production use, separately verify that the application runtime role does not own `GlobalAdminAudit`, cannot ALTER/DROP the table or trigger, and lacks UPDATE/DELETE/TRUNCATE privileges. Keep a separate migration owner for DDL. Then add independent protected audit export/retention (a separately controlled external immutable archive or security account) with alerting on archive delivery failures and periodic reconciliation. The current source/migration does not yet provide a cryptographic hash chain or independent immutable archive.
 
 Do not apply further Production grants or change roles until the actual Vercel Production database identity has been verified through an authorized read-only inspection and the migration path has been rehearsed on disposable PostgreSQL.
+
+
+## Integrated control and limitation review (2026-12-28)
+
+The append-only row/statement triggers passed again on the combined #228 validation head. Synthetic tests reject UPDATE, DELETE and TRUNCATE. This protects against ordinary application-role operations only; a table/schema owner or superuser may still alter privileges/functions/triggers or the table itself.
+
+Before Production use, verify from an authorized read-only posture that the actual Vercel runtime database role does not own GlobalAdminAudit, cannot ALTER/DROP it, and has no UPDATE/DELETE/TRUNCATE privileges. Use a separate migration owner for DDL. Then design an independent immutable archive/retention destination under a separate security account with delivery-failure alerts and periodic reconciliation. The current implementation is not a cryptographic hash chain and does not provide an external immutable archive.
+
+No Production role/grant or archive configuration was changed.
