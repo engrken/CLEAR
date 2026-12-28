@@ -100,6 +100,7 @@ test('every mobile global tenant route separately revalidates global admin and a
   const guard = source('lib/mobile/global-tenant.ts');
   assert.match(guard, /requireGlobalMobileAdmin\(req\)/);
   assert.match(guard, /withGlobalAdminMobileTenantContextTransaction/);
+  assert.doesNotMatch(guard, /requireGlobalMobileTenant/);
   for (const name of ['dashboard', 'students', 'ledger', 'remittances']) {
     const route = source(`app/api/mobile/global/orgs/[org]/${name}/route.ts`);
     assert.match(route, /withGlobalMobileTenantContext\(req, slug,/);
