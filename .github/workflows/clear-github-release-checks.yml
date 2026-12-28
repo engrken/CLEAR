@@ -1,6 +1,5 @@
-# GitHub Actions replacement for the CircleCI web/mobile release checks.
-# This workflow runs on every PR so required checks are never missing because of path filters.
-# Financial integration is a separate existing GitHub Actions job, always run on PRs.
+# Consolidated GitHub Actions release and regression checks.
+# Run only the repository-native workflows; no external CI provider is required.
 name: CLEAR GitHub release checks
 
 on:
@@ -46,7 +45,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: '22'
+          node-version: '24'
           cache: npm
       - name: Install web dependencies
         run: npm ci --no-audit --no-fund
@@ -66,8 +65,6 @@ jobs:
         run: node scripts/ci/run-clear-acceptance.mjs
       - name: Test automatic Google Play release guards
         run: node --test tests/ci-android-play-aab.test.mjs tests/ci-google-play-version-reader.test.mjs tests/ci-android-upload-certificate.test.mjs
-      - name: Parse CircleCI tag-release configuration YAML
-        run: npx --yes prettier@3.6.2 --parser yaml .circleci/config.yml > /dev/null
       - name: Validate CLEAR AI premium access and security guards
         # No Gemini key, production database or external API call is used.
         run: node --experimental-strip-types --test tests/ai-officer-access.test.mjs
@@ -81,7 +78,7 @@ jobs:
         run: |
           TZ=UTC npm run test:time
           TZ=Asia/Manila npm run test:time
-      - name: Check web lint against the existing CircleCI debt baseline
+      - name: Check web lint against the measured main-branch debt baseline
         run: |
           set +e
           npm run lint > /tmp/clear-web-eslint.log 2>&1
@@ -132,7 +129,7 @@ jobs:
           node-version: '22'
           cache: npm
           cache-dependency-path: mobile/package-lock.json
-      - name: Install mobile dependencies (match CircleCI lock reconciliation)
+      - name: Install mobile dependencies using the committed lockfile
         run: |
           npm install --package-lock-only --ignore-scripts --no-audit --no-fund
           npm ci --no-audit --no-fund
