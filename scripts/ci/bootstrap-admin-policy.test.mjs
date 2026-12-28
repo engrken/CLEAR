@@ -30,7 +30,7 @@ test("bootstrap administrator is explicitly revocable but remains reserved", asy
 
   assert.match(source, /return matchesConfiguredBootstrapEmail\(email, process\.env\.SUPER_ADMIN_EMAIL\)/);
   assert.match(source, /return isConfiguredBootstrapAdminEmail\(email\) &&\s*isBootstrapAdminEnabled/);
-  assert.match(source, /if \(isConfiguredBootstrapAdminEmail\(clean\)\)\s*\{\s*if \(!isSuperAdminEmail\(clean\)\) return null/);
+  assert.match(source, /if \(isConfiguredBootstrapAdminEmail\(clean\)\)\s*\{\s*if \(!isSuperAdminEmail\(clean\) \|\| await lockAndCheckBootstrapAdminRevocation\(tx, clean\)\) return null/);
   assert.match(source, /const reserved = new Set\(emails\.filter\(isConfiguredBootstrapAdminEmail\)\)/);
   assert.match(source, /return \(await findReservedGlobalAdminEmails\(\[clean\]\)\)\.has\(clean\)/);
 });
@@ -93,7 +93,7 @@ test("reserved global administrator emails include the configured bootstrap iden
   const { readFileSync } = await import("node:fs");
   const identity = readFileSync(new URL("../../lib/super-admin.ts", import.meta.url), "utf8");
   assert.match(identity, /const reserved = new Set\(emails\.filter\(isConfiguredBootstrapAdminEmail\)\)/);
-  assert.match(identity, /for \(const row of rows\) reserved\.add\(normalizeGlobalAdminEmail\(row\.email\)\)/);
+  assert.match(identity, /for \(const row of globalAdmins\) reserved\.add\(normalizeGlobalAdminEmail\(row\.email\)\)/);
   assert.match(identity, /return \(await findReservedGlobalAdminEmails\(\[clean\]\)\)\.has\(clean\)/);
 });
 
@@ -113,7 +113,7 @@ test("bootstrap revocation is durable, permanent, and serialized with authentica
   assert.match(migration, /ON DELETE RESTRICT/);
   assert.match(core, /pg_advisory_xact_lock\(hashtextextended\(\$1, 0\)\)/);
   assert.match(core, /clear:bootstrap-admin-revocation:/);
-  assert.match(core, /FROM "GlobalAdminBootstrapRevocation" WHERE "email" = \$1 /);
+  assert.match(core, /FROM "GlobalAdminBootstrapRevocation" WHERE "email" = \$1['"]/);
   assert.match(identity, /lockAndCheckBootstrapAdminRevocation\(tx, clean\)/);
   assert.match(identity, /lockAndCheckBootstrapAdminRevocation\(tx, email\)/);
   assert.match(identity, /globalAdminBootstrapRevocation\.findMany/);
