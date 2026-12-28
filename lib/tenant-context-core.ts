@@ -33,7 +33,7 @@ export async function lockAndCheckBootstrapAdminRevocation<Tx extends TenantCont
   email: string
 ): Promise<boolean> {
   const normalizedEmail = typeof email === "string" ? email.trim().toLowerCase() : "";
-  if (!/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(normalizedEmail) || normalizedEmail.length > 254) {
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalizedEmail) || normalizedEmail.length > 254) {
     throw new Error("A valid bootstrap administrator email is required.");
   }
 
