@@ -99,3 +99,19 @@ Deployment order: apply the additive migration before deploying the application 
 The bootstrap marker read helper uses the transaction advisory lock to serialize the absent-row case, followed by a normal exact-email SELECT. It deliberately does not use SELECT FOR KEY SHARE, because that locking clause would require UPDATE privilege and undermine the intended read-only OTP capability. The append-only insert path remains available only through the authenticated Global Admin context; UPDATE, DELETE and TRUNCATE are not granted and are rejected by triggers.
 
 The disposable CI test also exercises the actual Prisma model: the canonical helper returns false before the synthetic marker is created and true afterward. A separate FORCE-RLS probe verifies OTP exact-email visibility, candidate registry visibility, actor-GUC-bound INSERT and no-context invisibility.
+
+
+## Bootstrap revocation RLS implementation validation — 2026-12-28
+
+The bootstrap revocation context passed the combined feature-branch forced-RLS CI suite at 2b7918766faf5aa76fd24fce125c7afabf6d4e59:
+- exact OTP-email read sees only that bootstrap email's marker;
+- bounded identity-registry read sees only marker rows in its normalized candidate list;
+- authenticated Global Admin context can insert only when the row revoker ID equals the installed global-admin context;
+- a mismatched actor insert is rejected;
+- an unscoped read sees no markers;
+- the canonical helper returns false before and true after insertion on the same isolated database;
+- append-only triggers reject marker UPDATE, DELETE and TRUNCATE.
+
+The canonical helper obtains pg_advisory_xact_lock(hashtextextended(...)) and then performs an exact-email SELECT. It intentionally avoids SELECT FOR KEY SHARE because that lock clause requires UPDATE privilege and would violate the intended read-only lookup capability. Prisma receives a boolean result from the advisory lock query, avoiding PostgreSQL void-type decoding.
+
+This is disposable CI only; Production RLS remains disabled. The actual Vercel runtime role, object grants, relation coverage and privileged-owner boundary remain separate gates.
