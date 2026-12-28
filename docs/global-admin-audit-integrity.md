@@ -48,3 +48,12 @@ The combined CLEAR feature branch now protects both GlobalAdminAudit and GlobalA
 The revocation action writes the marker and GlobalAdminAudit event within the same authenticated Global Admin transaction. The current application runtime capability is intentionally limited to exact-email/candidate SELECT and actor-bound INSERT. There is no UPDATE/DELETE capability.
 
 The privileged-database threat boundary is unchanged: a table/schema owner or superuser can still alter/drop the function or triggers. The Production runtime principal, table ownership/grants and external archive destination remain unverified. Do not claim immutable protection against a privileged database compromise until those controls are implemented and independently tested.
+
+
+## 2026-12-28 — runtime-role and privileged-database boundary
+
+The current append-only triggers protect ordinary runtime operations but do not protect against a table owner, schema owner or superuser who can alter or disable them. The application runtime must not own `GlobalAdminAudit` or `GlobalAdminBootstrapRevocation`, and must have no UPDATE, DELETE, TRUNCATE, ALTER, DROP, TRIGGER or grant-option privileges on these tables/functions. Keep a separate migration owner for DDL and a narrowly scoped runtime writer for authenticated INSERT operations; audit-page reads should remain read-only and principal-scoped.
+
+An independent archive with separate administrative ownership, tamper-evident records, retention controls, delivery-failure alerts and periodic reconciliation is still a design/release requirement. No archive provider or storage lock behavior has been verified here; do not call the existing database triggers immutable archival.
+
+The Production runtime DB role identity and grants remain unverified. Do not apply role/grant changes or claim privileged-compromise resistance until an authorized read-only inspection and separate migration rehearsal are complete.

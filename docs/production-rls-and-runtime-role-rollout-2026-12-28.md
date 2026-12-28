@@ -1,0 +1,107 @@
+# CLEAR Production PostgreSQL RLS and runtime-role rollout design
+
+**Date:** 2026-12-28  
+**Status:** Design only; no Production RLS policy, grant, role, migration or connection was changed.
+
+## 1. Current verified source inventory
+
+The current Prisma schema on the tenant-context feature stack contains 39 models. A source scan found 28 with a direct `organizationId` field:
+
+`Signatory`, `Student`, `Enrollment`, `Fund`, `PaymentRequest`, `Collection`, `CollectionSetup`, `Penalty`, `CashAdvance`, `Audit`, `ExpenseItem`, `Collectible`, `OnlineRemittance`, `FundTransfer`, `SystemLog`, `TenantUser`, `VoidTransaction`, `FundRealignment`, `CashierRemittance`, `OfficerPagePresence`, `MobileSession`, `AcademicPeriodConfig`, `AcademicPeriodTransition`, `ArrearPaymentLink`, `PenaltySettlementEvent`, `DigitalReceiptDelivery`, `TransactionEmailPreference`, and `MobileWebHandoff`.
+
+The other 11 models are purpose-bound, identity or platform-control records rather than ordinary organization-owned business rows:
+
+- `Organization` is the tenant root and requires a separately reviewed row-visibility policy.
+- `VerificationToken` and `AuthThrottle` are identity/security infrastructure. Their readers/writers must be limited to exact purpose, account/email identity and rate-limit keys.
+- `PublicOrganizationRegistration` is pre-tenant provisioning state and must use its exact email, registration ID and one-use challenge contexts.
+- `GlobalSuperAdmin`, `GlobalAdminAudit`, `GlobalAdminBootstrapRevocation`, `GlobalMobileSession`, `MaintenancePolicy`, `MaintenanceNotice` and `MaintenanceAudit` are platform control-plane records with dedicated global-principal or maintenance-purpose access.
+
+Four organization-keyed models do not expose an ordinary Prisma `Organization` relation field in the current schema: `PaymentRequest`, `OfficerPagePresence`, `MobileSession` and `MobileWebHandoff`. Their organization ownership must be proven through their concrete foreign keys, composite constraints and raw SQL—not inferred from a relation helper. This list is a model-source classification, not a completed per-query or production-catalog audit.
+
+## 2. RLS policy classes
+
+### Organization root
+
+An organization row should be visible to a tenant principal only when its ID matches the selected transaction organization context. Global administration needs a separate database-verified global principal and a purpose-bound global read path. Do not add a blanket policy that makes every organization row visible whenever a client-supplied role string says "global".
+
+### Tenant-bearing tables
+
+For a table with a direct `organizationId`, the first policy shape to validate is fail-closed and exact:
+
+```sql
+USING (
+  "organizationId" =
+    NULLIF(current_setting('app.current_organization_id', true), '')
+)
+WITH CHECK (
+  "organizationId" =
+    NULLIF(current_setting('app.current_organization_id', true), '')
+)
+```
+
+The actual policy must use the model's exact physical table/column names and preserve the intended write behavior. Apply both `ENABLE ROW LEVEL SECURITY` and `FORCE ROW LEVEL SECURITY` only after the runtime-role ownership and grant plan is proven. A missing/empty context must return no tenant rows and reject tenant writes.
+
+Composite tenant foreign keys remain necessary. RLS cannot replace referential integrity: child rows must not be able to point at a Student, Enrollment, TenantUser, Organization, Collection or other parent from a different tenant.
+
+### Purpose-bound identity and registration tables
+
+Do not force ordinary organization RLS onto tables that exist before an Organization does. Keep public registration email lookup, registration-ID challenge verification, verification-token redemption and throttling as separate narrow capabilities. The caller must not obtain an unbounded list of registered emails, tokens or challenges.
+
+### Global and maintenance control plane
+
+Global Admin operations must revalidate the active database-backed principal, exact session, current email and session version inside the same transaction that reads or changes control-plane data. Global Mobile operations additionally bind the exact GlobalMobileSession ID, admin ID/email/generation, revocation state and expiry. When a Global Admin intentionally accesses one tenant's data, lock the selected Organization and establish that exact organization context before querying tenant rows.
+
+Maintenance and worker paths need explicit purpose-bound capabilities, bounded target sets and auditable operations. A cron header or a UI flag is not a database principal.
+
+## 3. Important trust limitation of custom GUC context
+
+The current transaction-context foundation uses parameterized `set_config(..., true)`, reads the value back and passes the same Prisma transaction client to protected queries. This is valuable because:
+
+- the context is transaction-local and does not leak across pooled connections;
+- a missing context fails closed in the helpers and synthetic RLS probes;
+- session, organization and target-row checks can be locked in the same database transaction;
+- the existing disposable PostgreSQL suite tests organization A/B isolation, missing context and selected revocation locks.
+
+However, PostgreSQL custom GUCs are not intrinsically unforgeable. A database session with arbitrary SQL execution under the application runtime role can generally call `set_config` for a custom setting. Therefore, `app.current_organization_id` plus RLS should not be described as a cryptographic boundary against arbitrary SQL executed with stolen runtime credentials. It is an important defense against missing filters and unsafe query composition, but it must be combined with least-privilege grants and a trusted identity-to-context mechanism.
+
+Before claiming database-enforced isolation against a compromised SQL execution path, choose and test a trusted context issuer. Options to evaluate include a narrowly scoped database-owned capability verifier that accepts a short-lived signed principal/tenant capability, or a distinct database principal boundary where operationally feasible. Do not add a SECURITY DEFINER function that blindly trusts a caller-supplied organization ID. Any signing key or verifier secret must remain outside the database and outside ordinary query logs. The exact design must be threat-modelled before implementation; no such key or function is introduced by this document.
+
+## 4. Runtime and migration role plan
+
+The target runtime principal should be a dedicated login role with:
+
+- `NOSUPERUSER`, `NOBYPASSRLS`, `NOCREATEDB`, `NOCREATEROLE`, `NOREPLICATION` and `NOINHERIT`;
+- no ownership of application schemas, tenant tables, audit tables or RLS policies;
+- no membership in the migration-owner role and no ability to `SET ROLE` into an owner/bypass role;
+- only the exact `SELECT`, `INSERT`, `UPDATE`, `DELETE` and sequence privileges required by the application paths;
+- no `TRUNCATE`, schema/table `CREATE`, `ALTER`, `DROP`, `TRIGGER`, `REFERENCES` or grant-option privileges unless a reviewed control explicitly requires them.
+
+Keep migration ownership separate from the runtime login. The production migration operator must not be embedded in the Vercel runtime connection. Worker/backup roles should be separate purpose-bound principals rather than a shared BYPASSRLS credential. The audit table owner must be a non-login owner distinct from the runtime writer.
+
+The current Vercel secret values and actual production DB role identity have not been inspected. Do not infer role attributes or grants from environment-variable names or the presence of a connection string.
+
+## 5. Required table-by-table rollout matrix
+
+Before any Production RLS migration, complete a checked-in matrix for every model/table, including implicit many-to-many tables and raw-SQL-only tables. For each record:
+
+1. physical table and owning schema;
+2. tenant key and parent-ownership relationship;
+3. current PK/FK/composite FK/unique constraints and indexes;
+4. reads and writes from API handlers, Server Actions, mobile routes, raw SQL, callbacks, cron/workers, backup/restore and maintenance code;
+5. allowed principal/context (tenant, Global Admin, public registration, worker or maintenance);
+6. SELECT policy and write `USING`/`WITH CHECK` policy;
+7. runtime-role grants and table owner;
+8. positive and negative tests for two tenants, missing/stale context, wrong parent IDs, revoked/disabled principals and concurrent revocation.
+
+Do not guess policies for indirect child tables. Add a direct tenant key and composite foreign key where it produces a clearer, enforceable ownership relation; otherwise document and prove the exact parent-derived ownership path.
+
+## 6. Release gates
+
+1. Finish the source-level model, route, Server Action, job and raw-SQL inventory.
+2. Resolve the trusted-context mechanism and the role-ownership/grant model.
+3. Rehearse migrations from both an empty disposable database and a sanitized snapshot shaped like the current schema. Do not rewrite historical migrations to conceal migration-baseline gaps.
+4. Run the full RLS suite under the exact intended non-owner, non-superuser, NOBYPASSRLS runtime role. Confirm every denied operation returns no tenant data and no partial writes.
+5. Review connection pooling and transaction boundaries so each tenant query uses the same transaction client that established context.
+6. Only after a separate owner-approved release plan, inspect the actual Production branch/role read-only, verify backups and migration compatibility, and schedule Production RLS activation independently from application changes.
+
+**No Production RLS, FORCE RLS, grants, roles, migrations, data, secrets, Vercel environment or deployment were changed for this design.**
