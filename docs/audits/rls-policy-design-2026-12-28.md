@@ -92,3 +92,10 @@ RLS intent:
 Disposable PostgreSQL tests exercise exact-email lookup, candidate-list visibility, matching Global Admin actor inserts, mismatched actor rejection and no-context invisibility under FORCE RLS.
 
 Deployment order: apply the additive migration before deploying the application code. Keep BOOTSTRAP_SUPER_ADMIN_ENABLED at its current setting until a separate active database-backed administrator has signed in and verified the management page. Then an active database-backed administrator may use the explicit typed confirmation action. The application action does not mutate Vercel environment variables. Production revocation is gated on owner confirmation of replacement access and an approved release window; no Production action is part of this feature PR.
+
+
+## Bootstrap revocation marker privilege refinement (2026-12-28)
+
+The bootstrap marker read helper uses the transaction advisory lock to serialize the absent-row case, followed by a normal exact-email SELECT. It deliberately does not use SELECT FOR KEY SHARE, because that locking clause would require UPDATE privilege and undermine the intended read-only OTP capability. The append-only insert path remains available only through the authenticated Global Admin context; UPDATE, DELETE and TRUNCATE are not granted and are rejected by triggers.
+
+The disposable CI test also exercises the actual Prisma model: the canonical helper returns false before the synthetic marker is created and true afterward. A separate FORCE-RLS probe verifies OTP exact-email visibility, candidate registry visibility, actor-GUC-bound INSERT and no-context invisibility.
