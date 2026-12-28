@@ -122,7 +122,7 @@ async function playApi(accessToken, path, method = 'GET', body) {
 
 export function parseServiceAccountJson(serviceAccountJson) {
   if (typeof serviceAccountJson !== 'string' || serviceAccountJson.trim() === '') {
-    throw new Error('Missing GOOGLE_PLAY_SERVICE_ACCOUNT_JSON in the restricted CircleCI context.');
+    throw new Error('Missing GOOGLE_PLAY_SERVICE_ACCOUNT_JSON in the restricted, manually approved release-operator context.');
   }
   let serviceAccount;
   try {

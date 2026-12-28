@@ -35,7 +35,7 @@ test('fails closed on unsafe integer version codes', () => {
   assert.throws(() => collectVersionCodes({ bundles: [{ versionCode: '9007199254740992' }] }), /unsafe versionCode/);
 });
 
-test('parses a raw Google service-account JSON secret from CircleCI', () => {
+test('parses a raw Google service-account JSON secret for restricted manual release preflight', () => {
   const key = {
     type: 'service_account',
     client_email: 'clear-play-reader@example-project.iam.gserviceaccount.com',
