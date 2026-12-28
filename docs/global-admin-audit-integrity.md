@@ -39,3 +39,12 @@ No Production role/grant or archive configuration was changed.
 The new GlobalAdminBootstrapRevocation table has BEFORE UPDATE/DELETE and BEFORE TRUNCATE triggers. The disposable PostgreSQL test creates a synthetic active database-backed GlobalSuperAdmin actor, inserts a marker, and verifies all three mutation paths are rejected while the row remains unchanged. The actor foreign key uses ON DELETE RESTRICT.
 
 The marker is not a substitute for GlobalAdminAudit: both the permanent state and the reason-bearing audit event are inserted in one verified Global Admin transaction. A database owner/superuser can still disable/drop the triggers or rewrite the data. Runtime/migration-role separation and independent external archive remain necessary for stronger resistance.
+
+
+## 2026-12-28 — bootstrap revocation trigger validation
+
+The combined CLEAR feature branch now protects both GlobalAdminAudit and GlobalAdminBootstrapRevocation with database-level BEFORE UPDATE/DELETE row triggers and BEFORE TRUNCATE statement triggers. The required disposable-PostgreSQL release check passed on head 2b7918766faf5aa76fd24fce125c7afabf6d4e59, including the marker's append-only test. The bootstrap marker additionally has a restrictive FK to the active database-backed revoker and the reason/timestamp fields are recorded alongside the permanent target email.
+
+The revocation action writes the marker and GlobalAdminAudit event within the same authenticated Global Admin transaction. The current application runtime capability is intentionally limited to exact-email/candidate SELECT and actor-bound INSERT. There is no UPDATE/DELETE capability.
+
+The privileged-database threat boundary is unchanged: a table/schema owner or superuser can still alter/drop the function or triggers. The Production runtime principal, table ownership/grants and external archive destination remain unverified. Do not claim immutable protection against a privileged database compromise until those controls are implemented and independently tested.
