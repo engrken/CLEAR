@@ -108,3 +108,8 @@ These are read-only metadata checks. They must remain in a transaction verified 
 ## Safety boundary
 
 No CLEAR Neon branch/compute, Production database connection, SQL query, migration, DDL/DML, role/grant change, environment change, deployment, or financial-row mutation was performed in creating this inventory.
+
+
+## 2026-12-28 — bootstrap revocation model classification
+
+GlobalAdminBootstrapRevocation is platform-global authentication state, not tenant data. It stores only the normalized configured bootstrap email, the active database-backed revoker's GlobalSuperAdmin ID/email, a reason and timestamp. OTP exact-email reads and bounded identity-registry reads are distinct from the authenticated Global Admin insert capability. The marker is append-only at the database trigger boundary; the actor FK is restrictive. RLS design must permit only exact OTP email and candidate-registry SELECT, plus INSERT under the authenticated global-admin context; do not grant ordinary UPDATE/DELETE/TRUNCATE. The advisory lock key uses the normalized bootstrap email and serializes authentication checks against the marker insert.
