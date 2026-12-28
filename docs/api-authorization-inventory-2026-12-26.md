@@ -207,4 +207,9 @@ Expanded existing parity tests to track the changed Global Mobile route boundary
 - Overview privacy parity verifies dashboard financial summary reads receive the same tenant transaction.
 - Ledger precision/read parity verifies the legacy array endpoint passes the same transaction into the existing read model.
 
-All write endpoints remain outside this cross-tenant read helper; Global Mobile continues to be GET-only for dashboard/roster/activity/remittance inspection. The compatibility resolver remains present for external callers but is no longer used by these five tenant data routes. This is a source-contract update; it does not replace adversarial two-organization tests under the restricted production role.
+All write endpoints remain outside this cross-tenant read helper; Global Mobile continues to be GET-only for dashboard/roster/activity/remittance inspection. The previous compatibility resolver that returned an organization after its authorization transaction closed has been removed. All five tenant data routes must use the callback helper so future callers cannot silently split identity validation from the read. This is a source-contract update; it does not replace adversarial two-organization tests under the restricted production role.
+
+
+### Removal of the unscoped compatibility resolver (2026-12-28)
+
+After the five Global Mobile tenant-data routes were migrated, the legacy requireGlobalMobileTenant resolver had no remaining application callers. That resolver returned an Organization object after its admin/session transaction had closed, allowing a future caller to perform an out-of-transaction tenant read. The unused export has been removed. The transaction-bound withGlobalMobileTenantContext callback is now the only supported tenant-data boundary, and regression tests explicitly reject reintroducing the old resolver.
