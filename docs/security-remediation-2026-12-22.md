@@ -115,3 +115,10 @@ Implemented on the Draft #225 feature branch: a durable GlobalAdminBootstrapRevo
 The action is available only to an active database-backed Global Super Admin, never the bootstrap identity. It requires the exact configured bootstrap email, the phrase REVOKE BOOTSTRAP ADMIN and a 10–500 character reason. Marker creation and the security audit event are atomic. Every bootstrap OTP/session/privileged transaction check observes the durable marker under the same per-email advisory lock. The address remains reserved even if SUPER_ADMIN_EMAIL is later changed.
 
 The new migration must be applied before application deployment. The code leaves BOOTSTRAP_SUPER_ADMIN_ENABLED unchanged and does not revoke any live account. Production use remains gated on a verified replacement admin and a separately approved release/revocation operation.
+
+
+## Bootstrap revocation integrity and validation update (2026-12-28)
+
+The additive migration now creates the append-only marker table and BEFORE UPDATE/DELETE/TRUNCATE triggers. The actor FK to GlobalSuperAdmin is restrictive. The regular source acceptance test verifies the model, migration, action gates and UI. Required disposable PostgreSQL integration checks verify the real marker helper sees a newly inserted marker under the exact OTP scope, forced-RLS probe reads only exact/candidate emails, mismatched actor inserts fail, and marker UPDATE/DELETE/TRUNCATE are rejected.
+
+The migration must be applied before deploying this application code. The Production bootstrap identity has not been revoked, and BOOTSTRAP_SUPER_ADMIN_ENABLED has not been changed.
