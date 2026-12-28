@@ -232,3 +232,12 @@ The preview API smoke job was skipped by the workflow. This test evidence is fro
 PR #221's Global Admin OTP/session context changes are being integrated with the #224 public-registration and #225 Global Mobile contexts on `integration/clear-global-admin-mobile-otp-20261228`. The merge preserves all three separate unauthenticated/public/authenticated context types and exposes an in-transaction Global Admin principal validator for OTP token consumption, account activation and audit logging. It also retains the exact mobile-session and organization locks used by Global Mobile reads.
 
 The legacy Global Mobile resolver remains removed. This combined code has not yet passed its own CI; the validation runs for #221 and #226 are not substitutes. Keep the integration branch feature-only and revalidate the combined source before merging to any upstream branch.
+
+
+## Global Mobile and RLS follow-up — integrated OTP stack (2026-12-28)
+
+The combined #221/#224/#225 integration branch adds a main-targeted validation surface for the OTP email context, candidate-email identity registry, public registration email/challenge scopes, authenticated Global Admin principal and transaction-bound Global Mobile tenant reads. The old unscoped Global Mobile tenant resolver remains removed.
+
+The disposable PostgreSQL context test now exercises OTP email isolation and a bounded identity-registry candidate list under a synthetic no-login, non-owner, `NOSUPERUSER`, `NOBYPASSRLS`, `NOINHERIT`, no-membership role. The registry role has SELECT only. The exact same physical backend is reused across transactions and missing context must expose no rows; this remains synthetic CI evidence, not proof of production grants.
+
+The 38-model ownership inventory and API route list remain a starting point. The complete route-by-route Server Action, page-local action, raw SQL and worker review remains open. No production RLS policy, runtime role grant, or Neon production query was changed.
