@@ -48,3 +48,13 @@ This note replaces the original checklist that marked already-merged work as pen
 3. Verify a replacement Global Super Admin before scheduling the bootstrap kill-switch Production change.
 4. Reconcile Vercel runtime/environment settings and confirm the effective deployment block through the available operational evidence.
 5. Establish a successful, documented backup-restore rehearsal before claiming recovery readiness.
+
+
+## Update — Global Mobile tenant read transaction boundary (2026-12-28)
+
+- **PR #224 — public organization registration OTP transaction scope:** remains Draft, stacked on #213. Its recorded required automated checks passed; it does not enable Production RLS or change Production credentials/grants.
+- **PR #225 — Global Mobile tenant read scope:** a new Draft follow-up, stacked on #224. It revalidates/locks the Global Super Admin and exact Global Mobile session (admin ID, normalized email, session version, revocation and expiry) and resolves/locks the target Organization before running dashboard, roster, ledger, paginated ledger and pending-remittance reads in the same transaction-local organization context.
+- The paginated ledger read was also moved off the root Prisma client: tenant requests now use an organization-context transaction by default, while Global Mobile reuses the already authorized principal transaction. Organization ID and academic period filters remain in place.
+- The source changes preserve the existing read-only API response shapes and do not add Global Mobile write capabilities. Automated validation for the new follow-up is pending; do not treat source changes as released or Production acceptance.
+- The remaining route-by-route method/export inventory, full restricted-role two-organization runtime coverage, least-privilege grants and Production RLS migration remain open. This fix does not enable RLS.
+- No CLEAR Neon/Production database, migration, role/grant, environment/secret, Vercel deployment, financial write, production mobile session or live tenant record was accessed or changed.
