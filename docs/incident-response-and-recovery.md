@@ -84,3 +84,8 @@ Record timeline, exact recovery point, affected tenant scope, credential rotatio
 - SAGA account-wide session revocation migration rehearsal is now included in the existing Live Quiz PostgreSQL CI workflow and passed on disposable PostgreSQL. The comprehensive account-session/auth/tenant workflow remains manual-only and un-dispatched.
 - A successful isolated backup restore rehearsal has not yet been documented. Recovery readiness remains unproven until DB restore, R2 object restore, key/secret recovery and application rollback are rehearsed with synthetic data.
 - Cloudflare R2 bucket lifecycle/token scope/public access/versioning/retention remain unverified because no Cloudflare management connector is available in this workspace.
+
+
+## CLEAR Node runtime parity update — 2026-12-28
+
+The web production build and database-backed CI workflows now target Node 24, matching the Vercel Production runtime. Expo/mobile/EAS workflows intentionally remain on Node 22. The regular test inventory includes a regression check for the split. The change is source/CI only; no deployment was created and no Production runtime setting was changed.
