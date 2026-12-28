@@ -481,7 +481,8 @@ test('mobile dashboard financial calculations and companion reads share one orga
   assert.ok(financials.includes('getPeriodLedger(db, organizationId, ay, term)'));
   assert.ok(!financials.includes('prisma.collection.findMany'));
   const dashboard = data.slice(data.indexOf('export async function dashboardSummary'), data.indexOf('export async function remittanceDetail'));
-  assert.ok(dashboard.includes('withMobileOrganizationReadTransaction(org, transaction'));
+  assert.ok(dashboard.includes('withMobileOrganizationReadTransaction('));
+  assert.ok(dashboard.includes('    org, transaction,'));
   assert.ok(dashboard.includes('computeDepartmentFinancials(org.id, ay, term, tx)'));
   assert.ok(dashboard.includes('tx.onlineRemittance.findMany'));
   assert.ok(dashboard.includes('tx.collection.findMany'));
