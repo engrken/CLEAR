@@ -185,3 +185,13 @@ The shared dashboard, roster and legacy ledger readers now accept an optional, t
 Existing organization ID, academic year/term filters, cursor validation, read-only methods and response shapes are preserved. The pending-remittance endpoint now uses the same session-bound tenant transaction rather than opening a separate global-admin transaction after authorization.
 
 This is an application transaction/authorization hardening step and RLS-context plumbing only. It does not install or activate Production RLS, restrict the Production role, prove two-tenant isolation under the restricted role, or complete the full 73-route/26-Server-Action adversarial inventory. The follow-up is tracked in Draft PR #225; automated validation is pending.
+
+
+### Regression-test follow-up — shared dashboard wrapper shape (2026-12-28)
+
+The source-contract suite initially failed because the dashboard read helper call spans multiple lines:
+
+withMobileOrganizationReadTransaction(
+  org, transaction,
+
+The regression now asserts the shared helper invocation and the supplied org, transaction arguments independently, while also checking that the helper defaults ordinary mobile callers to withOrganizationContextTransaction(org.id, operation). This guards both the Global Mobile reuse path and the existing tenant mobile path without assuming source formatting.
