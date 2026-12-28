@@ -39,7 +39,7 @@ test("bootstrap revocation is durable and serialized with OTP, sessions and priv
   assert.match(migration, /ON DELETE RESTRICT/);
   assert.match(core, /pg_advisory_xact_lock\(hashtextextended\(\$1, 0\)\)/);
   assert.match(core, /clear:bootstrap-admin-revocation:/);
-  assert.match(core, /FROM "GlobalAdminBootstrapRevocation" WHERE "email" = \$1 /);
+  assert.match(core, /FROM "GlobalAdminBootstrapRevocation" WHERE "email" = \$1['"]/);
   assert.match(identity, /lockAndCheckBootstrapAdminRevocation\(tx, clean\)/);
   assert.match(identity, /lockAndCheckBootstrapAdminRevocation\(tx, email\)/);
   assert.match(identity, /globalAdminBootstrapRevocation\.findMany/);
