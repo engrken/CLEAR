@@ -2,8 +2,10 @@ import { handler, preflight, readJson, requireString, ApiFailure } from '@/lib/m
 import { verifySuperAdminOtp } from '@/lib/super-admin-otp';
 import { createGlobalMobileSession } from '@/lib/mobile/global-session';
 
+const MAX_REQUEST_BYTES = 2048;
+
 export const POST = handler(async (req: Request) => {
-  const body = await readJson<{ email: string; code: string }>(req);
+  const body = await readJson<{ email: string; code: string }>(req, MAX_REQUEST_BYTES);
   const email = requireString(body.email, 'Email', 254).toLowerCase();
   const code = requireString(body.code, 'Code', 12);
   if (!/^\d{6}$/.test(code)) {
