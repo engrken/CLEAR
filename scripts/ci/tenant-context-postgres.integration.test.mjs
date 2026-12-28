@@ -1005,3 +1005,191 @@ test('organization and officer FOR SHARE locks serialize tenant authorization re
     await lockPrisma.$disconnect();
   }
 });
+
+
+test('Global Mobile tenant reads require the exact live session and isolate the selected organization', {
+  skip: process.env.CI !== 'true'
+}, async () => {
+  assert.ok(process.env.DATABASE_URL, 'DATABASE_URL is required.');
+  const databaseUrl = new URL(process.env.DATABASE_URL);
+  assert.ok(['127.0.0.1', 'localhost'].includes(databaseUrl.hostname),
+    'Refusing Global Mobile tenant tests against a remote database.');
+  assert.equal(databaseUrl.pathname.slice(1), 'clear_ci');
+  databaseUrl.searchParams.set('connection_limit', '1');
+
+  const prisma = new PrismaClient({ datasources: { db: { url: databaseUrl.toString() } } });
+  const suffix = Math.random().toString(36).slice(2, 12);
+  const sessionTable = 'clear_global_mobile_session_' + suffix;
+  const organizationTable = 'clear_global_mobile_org_' + suffix;
+  const dataTable = 'clear_global_mobile_data_' + suffix;
+  const quoteIdentifier = value => '"' + value + '"';
+  const runTransaction = callback =>
+    prisma.$transaction(callback, { maxWait: 10_000, timeout: 15_000 });
+  const withGlobalAdmin = (adminId, operation) =>
+    withTransactionLocalGlobalAdminContext(runTransaction, adminId, operation);
+
+  try {
+    const existingRole = await prisma.$queryRawUnsafe(
+      'SELECT 1 FROM pg_roles WHERE rolname = $1',
+      'clear_tenant_context_runtime_test'
+    );
+    if (existingRole.length === 0) {
+      await prisma.$executeRawUnsafe(
+        'CREATE ROLE clear_tenant_context_runtime_test NOLOGIN NOSUPERUSER NOBYPASSRLS NOCREATEDB NOCREATEROLE NOREPLICATION NOINHERIT'
+      );
+    }
+    await prisma.$executeRawUnsafe(
+      'ALTER ROLE clear_tenant_context_runtime_test NOLOGIN NOSUPERUSER NOBYPASSRLS NOCREATEDB NOCREATEROLE NOREPLICATION NOINHERIT'
+    );
+
+    await prisma.$executeRawUnsafe(
+      `CREATE TABLE public.${quoteIdentifier(sessionTable)} (
+        session_id text PRIMARY KEY,
+        admin_id text NOT NULL,
+        admin_email text NOT NULL,
+        admin_version integer NOT NULL,
+        revoked_at timestamptz,
+        expires_at timestamptz NOT NULL
+      )`
+    );
+    await prisma.$executeRawUnsafe(
+      `CREATE TABLE public.${quoteIdentifier(organizationTable)} (
+        id text PRIMARY KEY,
+        subdomain text NOT NULL UNIQUE
+      )`
+    );
+    await prisma.$executeRawUnsafe(
+      `CREATE TABLE public.${quoteIdentifier(dataTable)} (
+        admin_id text NOT NULL,
+        organization_id text NOT NULL,
+        payload text NOT NULL
+      )`
+    );
+
+    await prisma.$executeRawUnsafe(
+      `INSERT INTO public.${quoteIdentifier(sessionTable)}
+        (session_id, admin_id, admin_email, admin_version, revoked_at, expires_at)
+       VALUES
+        ('mobile-a', 'global-a', 'admin-a@example.invalid', 7, NULL, CURRENT_TIMESTAMP + INTERVAL '1 hour'),
+        ('mobile-b', 'global-b', 'admin-b@example.invalid', 4, NULL, CURRENT_TIMESTAMP + INTERVAL '1 hour'),
+        ('mobile-revoked', 'global-a', 'admin-a@example.invalid', 7, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP + INTERVAL '1 hour'),
+        ('mobile-expired', 'global-a', 'admin-a@example.invalid', 7, NULL, CURRENT_TIMESTAMP - INTERVAL '1 second'),
+        ('mobile-old-version', 'global-a', 'admin-a@example.invalid', 6, NULL, CURRENT_TIMESTAMP + INTERVAL '1 hour')`
+    );
+    await prisma.$executeRawUnsafe(
+      `INSERT INTO public.${quoteIdentifier(organizationTable)} (id, subdomain)
+       VALUES ('org-a-id', 'org-a'), ('org-b-id', 'org-b')`
+    );
+    await prisma.$executeRawUnsafe(
+      `INSERT INTO public.${quoteIdentifier(dataTable)} (admin_id, organization_id, payload)
+       VALUES
+        ('global-a', 'org-a-id', 'A admin / A organization'),
+        ('global-a', 'org-b-id', 'A admin / B organization'),
+        ('global-b', 'org-a-id', 'B admin / A organization'),
+        ('global-b', 'org-b-id', 'B admin / B organization')`
+    );
+    await prisma.$executeRawUnsafe(
+      `GRANT SELECT ON public.${quoteIdentifier(dataTable)} TO clear_tenant_context_runtime_test`
+    );
+    await prisma.$executeRawUnsafe(
+      `ALTER TABLE public.${quoteIdentifier(dataTable)} ENABLE ROW LEVEL SECURITY`
+    );
+    await prisma.$executeRawUnsafe(
+      `ALTER TABLE public.${quoteIdentifier(dataTable)} FORCE ROW LEVEL SECURITY`
+    );
+    await prisma.$executeRawUnsafe(
+      `CREATE POLICY ${quoteIdentifier('clear_global_mobile_policy_' + suffix)}
+       ON public.${quoteIdentifier(dataTable)}
+       FOR SELECT
+       USING (
+         admin_id = NULLIF(current_setting('app.current_global_admin_id', true), '')
+         AND organization_id = NULLIF(current_setting('app.current_organization_id', true), '')
+       )`
+    );
+
+    async function readGlobalTenant({ adminId, email, version, sessionId, subdomain }) {
+      return withGlobalAdmin(adminId, async transaction => {
+        const sessions = await transaction.$queryRawUnsafe(
+          `SELECT session_id FROM public.${quoteIdentifier(sessionTable)}
+           WHERE session_id = $1
+             AND admin_id = $2
+             AND LOWER(admin_email) = $3
+             AND admin_version = $4
+             AND revoked_at IS NULL
+             AND expires_at > CURRENT_TIMESTAMP
+           FOR SHARE`,
+          sessionId, adminId, email.toLowerCase(), version
+        );
+        if (sessions.length !== 1) {
+          throw new Error('global mobile session is not active for this administrator generation');
+        }
+
+        const organizations = await transaction.$queryRawUnsafe(
+          `SELECT id FROM public.${quoteIdentifier(organizationTable)}
+           WHERE subdomain = $1
+           FOR SHARE`,
+          subdomain
+        );
+        if (organizations.length !== 1) {
+          throw new Error('requested organization is unavailable');
+        }
+
+        return withTransactionLocalTenantContext(
+          async callback => callback(transaction),
+          organizations[0].id,
+          TENANT_CONTEXT_SETTING_NAMES.organization,
+          async scopedTransaction => {
+            await scopedTransaction.$executeRawUnsafe(
+              'SET LOCAL ROLE clear_tenant_context_runtime_test'
+            );
+            return scopedTransaction.$queryRawUnsafe(
+              `SELECT payload FROM public.${quoteIdentifier(dataTable)} ORDER BY payload`
+            );
+          }
+        );
+      });
+    }
+
+    const organizationA = await readGlobalTenant({
+      adminId: 'global-a', email: 'ADMIN-A@example.invalid', version: 7,
+      sessionId: 'mobile-a', subdomain: 'org-a',
+    });
+    assert.deepEqual(organizationA.map(row => row.payload), ['A admin / A organization']);
+
+    // A Global Super Admin may deliberately inspect another tenant, but the
+    // requested Organization context still limits that response to one tenant.
+    const organizationB = await readGlobalTenant({
+      adminId: 'global-a', email: 'admin-a@example.invalid', version: 7,
+      sessionId: 'mobile-a', subdomain: 'org-b',
+    });
+    assert.deepEqual(organizationB.map(row => row.payload), ['A admin / B organization']);
+
+    for (const sessionId of ['mobile-b', 'mobile-revoked', 'mobile-expired', 'mobile-old-version']) {
+      await assert.rejects(
+        readGlobalTenant({
+          adminId: 'global-a', email: 'admin-a@example.invalid', version: 7,
+          sessionId, subdomain: 'org-a',
+        }),
+        /global mobile session is not active/
+      );
+    }
+    await assert.rejects(
+      readGlobalTenant({
+        adminId: 'global-a', email: 'admin-a@example.invalid', version: 7,
+        sessionId: 'mobile-a', subdomain: 'missing-org',
+      }),
+      /requested organization is unavailable/
+    );
+  } finally {
+    await prisma.$executeRawUnsafe(
+      `DROP TABLE IF EXISTS public.${quoteIdentifier(dataTable)}`
+    ).catch(() => {});
+    await prisma.$executeRawUnsafe(
+      `DROP TABLE IF EXISTS public.${quoteIdentifier(organizationTable)}`
+    ).catch(() => {});
+    await prisma.$executeRawUnsafe(
+      `DROP TABLE IF EXISTS public.${quoteIdentifier(sessionTable)}`
+    ).catch(() => {});
+    await prisma.$disconnect();
+  }
+});
