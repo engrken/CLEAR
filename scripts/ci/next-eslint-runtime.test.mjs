@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 
-const read = path => readFileSync(new URL('../' + path, import.meta.url), 'utf8');
+const read = path => readFileSync(new URL('../../' + path, import.meta.url), 'utf8');
 
 test('CLEAR Next.js and ESLint framework packages remain on the same reviewed release', () => {
   const pkg = JSON.parse(read('package.json'));
