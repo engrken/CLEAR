@@ -99,9 +99,11 @@ test('JIECEP officer path explicitly offers the separate global OTP sign-in', ()
 test('every mobile global tenant route separately revalidates global admin and allows GET only', () => {
   const guard = source('lib/mobile/global-tenant.ts');
   assert.match(guard, /requireGlobalMobileAdmin\(req\)/);
+  assert.match(guard, /withGlobalAdminMobileTenantContextTransaction/);
   for (const name of ['dashboard', 'students', 'ledger', 'remittances']) {
     const route = source(`app/api/mobile/global/orgs/[org]/${name}/route.ts`);
-    assert.match(route, /requireGlobalMobileTenant\(req, slug\)/);
+    assert.match(route, /withGlobalMobileTenantContext\(req, slug,/);
+    assert.doesNotMatch(route, /requireGlobalMobileTenant\(req, slug\)/);
     assert.match(route, /export const GET/);
     assert.doesNotMatch(route, /export const (?:POST|PUT|PATCH|DELETE)/);
   }
