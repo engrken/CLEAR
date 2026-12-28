@@ -106,3 +106,12 @@ The final forced-RLS CI probe explicitly verifies the synthetic runtime role is 
 All required release/security contexts passed, including web Next.js production build plus lint, mobile TypeScript plus lint, financial concurrency, Student Clearance isolated runtime, Prisma migration rehearsal, receipt sequence, append-only audit trigger, Android v1.5 contracts, live-viewer preflight, Dependency Security and time checks. Preview API smoke was skipped.
 
 The active main ruleset requires GitHub Actions contexts clear-web, clear-mobile, authenticated-actions, audit, migrate and sequence. A stale CircleCI starter status is not required. The ruleset has zero required approvals and privileged bypass actors; owner should identify each integration/bypass actor and review whether approval/code-owner review should be required. No ruleset/bypass setting was changed.
+
+
+## Phase 1 — CLEAR bootstrap administrator revocation (2026-12-28)
+
+Implemented on the Draft #225 feature branch: a durable GlobalAdminBootstrapRevocation marker, additive migration, shared advisory lock, exact-email/candidate-set access, one-way administrator action and a typed confirmation panel.
+
+The action is available only to an active database-backed Global Super Admin, never the bootstrap identity. It requires the exact configured bootstrap email, the phrase REVOKE BOOTSTRAP ADMIN and a 10–500 character reason. Marker creation and the security audit event are atomic. Every bootstrap OTP/session/privileged transaction check observes the durable marker under the same per-email advisory lock. The address remains reserved even if SUPER_ADMIN_EMAIL is later changed.
+
+The new migration must be applied before application deployment. The code leaves BOOTSTRAP_SUPER_ADMIN_ENABLED unchanged and does not revoke any live account. Production use remains gated on a verified replacement admin and a separately approved release/revocation operation.
