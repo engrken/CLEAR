@@ -474,12 +474,14 @@ test('mobile dashboard financial calculations and companion reads share one orga
   const { readFileSync } = await import('node:fs');
   const financials = readFileSync(new URL('../../lib/financials.ts', import.meta.url), 'utf8');
   const data = readFileSync(new URL('../../lib/mobile/data.ts', import.meta.url), 'utf8');
+  const readContext = data.slice(data.indexOf('function withMobileOrganizationReadTransaction'), data.indexOf('/** Public lookups'));
+  assert.ok(readContext.includes('withOrganizationContextTransaction(org.id, operation)'));
   assert.ok(financials.includes('db: Prisma.TransactionClient = prisma'));
   assert.ok(financials.includes('db.collection.findMany'));
   assert.ok(financials.includes('getPeriodLedger(db, organizationId, ay, term)'));
   assert.ok(!financials.includes('prisma.collection.findMany'));
   const dashboard = data.slice(data.indexOf('export async function dashboardSummary'), data.indexOf('export async function remittanceDetail'));
-  assert.ok(dashboard.includes('withOrganizationContextTransaction'));
+  assert.ok(dashboard.includes('withMobileOrganizationReadTransaction(org, transaction'));
   assert.ok(dashboard.includes('computeDepartmentFinancials(org.id, ay, term, tx)'));
   assert.ok(dashboard.includes('tx.onlineRemittance.findMany'));
   assert.ok(dashboard.includes('tx.collection.findMany'));
@@ -1177,6 +1179,7 @@ test('CLEAR Global Mobile sessions use only token-hash bootstrap and global-cont
   const { readFileSync } = await import('node:fs');
   const session = readFileSync(new URL('../../lib/mobile/global-session.ts', import.meta.url), 'utf8');
   const tenant = readFileSync(new URL('../../lib/mobile/global-tenant.ts', import.meta.url), 'utf8');
+  const tenantContext = readFileSync(new URL('../../lib/tenant-context.ts', import.meta.url), 'utf8');
   const route = readFileSync(new URL('../../app/api/mobile/global/auth/session/route.ts', import.meta.url), 'utf8');
   assert.ok(session.includes('prisma.globalMobileSession.findUnique({'));
   assert.ok(session.includes('where: { tokenHash: hashToken(token) }'));
@@ -1187,7 +1190,13 @@ test('CLEAR Global Mobile sessions use only token-hash bootstrap and global-cont
   assert.ok(!session.includes('verifyGlobalAdminSession'));
   assert.ok(!session.includes('prisma.globalMobileSession.create'));
   assert.ok(!session.includes('prisma.globalMobileSession.update'));
-  assert.ok(tenant.includes('withGlobalAdminContextTransaction'));
+  assert.ok(tenant.includes('withGlobalAdminMobileTenantContextTransaction'));
+  assert.ok(tenantContext.includes('withGlobalAdminMobileTenantContextTransaction'));
+  assert.ok(tenantContext.includes('withGlobalAdminContextTransaction(principal, async transaction'));
+  assert.ok(tenantContext.includes('FROM \"GlobalMobileSession\"'));
+  assert.ok(tenantContext.includes('\"revokedAt\" IS NULL'));
+  assert.ok(tenantContext.includes('\"expiresAt\" > CURRENT_TIMESTAMP'));
+  assert.ok(tenantContext.includes('withTransactionLocalTenantContext'));
   assert.ok(!tenant.includes('prisma.'));
   assert.ok(route.includes('revokeGlobalMobileSession(session.id,'));
 });
@@ -1205,8 +1214,8 @@ test('CLEAR Global Mobile maintenance and cross-tenant read APIs use explicit gl
   assert.ok(overview.includes('withGlobalAdminContextTransaction(principal'));
   assert.ok(overview.includes('tx.organization.findMany'));
   assert.ok(!overview.includes('prisma.'));
-  assert.ok(remittances.includes('withGlobalAdminContextTransaction('));
-  assert.ok(remittances.includes('tx.onlineRemittance.findMany'));
+  assert.ok(remittances.includes('withGlobalMobileTenantContext(req, slug'));
+  assert.ok(remittances.includes('transaction.onlineRemittance.findMany'));
   assert.ok(!remittances.includes('prisma.'));
 });
 
