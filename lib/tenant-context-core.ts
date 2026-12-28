@@ -38,7 +38,7 @@ export async function lockAndCheckBootstrapAdminRevocation<Tx extends TenantCont
   }
 
   await transaction.$queryRawUnsafe(
-    "SELECT pg_advisory_xact_lock(hashtextextended($1, 0))",
+    "SELECT true AS locked FROM (SELECT pg_advisory_xact_lock(hashtextextended($1, 0))) AS bootstrap_revocation_lock",
     "clear:bootstrap-admin-revocation:" + normalizedEmail
   );
   const rows = await transaction.$queryRawUnsafe<Array<{ email: string }>>(
