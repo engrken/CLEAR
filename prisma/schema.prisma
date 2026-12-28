@@ -556,6 +556,7 @@ model GlobalSuperAdmin {
   lastLoginAt         DateTime? @db.Timestamptz(3)
   createdAt           DateTime  @default(now()) @db.Timestamptz(3)
   updatedAt           DateTime  @default(now()) @updatedAt @db.Timestamptz(3)
+  bootstrapRevocationsCreated GlobalAdminBootstrapRevocation[] @relation("BootstrapRevocationActor")
   @@index([status])
 }
 
@@ -568,6 +569,17 @@ model GlobalAdminAudit {
   createdAt   DateTime @default(now()) @db.Timestamptz(3)
   @@index([createdAt])
   @@index([targetEmail, createdAt])
+}
+
+model GlobalAdminBootstrapRevocation {
+  email         String          @id
+  revokedById   String
+  revokedByEmail String
+  reason        String          @db.VarChar(500)
+  revokedAt     DateTime        @default(now()) @db.Timestamptz(3)
+  revokedBy     GlobalSuperAdmin @relation("BootstrapRevocationActor", fields: [revokedById], references: [id], onDelete: Restrict, onUpdate: Cascade)
+
+  @@index([revokedAt])
 }
 
 /// Revocable global-superadmin bearer sessions. They are deliberately separate
