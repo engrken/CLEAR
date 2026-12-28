@@ -21,11 +21,11 @@ The list is a limited explanation of **existing** live records, not a transactio
 6. Strict integer centavo conversion for displayed payable amounts; do not round arbitrary subcent data or “fix” stored source data.
 
 ## Rollout and acceptance
-No Prisma schema change, migration, backfill, receipt/penalty mutation, or Android binary. The API is additive: the published Android clients ignore `holdReasons`. Native rendering, native privacy notice updates and app background clearing are being prepared **in a separate stacked PR** for the next signed and approved Play release. Do not merge/deploy to production until complete CI, real tenant/role negative UAT and explicit owner approval.
+No Prisma schema change, migration, backfill, receipt/penalty mutation, or Android binary. The API is additive: the published Android clients ignore `holdReasons`. Native rendering, native privacy notice updates and app background clearing are being prepared **in a separate stacked PR** for the next signed and approved Play release. Do not merge/deploy to production until consolidated GitHub Actions validation, real tenant/role negative UAT and explicit owner approval.
 
 ### Verification checklist
 - [ ] Node helper tests for amount fidelity, unsafe input and advance-vs-payable distinction.
-- [ ] CircleCI web, mobile, financial-security and Vercel Preview (Next build) green.
+- [ ] Consolidated GitHub Actions web, mobile and financial-security checks green after the current source-update cycle; CircleCI is retired and must not be used.
 - [ ] Real authorized staging student: cleared, hold with multiple item types, unenrolled, active/historical penalties and collectibles, voided receipt restoring a hold.
 - [ ] Real authenticated student OTP valid/expired/replayed/cross-tenant/cross-term/non-owner sessions. All unauthenticated detail queries denied; no student-data enumeration.
 - [ ] Officers retain original authorized lookup; no `holdReasons` in signed QR verifier or public pages.

@@ -18,14 +18,14 @@ CLEAR currently keeps Vercel automatic Git deployments disabled in the committed
 
 Vercel documents `git.deploymentEnabled: false` as disabling automatic deployments for all branches. This is deliberately stricter than allowing `main` and `preview`: the project is not to generate routine preview or production deployments from Git pushes or pull requests.
 
-Production changes remain an explicitly reviewed release operation. Do not add Vercel CLI deploy/promote commands, direct deployment API calls, or Vercel credentials to ordinary GitHub Actions or CircleCI jobs. A manual deployment or promotion is a separate release authorization and is not granted by this repository setting.
+Production changes remain an explicitly reviewed release operation. Do not add Vercel CLI deploy/promote commands, direct deployment API calls, or Vercel credentials to ordinary GitHub Actions jobs. A manual deployment or promotion is a separate release authorization and is not granted by this repository setting.
 
 ## Regression enforcement
 
 `scripts/ci/vercel-git-deployment-block.test.mjs` is included in `npm run test:security`, which is run by the production build and release checks. It verifies:
 
 - `vercel.json.git.deploymentEnabled` remains the literal boolean `false`.
-- Checked-in GitHub Actions and CircleCI configuration do not invoke Vercel CLI deployment/promotion or a direct Vercel deployment API action.
+- Checked-in GitHub Actions workflows do not invoke Vercel CLI deployment/promotion or a direct Vercel deployment API action.
 
 This source check protects the repository contract. The Vercel API project response does not expose the effective Git integration toggle, so that control is not claimed to have been independently read back through the project-settings API.
 

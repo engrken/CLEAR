@@ -1,113 +1,27 @@
-# CLEAR Android — automated Google Play Internal Testing release
+# CLEAR Android release process — paused
 
-**Normal installation path:** Google Play Store only. Do not sideload APK files, install Expo Go, or use a development client.
+**Status as of 2026-12-28: PAUSED.** CircleCI has been retired from this repository until further notice. Do not dispatch, rerun, or rely on any CircleCI workflow. Android build, signing, submission and store release operations are also paused while the current security-development updates are being completed.
 
-The v1.6.0 Play Internal release is designed as a single tag-triggered pipeline:
+## Current release boundary
 
-1. A release tag is pushed to the exact current main commit.
-2. CircleCI runs the web, mobile, financial-security and student-auth-security validation jobs.
-3. The release job reads the EAS production remote version counter, compares it with the current live Google Play versionCode 17 confirmed by the developer, computes a minimum next code, checks that no production AAB already exists for this source commit, and runs the static v1.6 release gate. It does not call Google Play APIs or require Play Console access.
-4. CircleCI dispatches the EAS workflow for the exact tested commit.
-5. Expo builds a signed Android App Bundle (AAB).
-6. The EAS submit job downloads and verifies the exact AAB's metadata and its upload certificate.
-7. Only after both verifiers pass, Expo Submit uploads that exact AAB to Google Play **Internal Testing**.
+- Normal installation remains Google Play Store only. Do not sideload APK files or install Expo Go/development clients.
+- Do not create or retag `clear-v1.6.0`, invoke the EAS release workflow, start an APK/AAB build, or submit anything to Google Play during this pause.
+- The EAS workflow is retained as a **manual-only, disabled-by-process** release artifact. It is not triggered by branch pushes, pull requests or Git tags.
+- No v1.6.0 production AAB has been built or submitted according to the last recorded release status. Reconfirm actual Play/EAS state before any future release.
+- The last documented Play versionCode baseline was 17 and an earlier read-only APK used code 18 without being uploaded. Treat both as historical records, not as a current release authorization or substitute for checking the current EAS/Play counters at release time.
 
-Ordinary branch pushes and pull requests do not build or upload Android releases. The tag is the release action. Public Production publication is not part of this workflow and remains a separate future decision.
+## Re-enable requirements
 
-## Release identity and safety boundary
+The owner must first confirm that all planned security-development updates are complete. Only then:
 
-- Repository: engrken/CLEAR; only the current main commit is eligible.
-- Current release tag: clear-v1.6.0.
-- Expo project: @rupert2133s-team/clear-mobile.
-- EAS project ID: cfbb6ff9-bf5b-4776-9ec6-0def41a11cb1.
-- Android package: com.rupertbulquerin.clear.
-- App version: 1.6.0.
-- Build profile: production.
-- Artifact: store-distributed signed AAB.
-- Production API: https://clearsys.vercel.app/api/mobile.
-- Play destination: internal track using play-internal submission profile (releaseStatus: completed).
+1. Run the consolidated GitHub Actions validation on the final reviewed source commit. CircleCI is not part of the validation or release path.
+2. Review and resolve all required GitHub Actions checks, including web, mobile, financial, tenant-isolation, migration and security checks applicable to the release.
+3. Verify the exact current Production API, package/version metadata, current Google Play versionCode, EAS remote version counter, duplicate-build history and approved upload-certificate fingerprint.
+4. Reconfirm all mobile write capabilities remain server-authorized and cash-sensitive writes remain disabled.
+5. Obtain a separate explicit release approval before any EAS build or Google Play submission. Use only the Internal Testing track unless a distinct future Production release is approved.
 
-The production build profile remains pinned to the production API. Student roster writes are still independently server-authorized and tenant-scoped. Payment, remittance and generic mobile business writes remain hard-disabled. This pipeline cannot publish to the public Production track.
+## Credential and data safety
 
-## Credentials — no Google Play Console access required
+Keep Expo and Google Play credentials in their existing provider-managed secret stores. Never copy private keys into the repository, chat, issue comments or build logs. Do not use Production financial data for QA. Use synthetic isolated test data and preserve the existing read-only finance boundary.
 
-The restricted CircleCI context `clear-eas-release` only needs the existing `EXPO_TOKEN`.
-
-The Expo Android app already has its Google Play service-account credential configured for Expo Submit. Expo uses that stored credential to upload the signed AAB to the Internal Testing track. CircleCI does not need a separate Google Cloud service-account key or Android Publisher API credential.
-
-**Do not create a Google Cloud key or seek Google Play Console access for this release path.** Keep the existing Expo submission credential unchanged. Never add private keys to GitHub, CircleCI as source files, or ChatGPT.
-
-## Upload certificate verification
-
-The approved Google Play **Upload key certificate** SHA-256 fingerprint is stored in mobile/android-upload-certificate.sha256:
-
-C7:16:9C:09:29:34:8A:37:71:A9:61:31:5F:EC:28:86:7C:8A:2D:B4:F1:25:8D:C1:DB:2C:F8:B2:3F:41:C1:A5
-
-The fingerprint is a public certificate identifier, not a private key. Before submission, the EAS workflow downloads the exact AAB and verifies its signature block and certificate fingerprint against this value. The Google Play App Signing certificate is different; compare against the **Upload key certificate**, not the App Signing certificate.
-
-Do not rotate or regenerate the EAS keystore as part of an ordinary release. If the downloaded AAB certificate does not match, the pipeline stops before submission.
-
-## Version-code and duplicate-build checks
-
-The current live Google Play version for CLEAR is **versionCode 17**. The developer has confirmed this current Play Console value. CircleCI does not have direct Play Console read access, so versionCode 17 is carried into the workflow as the explicit live baseline supplied at release handoff.
-
-For every tagged release, CircleCI:
-
-1. Queries the EAS production profile's remote Android versionCode using the existing `EXPO_TOKEN`.
-2. Stops if the EAS remote counter is below the current live Play versionCode 17; it never lowers or resets the counter automatically.
-3. Computes the minimum acceptable AAB versionCode as `max(EAS remote versionCode, 17) + 1`.
-4. Queries EAS for Android production/store builds with the exact release commit SHA. If a build is already queued, running or finished for the tag's source commit, the pipeline stops instead of creating a duplicate AAB.
-5. Queries the recent history of the exact EAS release workflow, opens each run's full details, and blocks if any earlier run references the same source SHA. CircleCI serializes release-dispatch jobs so a repeated tag event cannot race the first EAS dispatch.
-6. Validates the EAS workflow configuration before dispatching it from the mobile project directory.
-7. EAS builds with the production profile's `autoIncrement: true`; the pre-submit verifier confirms the actual AAB versionCode meets the computed minimum and the upload-certificate fingerprint matches the previously approved certificate.
-
-The earlier read-only APK build used versionCode 18 but was not uploaded to Google Play. It does not change the live Play baseline. The production EAS remote counter is queried separately; if it is 18, the next AAB must be at least 19.
-
-The Play baseline of 17 is the current value confirmed by the developer for this release handoff. Because the workflow cannot query Play Console directly, a separate Play upload made after that confirmation but before the AAB submission would require the EAS remote version counter to be reconciled before retrying. Google Play remains authoritative and will reject a duplicate or lower versionCode; this workflow cannot overwrite an existing release or publish to the public Production track.
-
-## Running the release — browser only
-
-No local workstation, terminal, PowerShell, or Git clone is required.
-
-1. Open the GitHub repository's [New release page](https://github.com/engrken/CLEAR/releases/new).
-2. Set the target to `main`.
-3. Create the tag `clear-v1.6.0` and publish the release.
-4. CircleCI should start from the tag push. Confirm that the tag-triggered pipeline appears and that all four validation jobs pass before the EAS release-dispatch job proceeds.
-
-Do not create the tag until this automation PR is merged and the tag does not already exist. Do not delete or recreate a tag to retry a failed pipeline. Inspect the CircleCI and EAS run/build/submission history first; the duplicate-build guards intentionally stop a second build for the same source SHA.
-
-## Failure handling
-
-- If any CircleCI test fails, no EAS build is dispatched.
-- If EXPO_TOKEN is missing or cannot read the EAS production version counter, the release fails before an AAB build.
-- If the EAS production counter is below the current live Play versionCode 17, the release is blocked. Do not lower it.
-- If another Play upload occurs after versionCode 17 was confirmed and Google Play rejects the submitted AAB as already used or too low, do not retry blindly. The EAS counter must be reconciled against the newly current Play version.
-- If a production/store EAS build already exists for the same tagged commit, the pipeline stops to prevent an accidental duplicate build or upload. Inspect the existing EAS build and submission before any retry.
-- If the AAB metadata is wrong, the version code is not new, the source SHA differs, the downloaded file is not an AAB, or the upload certificate does not match, the EAS submit hook fails and does not upload the bundle.
-- If Google Play rejects an upload or processing, inspect the exact Expo/Play error before any retry. Do not change the signing key or increment counters speculatively.
-
-## After Google Play accepts the release
-
-1. In Google Play Console, open Testing → Internal testing and ensure the intended tester Google accounts are listed.
-2. Open the Internal Testing opt-in link with the same Google account used on the Android phone and join the test.
-3. Install or update CLEAR from the Google Play Store.
-4. Verify versionName 1.6.0 and the newly assigned versionCode.
-5. Complete the normal authentication/OTP, role/tenant isolation, biometric lock, roster authorization, read-only finance, navigation and offline/error UAT checks using approved test records.
-
-Google Play may take time to process a submitted release. Once the internal release is available, installation and updates are through Google Play only.
-
-## Public Production remains separate
-
-Internal Testing is not public Production. This workflow only uses the play-internal submission profile and the internal track. Keep submit.production.android.releaseStatus at draft. A future public rollout requires completed Play-installed UAT, a reviewed release candidate and separate explicit approval.
-
-## Related implementation
-
-- CircleCI tag trigger and version reconciliation: .circleci/config.yml
-- Static v1.6.0 release safety gate: scripts/ci/android-v16-release-gate.mjs
-- EAS build and automatic Internal submission: .eas/workflows/clear-v16-play-internal-aab.yml
-- AAB metadata verifier: scripts/verify-android-play-aab.mjs
-- AAB Upload key certificate verifier: scripts/verify-android-upload-certificate.mjs
-- Approved public Upload key fingerprint: android-upload-certificate.sha256
-- EAS build and Play submit profiles: eas.json
-
-**Release rule:** one approved release tag runs CI → EAS remote-version check against the developer-confirmed live Play versionCode 17 → signed AAB build → AAB metadata and Upload-key verification → Google Play Internal Testing submission using the existing Expo credential. No Google Play Console login is required for the developer. Public Production publishing is never automatic.
+No EAS build, submission, deployment or Production database operation is authorized by this document.

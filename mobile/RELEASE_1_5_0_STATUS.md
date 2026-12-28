@@ -29,7 +29,7 @@
 
 - **P1 implemented in source:** Tenant Administrator native officer create/edit, role and custom module permissions, with canonical server-issued role presets, exact tenant/administrator guard, own-account and protected Global Administrator exclusions, active-admin retention, optimistic update version, serializable transaction, uniqueness validation, audit and mobile-session revocation. Separate server opt-in `MOBILE_TENANT_USER_MANAGE_WRITES_ENABLED=true` *also requires* existing `MOBILE_TENANT_USER_WRITES_ENABLED=true`; both remain OFF on Production.
 - **P2 implemented in source:** Native, tab-collectibles-permissioned, paginated current-period Collectibles summary using canonical web assessments and exact centavos. Student identity markers are removed from summary status. Assessment changes, payments and reconciliation remain web-only.
-- **P3 verified at code SHA `6cbcda95ce5483f48e4825104ffd344ff21c86ed`:** all four CircleCI jobs (web/mobile/financial-security/student-auth) passed; GitHub Android v1.5 security contracts, Expo typecheck and lint passed. New synthetic authenticated HTTP tests verify officer create/edit cross-tenant exclusion, stale edit rejection, session revocation, auditable financial non-mutation and Collectibles pagination/privacy.
+- **P3 verified at code SHA `6cbcda95ce5483f48e4825104ffd344ff21c86ed`:** the historical web/mobile/financial-security/student-auth CI jobs passed before CircleCI was retired on 2026-12-28; these results are not a current validation of later source changes. New synthetic authenticated HTTP tests verify officer create/edit cross-tenant exclusion, stale edit rejection, session revocation, auditable financial non-mutation and Collectibles pagination/privacy.
 - **Remaining:** Clearance administration, full tenant settings/maintenance, non-cash report submission, comprehensive financial reports, fund realignment review, global-tenant native parity and other web-only modules. Full device biometrics/UAT, approved server rollout, APK and AAB remain pending.
 - **Infrastructure:** Vercel Preview deployment is blocked by provider build-rate limits, not by a confirmed application regression. No Neon Production writes, finance-posting enablement or deployment performed.
 
@@ -130,7 +130,7 @@ Updated 2026-11-02. This document tracks **draft PR #132**, not deployed behavio
 - [x] Manila accounting date derived from server; retries use the already-issued receipt's original date.
 - [x] Package standard rate derived from all category package items, not one item.
 - [x] Invalid/overpayment/retry-conflict API responses; Android cannot author an official receipt number.
-- [x] Web, mobile, student-auth and established financial-security CI baseline passed as of CircleCI #332.
+- [x] Web, mobile, student-auth and established financial-security CI baseline passed in the historical CI baseline #332, before CircleCI retirement.
 - [x] Real isolated CI test: default Android financial POST returns 403 for a valid officer without changing monetary records.
 
 ## Updated isolated CI acceptance

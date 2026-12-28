@@ -4,13 +4,12 @@
 
 Repository: engrken/CLEAR (public)
 Target: default branch (main), existing ruleset ID 25928765
-Original ruleset: CircleCI; required checks were EMPTY before this change.
+Historical note: the original ruleset was named for a retired external CI provider; the active policy now requires GitHub Actions checks only.
 Verified on recent CLEAR pull requests: clear-web, clear-mobile, authenticated-actions, audit, migrate, sequence. All come from GitHub Actions, app integration ID 15368.
 
 The script keeps existing branch deletion protection, non-fast-forward protection,
 existing pull-request settings and current bypass actors. It only renames the
-ruleset and requires the six Github Actions checks. The previous CircleCI web
-check is not included because its status has been failing.
+ruleset and requires the six Github Actions checks. No external CI-provider status context is included.
 
 Important: the connected GitHub App does not have Administration (write)
 permission, so merely merging this file does NOT apply the GitHub settings.
@@ -66,7 +65,7 @@ will receive a permissions error. Do not paste access tokens in ChatGPT or commi
   UI, and use the locally saved JSON backup to recover original settings.
 - Missing check: confirm the job still runs on every pull request, and that the
   actual check run provider is github-actions before requiring it.
-- CLI blocked: use Settings > Rules > Rulesets > existing CircleCI ruleset >
+- CLI blocked: use Settings > Rules > Rulesets > existing main-branch ruleset >
   Require status checks to pass, and select the six exact check names above.
   Preserve deletion/force-push restrictions and save.
 

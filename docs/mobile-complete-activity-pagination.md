@@ -19,6 +19,6 @@ The first page loads 50 rows; **Load older Activity** requests subsequent bounde
 - Existing dashboard requests remain limited and lightweight. No bulk load on initial login, no private-data offline cache, no Play signing or deployment, no production finance DB writes.
 
 ## Release gates
-1. All required CircleCI web/mobile/financial-security jobs; isolated PG HTTP integration with 555 synthetic records across periods, 50-row pages, same-timestamp ties, invalid cursor, cross-tenant/role negatives, 422 tests inherited from PR #101.
+1. After all source updates are complete, run the consolidated GitHub Actions web/mobile/financial-security workflows and isolated PostgreSQL HTTP integration with 555 synthetic records across periods, 50-row pages, same-timestamp ties, invalid cursor, cross-tenant/role negatives and 422 cases. CircleCI is retired and must not be used.
 2. Verify account/tenant switching, Refresh, Load older, search/filter, zero-void state and history completeness on physical Play Internal Testing device.
 3. Merge PR #101 first, then rebase/retarget this stacked PR to `main`. Include Android UI only with the **single future consolidated Android AAB** after PR #96 source release reconciliation and owner acceptance.
