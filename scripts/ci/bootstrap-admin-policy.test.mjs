@@ -82,7 +82,7 @@ test("disabled bootstrap identity remains reserved and cannot fall back to tenan
   const permissions = source("lib/permissions.ts");
   const adminActions = source("app/dashboard/provisions/super-admin-actions.ts");
 
-  assert.match(identity, /if \(isConfiguredBootstrapAdminEmail\(clean\)\)\s*\{\s*if \(!isSuperAdminEmail\(clean\)\) return null/);
+  assert.match(identity, /if \(isConfiguredBootstrapAdminEmail\(clean\)\)\s*\{\s*if \(!isSuperAdminEmail\(clean\) \|\| await lockAndCheckBootstrapAdminRevocation\(tx, clean\)\) return null/);
   assert.match(identity, /const reserved = new Set\(emails\.filter\(isConfiguredBootstrapAdminEmail\)\)/);
   assert.match(identity, /return \(await findReservedGlobalAdminEmails\(\[clean\]\)\)\.has\(clean\)/);
   assert.match(permissions, /isReservedGlobalAdminEmail\(email\)\) && !isSuper/);
