@@ -32,3 +32,10 @@ The append-only row/statement triggers passed again on the combined #228 validat
 Before Production use, verify from an authorized read-only posture that the actual Vercel runtime database role does not own GlobalAdminAudit, cannot ALTER/DROP it, and has no UPDATE/DELETE/TRUNCATE privileges. Use a separate migration owner for DDL. Then design an independent immutable archive/retention destination under a separate security account with delivery-failure alerts and periodic reconciliation. The current implementation is not a cryptographic hash chain and does not provide an external immutable archive.
 
 No Production role/grant or archive configuration was changed.
+
+
+## 2026-12-28 — bootstrap revocation marker integrity
+
+The new GlobalAdminBootstrapRevocation table has BEFORE UPDATE/DELETE and BEFORE TRUNCATE triggers. The disposable PostgreSQL test creates a synthetic active database-backed GlobalSuperAdmin actor, inserts a marker, and verifies all three mutation paths are rejected while the row remains unchanged. The actor foreign key uses ON DELETE RESTRICT.
+
+The marker is not a substitute for GlobalAdminAudit: both the permanent state and the reason-bearing audit event are inserted in one verified Global Admin transaction. A database owner/superuser can still disable/drop the triggers or rewrite the data. Runtime/migration-role separation and independent external archive remain necessary for stronger resistance.
