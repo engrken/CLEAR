@@ -95,3 +95,14 @@ The previous child-branch checks remain useful but do not certify this combined 
 - The combined #221/#224/#225 stack includes new disposable PostgreSQL RLS probes for Global Admin OTP email scope and the bounded identity-registry scope. The synthetic role is explicitly non-owner, no-login, no-superuser, no-BYPASSRLS, no role creation, no inheritance and no memberships.
 - Production RLS is still not enabled. Verify the actual Vercel runtime principal and its effective privileges before planning any Production role/grant migration. The Global Admin bootstrap kill switch remains default-on until a replacement DB-backed administrator is verified; do not flip it early.
 - The CI branch is currently being revalidated after these final workflow/RLS-test changes; previous passing results at an earlier head do not certify this latest head.
+
+
+## Final integrated validation — Global Admin OTP + tenant RLS contexts (2026-12-28)
+
+The integration branch integration/clear-global-admin-mobile-otp-20261228 combines the former PR #221 Global Admin OTP/session work, PR #224 public-registration contexts and PR #225 Global Mobile transaction-bound reads. Main-targeted Draft validation PR #228 passed the required GitHub Actions contexts on source/test head 15f3dcdfa3987ad3570d340b19834da5244ef0ff.
+
+The final forced-RLS CI probe explicitly verifies the synthetic runtime role is not an owner/superuser/BYPASSRLS role and has no inherited membership. It tests organization, public-registration ID/email/challenge, exact Global Admin OTP email, bounded candidate-email identity registry, authenticated Global Admin, Global Mobile, organization-group and worker scopes. The exact email and identity-registry RLS tests pass with transaction-local GUC cleanup on a reused backend. The identity registry can SELECT only and is bounded to 1..100 normalized candidates.
+
+All required release/security contexts passed, including web Next.js production build plus lint, mobile TypeScript plus lint, financial concurrency, Student Clearance isolated runtime, Prisma migration rehearsal, receipt sequence, append-only audit trigger, Android v1.5 contracts, live-viewer preflight, Dependency Security and time checks. Preview API smoke was skipped.
+
+The active main ruleset requires GitHub Actions contexts clear-web, clear-mobile, authenticated-actions, audit, migrate and sequence. A stale CircleCI starter status is not required. The ruleset has zero required approvals and privileged bypass actors; owner should identify each integration/bypass actor and review whether approval/code-owner review should be required. No ruleset/bypass setting was changed.
