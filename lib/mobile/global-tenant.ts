@@ -1,6 +1,7 @@
 // Global Mobile may inspect any organization, including inactive/archived tenants.
 // Keep the admin identity, bearer session and tenant context attached to every read.
 import 'server-only';
+import type { Organization, Prisma } from '@prisma/client';
 import {
   GlobalAdminPrincipalContextError,
   GlobalMobileOrganizationContextError,
@@ -39,8 +40,7 @@ function mapGlobalMobileTenantContextError(error: unknown): never {
 export async function withGlobalMobileTenantContext<TResult>(
   req: Request,
   slug: string,
-  operation: (organization: Awaited<ReturnType<typeof resolveGlobalMobilePrincipal>> extends infer _T ? import('@prisma/client').Organization : never,
-    transaction: import('@prisma/client').Prisma.TransactionClient) => Promise<TResult>
+  operation: (organization: Organization, transaction: Prisma.TransactionClient) => Promise<TResult>
 ): Promise<TResult> {
   const { identity, session, normalized } = await resolveGlobalMobilePrincipal(req, slug);
   try {
