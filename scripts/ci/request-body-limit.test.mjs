@@ -101,6 +101,10 @@ test("all CLEAR Global OTP request entry points enforce a streamed 2 KiB limit",
     new URL("../../app/api/mobile/global/auth/request-code/route.ts", import.meta.url),
     "utf8",
   );
+  const mobileGlobalOtpVerify = readFileSync(
+    new URL("../../app/api/mobile/global/auth/verify-code/route.ts", import.meta.url),
+    "utf8",
+  );
 
   assert.match(webGlobalOtp, /MAX_REQUEST_BYTES\s*=\s*2048/);
   assert.match(webGlobalOtp, /readJsonBodyLimited\(request, MAX_REQUEST_BYTES\)/);
@@ -112,4 +116,7 @@ test("all CLEAR Global OTP request entry points enforce a streamed 2 KiB limit",
 
   assert.match(mobileGlobalOtp, /MAX_REQUEST_BYTES\s*=\s*2048/);
   assert.match(mobileGlobalOtp, /readJson<\{ email: string \}>\(req, MAX_REQUEST_BYTES\)/);
+
+  assert.match(mobileGlobalOtpVerify, /MAX_REQUEST_BYTES\s*=\s*2048/);
+  assert.match(mobileGlobalOtpVerify, /readJson<\{ email: string; code: string \}>\(req, MAX_REQUEST_BYTES\)/);
 });
