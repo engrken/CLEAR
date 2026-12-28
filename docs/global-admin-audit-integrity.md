@@ -14,3 +14,12 @@
 This is an append-only database guard against ordinary application mutation paths and accidental maintenance operations. It is not a cryptographic hash chain, immutable external archive, or defense against a database owner/superuser who can disable triggers, alter the table, or rewrite storage. Production-grade resistance to a privileged database compromise still requires a separately owned audit table/schema, a runtime role that does not own the table and lacks UPDATE/DELETE/TRUNCATE/ALTER privileges, and independent protected backups or an external immutable archive.
 
 Do not modify existing audit rows during deployment. The migration creates only a trigger function and triggers; it does not rewrite existing rows or add extensions. No Production database, Vercel environment, or deployment has been changed.
+
+
+## 2026-12-28 hardening follow-up
+
+The row/statement triggers are confirmed by disposable PostgreSQL CI to reject UPDATE, DELETE and TRUNCATE. Their threat boundary remains limited: a database owner/superuser can alter the function, disable/drop the trigger, rewrite the table or storage.
+
+Before Production use, separately verify that the application runtime role does not own `GlobalAdminAudit`, cannot ALTER/DROP the table or trigger, and lacks UPDATE/DELETE/TRUNCATE privileges. Keep a separate migration owner for DDL. Then add independent protected audit export/retention (a separately controlled external immutable archive or security account) with alerting on archive delivery failures and periodic reconciliation. The current source/migration does not yet provide a cryptographic hash chain or independent immutable archive.
+
+Do not apply further Production grants or change roles until the actual Vercel Production database identity has been verified through an authorized read-only inspection and the migration path has been rehearsed on disposable PostgreSQL.
