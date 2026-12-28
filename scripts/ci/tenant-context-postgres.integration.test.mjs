@@ -70,9 +70,15 @@ test('transaction-local organization context enforces synthetic RLS and clears o
 
   try {
     await prisma.$transaction(async transaction => {
-      await transaction.$executeRawUnsafe(
-        "DO $ BEGIN IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'clear_tenant_context_runtime_test') THEN CREATE ROLE clear_tenant_context_runtime_test NOLOGIN NOSUPERUSER NOBYPASSRLS NOCREATEDB NOCREATEROLE NOREPLICATION NOINHERIT; END IF; END $"
+      const existingRuntimeRole = await transaction.$queryRawUnsafe(
+        'SELECT 1 FROM pg_roles WHERE rolname = $1',
+        'clear_tenant_context_runtime_test'
       );
+      if (existingRuntimeRole.length === 0) {
+        await transaction.$executeRawUnsafe(
+          'CREATE ROLE clear_tenant_context_runtime_test NOLOGIN NOSUPERUSER NOBYPASSRLS NOCREATEDB NOCREATEROLE NOREPLICATION NOINHERIT'
+        );
+      }
       await transaction.$executeRawUnsafe(
         'ALTER ROLE clear_tenant_context_runtime_test NOLOGIN NOSUPERUSER NOBYPASSRLS NOCREATEDB NOCREATEROLE NOREPLICATION NOINHERIT'
       );
