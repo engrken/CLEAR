@@ -134,7 +134,7 @@ test("only a separate database-backed Global Admin can revoke bootstrap access w
   assert.match(action, /confirmationPhrase !== 'REVOKE BOOTSTRAP ADMIN'/);
   assert.match(action, /reason\.length < 10 \|\| reason\.length > 500/);
   const transactionStart = action.indexOf("withGlobalAdminContextTransaction(principal, async tx =>", action.indexOf("revokeBootstrapAdminAction"));
-  const markerWrite = action.indexOf("tx\.globalAdminBootstrapRevocation\.create".replaceAll("\\.", "."), transactionStart);
+  const markerWrite = action.indexOf("tx.globalAdminBootstrapRevocation.create", transactionStart);
   const auditWrite = action.indexOf("tx.globalAdminAudit.create", transactionStart);
   const transactionEnd = action.indexOf("\n    });", transactionStart);
   assert.ok(transactionStart >= 0 && markerWrite > transactionStart && auditWrite > markerWrite && transactionEnd > auditWrite,
