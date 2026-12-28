@@ -213,3 +213,15 @@ All write endpoints remain outside this cross-tenant read helper; Global Mobile 
 ### Removal of the unscoped compatibility resolver (2026-12-28)
 
 After the five Global Mobile tenant-data routes were migrated, the legacy requireGlobalMobileTenant resolver had no remaining application callers. That resolver returned an Organization object after its admin/session transaction had closed, allowing a future caller to perform an out-of-transaction tenant read. The unused export has been removed. The transaction-bound withGlobalMobileTenantContext callback is now the only supported tenant-data boundary, and regression tests explicitly reject reintroducing the old resolver.
+
+
+## Integrated Global Mobile transaction-bound reads: validation result (2026-12-28)
+
+The composed stack `#213 → #224 → #225` was validated through draft-only main-targeted PR #226 at `03312f539767737037872ee30e76cc91dba3639f`. All required jobs completed successfully:
+
+- GitHub release checks: web/Android release guards, web lint, full Next.js production build against disposable PostgreSQL, source regressions, request-body byte limits, quota concurrency, RLS transaction-context synthetic tests, append-only audit triggers and main-ruleset/time contracts.
+- Dedicated migration rehearsal, synthetic receipt-sequence integrity, authenticated financial concurrency, Student Clearance runtime security, Android v1.5 security contracts, Manila-time checks and Dependency Security.
+
+All five global tenant-data routes use the transaction callback; the old resolver that returned a tenant outside that transaction is removed. The global admin row, exact mobile session and organization remain revalidated/locked while the selected tenant query runs. Dashboard, roster, both ledger readers and pending remittances consume the same transaction client. Global Mobile remains GET-only for those cross-tenant tenant-data surfaces.
+
+The preview API smoke job was skipped by the workflow. This test evidence is from isolated CI PostgreSQL and synthetic records, not the live Production database. The separate Global Admin OTP PR #221 has its own green required checks, but remains a sibling to #224 and was not included in PR #226's composed head; compose/rebase and retest the #221 + #224 + #225 stack before merge. This work does not activate Production RLS or prove restricted-role isolation across two live tenants.
