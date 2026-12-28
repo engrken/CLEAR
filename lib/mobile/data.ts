@@ -8,7 +8,7 @@
 //
 // Response shapes are additive only: app 1.0.0 reads the original fields.
 
-import type { Organization } from '@prisma/client';
+import type { Organization, Prisma } from '@prisma/client';
 import { prisma } from '@/lib/prisma';
 import { withOrganizationContextTransaction } from '@/lib/tenant-context';
 import { computeDepartmentFinancials, isVoidedRecord } from '@/lib/financials';
@@ -21,6 +21,17 @@ import {
   isRolloverSource,
   matchesRolloverSource,
 } from '@/app/department/[department]/(protected)/realign/ledger';
+
+/** Reuse a caller's already-authorized tenant transaction when supplied. */
+function withMobileOrganizationReadTransaction<TResult>(
+  org: Organization,
+  transaction: Prisma.TransactionClient | undefined,
+  operation: (transaction: Prisma.TransactionClient) => Promise<TResult>
+): Promise<TResult> {
+  return transaction
+    ? operation(transaction)
+    : withOrganizationContextTransaction(org.id, operation);
+}
 
 /** Public lookups: inactive and archived departments look unregistered to the app. */
 export async function getOrgOr404(slug: string) {
@@ -172,13 +183,17 @@ export function penaltyEntry(p: PenaltyRow): LedgerEntry {
 const MAX_LEDGER = 200;
 
 /** Newest-first activity across the five money tables for the org's active term. */
-export async function listLedger(org: Organization, opts: { status?: string | null; limit?: number }) {
+export async function listLedger(
+  org: Organization,
+  opts: { status?: string | null; limit?: number },
+  transaction?: Prisma.TransactionClient,
+) {
   const limit = Math.min(MAX_LEDGER, Math.max(1, opts.limit || 100));
   const where = { organizationId: org.id, academicYear: org.activeAy, term: org.activeTerm };
   const take = limit;
 
   const [collections, remittances, penalties, advances, cashier] =
-    await withOrganizationContextTransaction(org.id, async tx => Promise.all([
+    await withMobileOrganizationReadTransaction(org, transaction, async tx => Promise.all([
       tx.collection.findMany({ where, orderBy: { timestamp: 'desc' }, take }),
       tx.onlineRemittance.findMany({ where, orderBy: { timestamp: 'desc' }, take }),
       tx.penalty.findMany({ where, orderBy: { date: 'desc' }, take }),
@@ -247,9 +262,10 @@ export async function listLedger(org: Organization, opts: { status?: string | nu
 export async function listStudents(
   org: Organization, query?: string | null, missingEmailOnly = false,
   includePrivateEmail = false,
+  transaction?: Prisma.TransactionClient,
 ) {
   const q = String(query || '').trim().slice(0, 120);
-  const students = await withOrganizationContextTransaction(org.id, async tx => tx.student.findMany({
+  const students = await withMobileOrganizationReadTransaction(org, transaction, async tx => tx.student.findMany({
     where: {
       organizationId: org.id,
       ...(missingEmailOnly ? { AND: [{ OR: [{ email: null }, { email: '' }] }] } : {}),
@@ -332,11 +348,14 @@ function penaltiesOutstanding(rows: { studentId: string | null; studentName: str
   return { cents, students: students.size };
 }
 
-export async function dashboardSummary(org: Organization) {
+export async function dashboardSummary(
+  org: Organization,
+  transaction?: Prisma.TransactionClient,
+) {
   const ay = org.activeAy;
   const term = org.activeTerm;
-  const { fin, pending, todays, penalties } = await withOrganizationContextTransaction(
-    org.id,
+  const { fin, pending, todays, penalties } = await withMobileOrganizationReadTransaction(
+    org, transaction,
     async tx => {
       const [fin, pending, todays, penalties] = await Promise.all([
         computeDepartmentFinancials(org.id, ay, term, tx),
