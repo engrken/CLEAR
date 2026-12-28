@@ -49,7 +49,7 @@ export function BootstrapAdminRevocationPanel({
     <div className="border border-warning rounded p-3 mt-3">
       <div className="d-flex flex-wrap justify-content-between align-items-center gap-2">
         <strong className="text-warning">Bootstrap break-glass administrator</strong>
-        <span className="badge bg-warning text-dark">Currently enabled by configuration</span>
+        <span className="badge bg-warning text-dark">Environment-configured break-glass identity</span>
       </div>
       <p className="small text-secondary mt-2 mb-2">
         {bootstrapEmail || 'No SUPER_ADMIN_EMAIL is configured'}.
