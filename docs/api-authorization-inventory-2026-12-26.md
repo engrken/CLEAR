@@ -195,3 +195,16 @@ withMobileOrganizationReadTransaction(
   org, transaction,
 
 The regression now asserts the shared helper invocation and the supplied org, transaction arguments independently, while also checking that the helper defaults ordinary mobile callers to withOrganizationContextTransaction(org.id, operation). This guards both the Global Mobile reuse path and the existing tenant mobile path without assuming source formatting.
+
+
+### Regression coverage — Global Mobile route callback transaction (2026-12-28)
+
+Expanded existing parity tests to track the changed Global Mobile route boundary, not only the newly added focused test:
+
+- Android all-period activity pagination checks the global callback carries the validated transaction into `listLedgerPage`, and corrected the parallel officer route fixture to reference the officer route.
+- Mobile web v1.3.0 read-only backend checks the same callback and paginated ledger transaction path.
+- Global role parity checks that all four global tenant GET paths use the callback, the wrapper retains global-admin authentication, and there are no legacy helper calls in those routes.
+- Overview privacy parity verifies dashboard financial summary reads receive the same tenant transaction.
+- Ledger precision/read parity verifies the legacy array endpoint passes the same transaction into the existing read model.
+
+All write endpoints remain outside this cross-tenant read helper; Global Mobile continues to be GET-only for dashboard/roster/activity/remittance inspection. The compatibility resolver remains present for external callers but is no longer used by these five tenant data routes. This is a source-contract update; it does not replace adversarial two-organization tests under the restricted production role.
