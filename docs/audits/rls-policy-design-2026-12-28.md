@@ -75,3 +75,20 @@ The latest main-targeted validation head passed forced-RLS tests for:
 - all earlier tenant/public-registration/global-admin/group/worker probes.
 
 This remains synthetic test evidence only. The actual Vercel Production principal, its ownership/grants, transitive memberships, views/routines/default privileges and schema privileges have not been checked. Production RLS is not enabled.
+
+
+## Bootstrap administrator revocation — one-way control
+
+A dedicated GlobalAdminBootstrapRevocation marker stores the normalized bootstrap email, the active database-backed Global Super Admin actor ID/email, a required reason and timestamp. The actor ID has a restrictive foreign key to GlobalSuperAdmin; the application exposes no update, delete or un-revoke action.
+
+All bootstrap authentication and authorization checks serialize on the same transaction advisory lock derived from the normalized email. This protects the absent-row case as well as existing marker reads. OTP eligibility, existing web-session verification and transaction-bound privileged operations fail closed when the marker exists. Reserved-email lookup includes historical marker addresses, including after the configured bootstrap email changes.
+
+RLS intent:
+- OTP exact-email context may SELECT only the matching marker email.
+- bounded identity-registry context may SELECT only marker rows in its normalized candidate list.
+- authenticated Global Admin context may INSERT only where revokedById equals the currently installed global-admin context.
+- no ordinary application capability receives UPDATE or DELETE.
+
+Disposable PostgreSQL tests exercise exact-email lookup, candidate-list visibility, matching Global Admin actor inserts, mismatched actor rejection and no-context invisibility under FORCE RLS.
+
+Deployment order: apply the additive migration before deploying the application code. Keep BOOTSTRAP_SUPER_ADMIN_ENABLED at its current setting until a separate active database-backed administrator has signed in and verified the management page. Then an active database-backed administrator may use the explicit typed confirmation action. The application action does not mutate Vercel environment variables. Production revocation is gated on owner confirmation of replacement access and an approved release window; no Production action is part of this feature PR.
