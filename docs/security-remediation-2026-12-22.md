@@ -83,3 +83,15 @@ The isolated PostgreSQL forced-RLS probes continued to pass during these runs. T
 The implementation from PR #221 is being integrated into the #213 → #224 → #225 feature stack on `integration/clear-global-admin-mobile-otp-20261228`. The branch combines email-scoped unauthenticated OTP capability, exact-email identity-registry lookup, authenticated Global Admin context, public registration challenge context and transaction-bound Global Mobile reads. The Global Admin principal verification helper is now callable inside the outer OTP transaction, preserving the account row lock across token consumption and audit writes.
 
 The previous child-branch checks remain useful but do not certify this combined head. A feature-branch integration PR and a new main-targeted validation are required before promotion. RLS activation and Production bootstrap revocation remain gated.
+
+
+## Phase 0/2 continuation — runtime, ESLint, Actions and RLS review (2026-12-28)
+
+- Next.js and eslint-config-next remain aligned at 16.5.3; the ESLint config imports the Next Core Web Vitals and TypeScript presets and now ignores generated source and coverage outputs.
+- CLEAR Global Admin OTP, Entity Admin and mobile Global Admin request entry points are protected by the existing streamed 2 KiB JSON limit. The source contract is included in the security suite.
+- Vercel runtime metadata confirms Node 24.x and Singapore region `sin1`. Both projects' `BLOB_READ_WRITE_TOKEN` variables were changed from readable encrypted/config variables to Vercel Secret type without retrieving or replacing values; target environments were preserved and read-back reports no readable-secret finding.
+- GitHub Actions were reviewed for token permissions, unpinned action refs, `pull_request_target`, secret exposure and EAS triggers. The CLEAR integration branch pins checkout/setup-node/setup-java/setup-python/upload-artifact/Gradle actions to verified commit SHAs, adds explicit `contents: read` to read-only workflows, and removes the two old push-triggered EAS build paths. EAS/APK/AAB builds remain manual-only and require a typed confirmation; the production DB handoff remains a separate manual gate.
+- A source regression test now checks explicit workflow permissions, immutable action SHAs, absence of `pull_request_target`, the one branch-scoped `contents: write` exception, and manual-only secret/EAS workflows.
+- The combined #221/#224/#225 stack includes new disposable PostgreSQL RLS probes for Global Admin OTP email scope and the bounded identity-registry scope. The synthetic role is explicitly non-owner, no-login, no-superuser, no-BYPASSRLS, no role creation, no inheritance and no memberships.
+- Production RLS is still not enabled. Verify the actual Vercel runtime principal and its effective privileges before planning any Production role/grant migration. The Global Admin bootstrap kill switch remains default-on until a replacement DB-backed administrator is verified; do not flip it early.
+- The CI branch is currently being revalidated after these final workflow/RLS-test changes; previous passing results at an earlier head do not certify this latest head.
