@@ -485,6 +485,21 @@ test('transaction-local organization context enforces synthetic RLS and clears o
     assert.ok(unscopedOtp.adminEmail === null || unscopedOtp.adminEmail === '',
       'Global Admin OTP email context must not leak to the next pooled transaction.');
 
+    await assert.rejects(
+      withGlobalAdminIdentityRegistry([], async () => null),
+      /between one and 100 valid email candidates/,
+      'Identity-registry context must reject an empty candidate set before opening a transaction.'
+    );
+    const oversizedIdentityCandidates = Array.from(
+      { length: 101 },
+      (_, index) => `admin-${index}@example.invalid`
+    );
+    await assert.rejects(
+      withGlobalAdminIdentityRegistry(oversizedIdentityCandidates, async () => null),
+      /between one and 100 valid email candidates/,
+      'Identity-registry context must cap candidate emails before opening a transaction.'
+    );
+
     const registryEmails = ['ADMIN-A@example.invalid', 'admin-b@example.invalid', 'invalid', 'admin-a@example.invalid'];
     const registryRows = await withGlobalAdminIdentityRegistry(registryEmails, async transaction => {
       await transaction.$executeRawUnsafe('SET LOCAL ROLE clear_tenant_context_runtime_test');
