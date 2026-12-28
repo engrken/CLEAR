@@ -1,30 +1,28 @@
 name: CLEAR Android EAS preview APK
 
 on:
-  # Branch-only one-time dispatch via a workflow-file push: GitHub does not
-  # expose manual dispatch for workflows absent from the default branch.
-  # Subsequent ordinary code pushes do NOT trigger EAS builds.
-  push:
-    branches:
-      - android-parity-integration
-    paths:
-      - '.github/workflows/android-eas-preview.yml'
+  # EAS is always a separately approved manual operation.
   workflow_dispatch:
+    inputs:
+      confirmation:
+        description: 'Type CLEAR_APPROVED_EAS_PREVIEW_APK'
+        required: true
+        type: string
 
 permissions:
   contents: read
 
 jobs:
   eas-preview:
-    if: github.ref == 'refs/heads/android-parity-integration'
+    if: github.ref == 'refs/heads/android-parity-integration' && inputs.confirmation == 'CLEAR_APPROVED_EAS_PREVIEW_APK'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     defaults:
       run:
         working-directory: mobile
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
         with:
           node-version: '22'
           cache: npm
