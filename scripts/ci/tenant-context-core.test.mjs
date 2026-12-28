@@ -400,16 +400,21 @@ test('global administrator control-plane transactions revalidate and lock the pr
 
   const helperStart = context.indexOf('export function withGlobalAdminContextTransaction');
   const helperEnd = context.indexOf('\n}', helperStart);
+  const inTransactionStart = context.indexOf('export function withGlobalAdminContextInTransaction');
+  const inTransactionEnd = context.indexOf('/**\n * Read-only identity-registry capability', inTransactionStart);
   assert.ok(helperStart >= 0 && helperEnd > helperStart);
+  assert.ok(inTransactionStart >= 0 && inTransactionEnd > inTransactionStart);
   const helper = context.slice(helperStart, helperEnd);
-  assert.ok(helper.includes('withTransactionLocalGlobalAdminContext'));
-  assert.ok(helper.includes('FOR SHARE'));
-  assert.ok(helper.includes('row.status !== \'Active\''));
-  assert.ok(helper.includes('row.sessionVersion !== sessionVersion'));
-  assert.ok(helper.includes('row.email.trim().toLowerCase() !== email'));
-  assert.ok(helper.includes('isConfiguredBootstrapAdminEmail(email)'));
-  assert.ok(helper.includes('isSuperAdminEmail(email)'));
-  assert.ok(helper.includes('sessionVersion !== 1'));
+  const inTransaction = context.slice(inTransactionStart, inTransactionEnd);
+  assert.ok(helper.includes('withGlobalAdminContextInTransaction'));
+  assert.ok(inTransaction.includes('withTransactionLocalGlobalAdminContext'));
+  assert.ok(inTransaction.includes('FOR SHARE'));
+  assert.ok(inTransaction.includes("row.status !== 'Active'"));
+  assert.ok(inTransaction.includes('row.sessionVersion !== sessionVersion'));
+  assert.ok(inTransaction.includes('row.email.trim().toLowerCase() !== email'));
+  assert.ok(inTransaction.includes('matchesConfiguredBootstrapEmail'));
+  assert.ok(inTransaction.includes('isBootstrapAdminEnabled'));
+  assert.ok(inTransaction.includes('sessionVersion !== 1'));
 
   const principalStart = actions.indexOf('function globalAdminPrincipal');
   const principalEnd = actions.indexOf('\n}', principalStart);
@@ -1051,11 +1056,12 @@ test('CLEAR global-admin transaction context is distinct, row-locked, and sessio
   assert.ok(core.includes('withTransactionLocalGlobalAdminContext'));
   assert.ok(core.includes('current_setting($1, true)'));
   assert.ok(wrapper.includes('withGlobalAdminContextTransaction'));
+  assert.ok(wrapper.includes('withGlobalAdminContextInTransaction'));
   assert.ok(wrapper.includes('FOR SHARE'));
   assert.ok(wrapper.includes("row.status !== 'Active'"));
   assert.ok(wrapper.includes('row.sessionVersion !== sessionVersion'));
-  assert.ok(wrapper.includes('isConfiguredBootstrapAdminEmail(email)'));
-  assert.ok(wrapper.includes('isSuperAdminEmail(email)'));
+  assert.ok(wrapper.includes('matchesConfiguredBootstrapEmail'));
+  assert.ok(wrapper.includes('isBootstrapAdminEnabled'));
   assert.ok(wrapper.includes('GlobalAdminPrincipalContextError'));
 });
 
