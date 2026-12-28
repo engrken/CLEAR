@@ -8,6 +8,7 @@ import {
   withTransactionLocalGlobalAdminContext,
   withTransactionLocalGlobalAdminOtpContext,
   withTransactionLocalGlobalAdminIdentityRegistryContext,
+  lockAndCheckBootstrapAdminRevocation,
   setTransactionLocalOrganizationGroupProvisioningContext
 } from '../../lib/tenant-context-core.ts';
 
@@ -460,6 +461,45 @@ test('transaction-local organization context enforces synthetic RLS and clears o
       'Missing registration challenge context must expose no rows under the synthetic RLS policy.');
     assert.ok(unscopedChallenge.registrationId === null || unscopedChallenge.registrationId === '',
       'Registration challenge context must not leak to the next pooled transaction.');
+
+    const revocationFixtureEmail = 'bootstrap-revocation-fixture@example.invalid';
+    const revocationActorId = 'ci-bootstrap-revocation-actor';
+    const revocationActorEmail = 'ci-bootstrap-revoker@example.invalid';
+    try {
+      await prisma.globalSuperAdmin.create({
+        data: {
+          id: revocationActorId,
+          email: revocationActorEmail,
+          fullName: 'CI Bootstrap Revocation Actor',
+          status: 'Active',
+          invitedBy: revocationActorEmail,
+          invitationExpiresAt: new Date(Date.now() + 60_000),
+          activatedAt: new Date(),
+        },
+      });
+      const beforeMarker = await withGlobalAdminOtp(revocationFixtureEmail, transaction =>
+        lockAndCheckBootstrapAdminRevocation(transaction, revocationFixtureEmail)
+      );
+      assert.equal(beforeMarker, false, 'A fresh fixture must not be considered revoked.');
+
+      await prisma.globalAdminBootstrapRevocation.create({
+        data: {
+          email: revocationFixtureEmail,
+          revokedById: revocationActorId,
+          revokedByEmail: revocationActorEmail,
+          reason: 'Disposable PostgreSQL revocation fixture',
+        },
+      });
+      const afterMarker = await withGlobalAdminOtp(revocationFixtureEmail, transaction =>
+        lockAndCheckBootstrapAdminRevocation(transaction, revocationFixtureEmail)
+      );
+      assert.equal(afterMarker, true, 'The canonical helper must observe a committed revocation marker.');
+    } finally {
+      await prisma.globalAdminBootstrapRevocation.deleteMany({
+        where: { email: revocationFixtureEmail },
+      });
+      await prisma.globalSuperAdmin.deleteMany({ where: { id: revocationActorId } });
+    }
 
     const readForGlobalAdminOtp = async adminEmail => withGlobalAdminOtp(adminEmail, async transaction => {
       await transaction.$executeRawUnsafe('SET LOCAL ROLE clear_tenant_context_runtime_test');
