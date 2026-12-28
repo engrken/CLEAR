@@ -15,7 +15,7 @@
     "version:feature": "node scripts/bump-release.mjs feature",
     "version:major": "node scripts/bump-release.mjs major",
     "test:release": "node --test scripts/ci/footer-release-version.test.cjs",
-    "test:security": "node --experimental-strip-types --test scripts/ci/bootstrap-admin-policy.test.mjs scripts/ci/request-body-limit.test.mjs scripts/ci/tenant-database-audit.test.mjs scripts/ci/vercel-git-deployment-block.test.mjs tests/maintenance-web-auth-and-scroll.test.mjs",
+    "test:security": "node --experimental-strip-types --test scripts/ci/bootstrap-admin-policy.test.mjs scripts/ci/request-body-limit.test.mjs scripts/ci/tenant-database-audit.test.mjs scripts/ci/vercel-git-deployment-block.test.mjs tests/maintenance-web-auth-and-scroll.test.mjs scripts/ci/next-eslint-runtime.test.mjs",
     "audit:tenant-db:readonly": "node scripts/audit-tenant-database.mjs --confirm-read-only"
   },
   "dependencies": {
