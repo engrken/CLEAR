@@ -140,3 +140,15 @@ The forced-RLS suite tests the exact-email/candidate registry visibility, actor-
 The Android Preview API smoke was skipped by the existing workflow and is not counted as passed. A separate main-targeted validation run is still required after advancing #228 to this head.
 
 Production deployment order remains: apply the additive migration first, verify a separate DB-backed Global Super Admin can log in and administer the platform, then perform any real bootstrap revocation as a separately approved operator action. No Production migration, switch mutation or revocation was performed.
+
+
+## Node runtime parity — 2026-12-28
+
+Vercel production uses Node 24.x. CLEAR's web and database validation CI now uses the same Node major version:
+- CLEAR GitHub release workflow web job — Node 24 (the mobile job intentionally remains Node 22);
+- financial-actions integration — Node 24;
+- Student Clearance isolated runtime — Node 24;
+- Prisma migration rehearsal — Node 24;
+- Manila/time workflow's type/time, isolated Next.js build and future-only migration jobs — Node 24.
+
+The Android/Expo/EAS workflows remain on Node 22 as a separate mobile toolchain decision. Added `tests/web-node-runtime-config.test.mjs` to the normal source acceptance suite so the web/mobile split cannot silently drift. These changes require a fresh main-targeted CI run; do not infer success from the previous runtime head.
