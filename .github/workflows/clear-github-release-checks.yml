@@ -43,8 +43,8 @@ jobs:
       NEXTAUTH_SECRET: ci-only-github-web-release-not-production
       SUPER_ADMIN_EMAIL: ci-superadmin@example.invalid
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
         with:
           node-version: '22'
           cache: npm
@@ -110,7 +110,7 @@ jobs:
           echo "Web lint debt is at or below the measured main baseline. This is NOT a clean lint pass."
       - name: Upload web lint log on failure
         if: failure()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: clear-web-eslint
           path: /tmp/clear-web-eslint.log
@@ -128,8 +128,8 @@ jobs:
       run:
         working-directory: mobile
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
         with:
           node-version: '22'
           cache: npm
