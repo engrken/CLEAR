@@ -36,7 +36,8 @@ test('both mobile Activity paginated routes authorize tenant and reporting scope
   const global = read('app/api/mobile/global/orgs/[org]/ledger/page/route.ts');
   assert.match(officer, /requireMobileOfficer\(req, slug, 'tab-overview'\)/);
   assert.match(officer, /hasTabAccess\(officer\.role, officer\.allowedTabs, 'tab-reports'\)/);
-  assert.match(global, /requireGlobalMobileTenant\(req, slug\)/);
+  assert.match(global, /withGlobalMobileTenantContext\(req, slug,/);
+  assert.match(global, /listLedgerPage\(org,[\s\S]*transaction/);
   for (const source of [officer,global]) {
     assert.match(source, /listLedgerPage\(org/);
     assert.doesNotMatch(source, /export const (POST|PUT|PATCH|DELETE)/);
