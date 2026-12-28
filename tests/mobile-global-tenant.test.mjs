@@ -66,6 +66,7 @@ test('global mobile tenant reads retain admin, session and organization scope th
   assert.match(context, /TENANT_CONTEXT_SETTING_NAMES\.organization/);
 
   const globalTenant = source('lib/mobile/global-tenant.ts');
+  assert.doesNotMatch(globalTenant, /requireGlobalMobileTenant/);
   assert.match(globalTenant, /session\.id/);
   assert.match(globalTenant, /GlobalMobileSessionContextError/);
   assert.match(globalTenant, /GlobalMobileOrganizationContextError/);
