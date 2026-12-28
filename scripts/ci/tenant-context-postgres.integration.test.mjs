@@ -202,6 +202,24 @@ test('transaction-local organization context enforces synthetic RLS and clears o
       );
 
       await transaction.$executeRawUnsafe(
+        'CREATE TEMP TABLE global_bootstrap_revocation_probe (email text PRIMARY KEY, revoked_by_id text NOT NULL, reason text NOT NULL) ON COMMIT PRESERVE ROWS'
+      );
+      await transaction.$executeRawUnsafe(
+        "INSERT INTO pg_temp.global_bootstrap_revocation_probe (email, revoked_by_id, reason) VALUES ('admin-a@example.invalid', 'global-a', 'verified replacement administrator')"
+      );
+      await transaction.$executeRawUnsafe(
+        'GRANT SELECT, INSERT ON global_bootstrap_revocation_probe TO clear_tenant_context_runtime_test'
+      );
+      await transaction.$executeRawUnsafe('ALTER TABLE pg_temp.global_bootstrap_revocation_probe ENABLE ROW LEVEL SECURITY');
+      await transaction.$executeRawUnsafe('ALTER TABLE pg_temp.global_bootstrap_revocation_probe FORCE ROW LEVEL SECURITY');
+      await transaction.$executeRawUnsafe(
+        "CREATE POLICY global_bootstrap_revocation_probe_read ON pg_temp.global_bootstrap_revocation_probe FOR SELECT USING (email = NULLIF(current_setting('app.current_global_admin_otp_email', true), '') OR jsonb_exists(NULLIF(current_setting('app.current_global_admin_identity_emails', true), '')::jsonb, email))"
+      );
+      await transaction.$executeRawUnsafe(
+        "CREATE POLICY global_bootstrap_revocation_probe_insert ON pg_temp.global_bootstrap_revocation_probe FOR INSERT WITH CHECK (revoked_by_id = NULLIF(current_setting('app.current_global_admin_id', true), ''))"
+      );
+
+      await transaction.$executeRawUnsafe(
         'CREATE TABLE public.organization_group_context_probe (group_id text NOT NULL, organization_id text NOT NULL, label text NOT NULL)'
       );
       await transaction.$executeRawUnsafe(
@@ -540,6 +558,58 @@ test('transaction-local organization context enforces synthetic RLS and clears o
       'Missing Global Admin identity-registry context must expose no rows under the synthetic RLS policy.');
     assert.ok(unscopedIdentityRegistry.emails === null || unscopedIdentityRegistry.emails === '',
       'Global Admin identity-registry context must not leak to the next pooled transaction.');
+
+    const bootstrapMarkerForEmail = async email => withGlobalAdminOtp(email, async transaction => {
+      await transaction.$executeRawUnsafe('SET LOCAL ROLE clear_tenant_context_runtime_test');
+      return transaction.$queryRawUnsafe(
+        'SELECT email, revoked_by_id, reason FROM pg_temp.global_bootstrap_revocation_probe ORDER BY email'
+      );
+    });
+    const bootstrapMarkerA = await bootstrapMarkerForEmail('admin-a@example.invalid');
+    const bootstrapMarkerB = await bootstrapMarkerForEmail('admin-b@example.invalid');
+    assert.deepEqual(bootstrapMarkerA.map(row => row.email), ['admin-a@example.invalid']);
+    assert.deepEqual(bootstrapMarkerB, [],
+      'Bootstrap revocation lookup through the OTP context must be exact-email only.');
+
+    const registryBootstrapMarkers = await withGlobalAdminIdentityRegistry(
+      ['admin-a@example.invalid', 'admin-b@example.invalid'],
+      async transaction => {
+        await transaction.$executeRawUnsafe('SET LOCAL ROLE clear_tenant_context_runtime_test');
+        return transaction.$queryRawUnsafe(
+          'SELECT email FROM pg_temp.global_bootstrap_revocation_probe ORDER BY email'
+        );
+      }
+    );
+    assert.deepEqual(registryBootstrapMarkers.map(row => row.email), ['admin-a@example.invalid'],
+      'Reserved-email registry may only see bootstrap revocations in its candidate set.');
+
+    await withGlobalAdmin('global-a', async transaction => {
+      await transaction.$executeRawUnsafe('SET LOCAL ROLE clear_tenant_context_runtime_test');
+      await transaction.$executeRawUnsafe(
+        'INSERT INTO pg_temp.global_bootstrap_revocation_probe (email, revoked_by_id, reason) VALUES ($1, $2, $3)',
+        'admin-b@example.invalid',
+        'global-a',
+        'approved operator revocation'
+      );
+    });
+    await assert.rejects(withGlobalAdmin('global-a', async transaction => {
+      await transaction.$executeRawUnsafe('SET LOCAL ROLE clear_tenant_context_runtime_test');
+      await transaction.$executeRawUnsafe(
+        'INSERT INTO pg_temp.global_bootstrap_revocation_probe (email, revoked_by_id, reason) VALUES ($1, $2, $3)',
+        'admin-c@example.invalid',
+        'global-b',
+        'actor identity mismatch'
+      );
+    }), /row-level security/i, 'Only the authenticated Global Admin context may be recorded as the revocation actor.');
+
+    const unscopedBootstrapMarkers = await prisma.$transaction(async transaction => {
+      await transaction.$executeRawUnsafe('SET LOCAL ROLE clear_tenant_context_runtime_test');
+      return transaction.$queryRawUnsafe(
+        'SELECT email FROM pg_temp.global_bootstrap_revocation_probe ORDER BY email'
+      );
+    });
+    assert.deepEqual(unscopedBootstrapMarkers, [],
+      'Bootstrap revocation records must remain invisible without an exact OTP or identity-registry context.');
 
     const readForGlobalAdmin = async globalAdminId => withGlobalAdmin(globalAdminId, async transaction => {
       await transaction.$executeRawUnsafe('SET LOCAL ROLE clear_tenant_context_runtime_test');
