@@ -96,3 +96,70 @@ test("reserved global administrator emails include the configured bootstrap iden
   assert.match(identity, /for \(const row of rows\) reserved\.add\(normalizeGlobalAdminEmail\(row\.email\)\)/);
   assert.match(identity, /return \(await findReservedGlobalAdminEmails\(\[clean\]\)\)\.has\(clean\)/);
 });
+
+test("bootstrap revocation is durable, permanent, and serialized with authentication", async () => {
+  const { readFileSync } = await import("node:fs");
+  const source = relative => readFileSync(new URL("../../" + relative, import.meta.url), "utf8");
+  const schema = source("prisma/schema.prisma");
+  const migration = source("prisma/migrations/20261228000100_global_admin_bootstrap_revocation/migration.sql");
+  const core = source("lib/tenant-context-core.ts");
+  const identity = source("lib/super-admin.ts");
+  const context = source("lib/tenant-context.ts");
+
+  assert.match(schema, /model GlobalAdminBootstrapRevocation\s*\{[\s\S]*?email\s+String\s+@id/);
+  assert.match(schema, /revokedBy\s+GlobalSuperAdmin\s+@relation\("BootstrapRevocationActor"/);
+  assert.match(migration, /PRIMARY KEY \("email"\)/);
+  assert.match(migration, /REFERENCES "GlobalSuperAdmin"\("id"\)/);
+  assert.match(migration, /ON DELETE RESTRICT/);
+  assert.match(core, /pg_advisory_xact_lock\(hashtextextended\(\$1, 0\)\)/);
+  assert.match(core, /clear:bootstrap-admin-revocation:/);
+  assert.match(core, /FROM "GlobalAdminBootstrapRevocation" WHERE "email" = \$1 FOR KEY SHARE/);
+  assert.match(identity, /lockAndCheckBootstrapAdminRevocation\(tx, clean\)/);
+  assert.match(identity, /lockAndCheckBootstrapAdminRevocation\(tx, email\)/);
+  assert.match(identity, /globalAdminBootstrapRevocation\.findMany/);
+  assert.match(context, /lockAndCheckBootstrapAdminRevocation\(tx, email\)/);
+});
+
+test("only a separate database-backed Global Admin can revoke bootstrap access with an atomic audit", async () => {
+  const { readFileSync } = await import("node:fs");
+  const source = relative => readFileSync(new URL("../../" + relative, import.meta.url), "utf8");
+  const action = source("app/dashboard/provisions/super-admin-actions.ts");
+  const manager = source("app/dashboard/provisions/GlobalAdminManager.tsx");
+  const panel = source("app/dashboard/provisions/BootstrapAdminRevocationPanel.tsx");
+  const page = source("app/dashboard/provisions/administrators/page.tsx");
+
+  assert.match(action, /revokeBootstrapAdminAction/);
+  assert.match(action, /principal\.id === 'bootstrap'/);
+  assert.match(action, /confirmation !== bootstrapEmail/);
+  assert.match(action, /confirmationPhrase !== 'REVOKE BOOTSTRAP ADMIN'/);
+  assert.match(action, /reason\.length < 10 \|\| reason\.length > 500/);
+  const transactionStart = action.indexOf("withGlobalAdminContextTransaction(principal, async tx =>", action.indexOf("revokeBootstrapAdminAction"));
+  const markerWrite = action.indexOf("tx\.globalAdminBootstrapRevocation\.create".replaceAll("\\.", "."), transactionStart);
+  const auditWrite = action.indexOf("tx.globalAdminAudit.create", transactionStart);
+  const transactionEnd = action.indexOf("\n    });", transactionStart);
+  assert.ok(transactionStart >= 0 && markerWrite > transactionStart && auditWrite > markerWrite && transactionEnd > auditWrite,
+    "The durable marker and audit entry must commit in the same verified Global Admin transaction.");
+  assert.match(action, /tx\.globalSuperAdmin\.count\(\{ where: \{ status: 'Active' \} \}\)/);
+  assert.doesNotMatch(action, /BOOTSTRAP_SUPER_ADMIN_ENABLED\s*=/,
+    "The revocation action must not mutate the deployment environment switch.");
+  assert.match(manager, /BootstrapAdminRevocationPanel/);
+  assert.match(panel, /REVOKE BOOTSTRAP ADMIN/);
+  assert.match(panel, /name="confirmation"/);
+  assert.match(page, /globalAdminBootstrapRevocation\.findUnique/);
+});
+
+test("bootstrap revocation status remains reserved and invalidates existing web sessions", async () => {
+  const { readFileSync } = await import("node:fs");
+  const source = relative => readFileSync(new URL("../../" + relative, import.meta.url), "utf8");
+  const identity = source("lib/super-admin.ts");
+  const context = source("lib/tenant-context.ts");
+  const actions = source("app/dashboard/provisions/super-admin-actions.ts");
+  const page = source("app/dashboard/provisions/administrators/page.tsx");
+
+  assert.match(identity, /const reserved = new Set\(emails\.filter\(isConfiguredBootstrapAdminEmail\)\)/);
+  assert.match(identity, /for \(const row of bootstrapRevocations\) reserved\.add/);
+  assert.match(identity, /if \(revoked\) return null/);
+  assert.match(context, /lockAndCheckBootstrapAdminRevocation\(tx, email\)/);
+  assert.match(actions, /action: 'REVOKE_BOOTSTRAP_ADMIN'/);
+  assert.match(page, /bootstrapRevocation/);
+});
