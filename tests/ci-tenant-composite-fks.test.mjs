@@ -17,7 +17,7 @@ function requireDisposableDatabase() {
   assert.equal(process.env.CLEAR_CI_TENANT_FK_TEST_ENABLED, '1', 'Explicit isolated-test gate is required.');
   assert.ok(process.env.DATABASE_URL, 'DATABASE_URL is required.');
   const url = new URL(process.env.DATABASE_URL);
-  assert.equal(url.pathname.replace(/^\//, ''), 'clear_ci', 'Refusing to run outside CircleCI clear_ci disposable database.');
+  assert.equal(url.pathname.replace(/^\//, ''), 'clear_ci', 'Refusing to run outside the explicitly isolated clear_ci disposable database.');
 }
 
 test('CLEAR tenant composite foreign keys are installed and reject cross-organization references', {

@@ -15,9 +15,13 @@ Read AGENTS.md and applicable Next.js bundled documentation. Preserve tenant iso
 
 ## Setup and validation
 
-Available checks: npm run test:time, npm run test:finance and npm run lint. Read .circleci/config.yml for isolated integration checks. The root install generates Prisma Client but does not migrate a database. Mobile dependencies are installed separately in mobile/.
+Available checks are documented in package.json and the repository's GitHub Actions workflows. Integration checks use explicitly isolated, disposable PostgreSQL services. The root install generates Prisma Client but does not migrate a database. Mobile dependencies are installed separately in mobile/.
 
 See GITHUB_EDUCATION.md for cloud development and activation steps.
+
+## CI provider policy — mandatory
+
+CircleCI is retired for this repository until further notice. Do not configure, dispatch, rerun, or rely on CircleCI, and do not restore CircleCI configuration or status-check requirements. The owner has explicitly authorized this retirement. Continue source updates without running tests; perform the consolidated testing cycle only after the requested development updates are complete. GitHub Actions remains the repository's CI provider for that future consolidated validation, subject to the resource policy below.
 
 ## GitHub Actions resource policy — mandatory
 
@@ -30,7 +34,7 @@ This repository belongs to the user's GitHub educational account. Treat the acco
 - Avoid duplicate builds, redundant deploy jobs, oversized matrices, and unnecessary parallel jobs. Preserve sensible concurrency cancellation so superseded runs do not waste resources.
 - Diagnose failed runs from logs first. When a retry is essential, rerun only the failed job(s) or the narrowest relevant workflow; do not rerun successful jobs or entire workflows without need.
 - For documentation-only or policy-only commits, avoid triggering CI/deployment; use the [skip ci] commit-message convention where supported and appropriate.
-- Preserve existing workflows and required checks. Do not disable Actions, weaken required checks, alter account billing/budget settings, or change workflow triggers solely to reduce usage unless the user explicitly authorizes that change.
+- Preserve required GitHub Actions workflows and checks. Do not disable Actions, weaken required checks, alter account billing/budget settings, or change workflow triggers unless the user explicitly authorizes the change.
 - Follow this project's release policy. Group related changes and reserve Actions runs for essential consolidated validation and approved production releases; do not publish partial releases just to obtain feedback from CI.
 - Never assume Actions usage is free or unlimited because a repository is public or the account has educational benefits.
 

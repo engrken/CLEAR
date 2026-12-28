@@ -1,4 +1,4 @@
-// Authenticated mobile Student Roster integration, against disposable CircleCI
+// Authenticated mobile Student Roster integration, against disposable
 // PostgreSQL ONLY. Writes never reach Vercel or a production database.
 import test from 'node:test';
 import assert from 'node:assert/strict';

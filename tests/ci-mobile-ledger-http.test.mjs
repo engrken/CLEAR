@@ -1,4 +1,4 @@
-// Real GET /api/mobile ledger acceptance using ONLY a disposable local CircleCI
+// Real GET /api/mobile ledger acceptance using ONLY a disposable local
 // PostgreSQL container. Invalid legacy penalty duration exercises the actual 422
 // route without fabricating sub-cent values in a numeric(18,2) database column.
 import test from 'node:test';
