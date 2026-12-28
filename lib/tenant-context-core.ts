@@ -42,7 +42,7 @@ export async function lockAndCheckBootstrapAdminRevocation<Tx extends TenantCont
     "clear:bootstrap-admin-revocation:" + normalizedEmail
   );
   const rows = await transaction.$queryRawUnsafe<Array<{ email: string }>>(
-    'SELECT "email" FROM "GlobalAdminBootstrapRevocation" WHERE "email" = $1 FOR KEY SHARE',
+    'SELECT "email" FROM "GlobalAdminBootstrapRevocation" WHERE "email" = $1',
     normalizedEmail
   );
   return rows.length > 0;
