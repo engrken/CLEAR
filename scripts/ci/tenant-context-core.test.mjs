@@ -1168,7 +1168,9 @@ test('CLEAR global admin lifecycle, provisioning and maintenance mutations use g
   const provisioning = readFileSync(new URL('../../lib/provisioning/core.ts', import.meta.url), 'utf8');
   const provisioningActions = readFileSync(new URL('../../app/dashboard/provisions/actions.ts', import.meta.url), 'utf8');
   const maintenance = readFileSync(new URL('../../app/dashboard/provisions/maintenance/actions.ts', import.meta.url), 'utf8');
-  assert.equal((lifecycle.match(/withGlobalAdminContextTransaction\(principal/g) || []).length, 3);
+  assert.equal((lifecycle.match(/withGlobalAdminContextTransaction\(principal/g) || []).length, 4);
+  assert.ok(lifecycle.includes('revokeBootstrapAdminAction'));
+  assert.ok(lifecycle.includes('lockAndCheckBootstrapAdminRevocation(tx, bootstrapEmail)'));
   assert.ok(!lifecycle.includes('prisma.'));
   assert.equal((provisioning.match(/withGlobalAdminContextTransaction\(globalPrincipal/g) || []).length, 3);
   assert.ok(!provisioning.includes('prisma.'));
