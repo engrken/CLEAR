@@ -110,3 +110,15 @@ No RLS policy, Production migration or row write, role/grant/ownership change, N
 - Exact-head web/release and isolated PostgreSQL jobs identified three test/type-contract issues: the low-level GUC unit fixture supplied a mixed-case expected value even though normalization belongs to the email-scope wrapper; the challenge-counter fixture updated both intentionally seeded and newly inserted rows; and the validated calendar mode needed its exported `CalendarMode` type carried through the provisioning outcome.
 - Corrected the fixture to exercise a single seeded challenge row, normalized the low-level unit fixture input, and preserved the runtime calendar-mode guard while adding the corresponding static type.
 - The initial failures were CI-only findings; no Production path, database, migration, provider or environment was changed. Await the full exact-head rerun before treating the follow-up as validated.
+
+
+## 2026-12-28 — Integrate Global Admin OTP with public registration and Global Mobile contexts
+
+The Global Admin OTP/session branch (PR #221) has been brought into a dedicated integration branch based on the public-registration and Global Mobile stack. The combined implementation keeps three separate context types:
+- public organization registration email/challenge and verified-claim scopes;
+- unauthenticated Global Admin OTP email and bounded identity-registry scopes;
+- authenticated Global Admin principal and Global Mobile tenant-read scopes.
+
+The Global Admin context helper now exposes an in-transaction principal verifier so OTP verification can consume a code, activate/refresh an account and append its audit event in one transaction. The Global Mobile helper reuses that same principal verifier while keeping the mobile-session lock and organization context active through the tenant read.
+
+This is source-only integration pending combined CI. No Production RLS policy, grant, database, environment, feature flag or deployment was changed.
