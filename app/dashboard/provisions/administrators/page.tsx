@@ -15,6 +15,13 @@ export default async function GlobalAdministratorsPage() {
     redirect('/dashboard');
   }
   const actorEmail = principal.email;
+  const bootstrapEmail = (process.env.SUPER_ADMIN_EMAIL || '').trim().toLowerCase();
+  const bootstrapRevocation = bootstrapEmail
+    ? await withGlobalAdminContextTransaction(principal, tx => tx.globalAdminBootstrapRevocation.findUnique({
+        where: { email: bootstrapEmail },
+        select: { revokedAt: true, revokedByEmail: true, reason: true },
+      }))
+    : null;
   const accounts = await withGlobalAdminContextTransaction(principal, tx => tx.globalSuperAdmin.findMany({
     orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
     select: { id: true, email: true, fullName: true, status: true, invitedBy: true,
@@ -37,6 +44,12 @@ export default async function GlobalAdministratorsPage() {
         All account changes are authenticated and recorded in the security audit.
       </p>
     </header>
-    <GlobalAdminManager accounts={accounts} actorEmail={actorEmail} />
+    <GlobalAdminManager
+      accounts={accounts}
+      actorEmail={actorEmail}
+      bootstrapEmail={bootstrapEmail}
+      bootstrapRevocation={bootstrapRevocation}
+      canRevokeBootstrap={principal.id !== 'bootstrap'}
+    />
   </main>;
 }
