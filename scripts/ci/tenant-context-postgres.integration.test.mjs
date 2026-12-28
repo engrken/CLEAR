@@ -6,6 +6,8 @@ import {
   TENANT_CONTEXT_SETTING_NAMES,
   withTransactionLocalTenantContext,
   withTransactionLocalGlobalAdminContext,
+  withTransactionLocalGlobalAdminOtpContext,
+  withTransactionLocalGlobalAdminIdentityRegistryContext,
   setTransactionLocalOrganizationGroupProvisioningContext
 } from '../../lib/tenant-context-core.ts';
 
@@ -55,12 +57,38 @@ test('transaction-local organization context enforces synthetic RLS and clears o
     TENANT_CONTEXT_SETTING_NAMES.publicOrganizationRegistrationChallenge,
     operation
   );
+  const withGlobalAdminOtp = (adminEmail, operation) => withTransactionLocalGlobalAdminOtpContext(
+    runTransaction,
+    adminEmail,
+    operation
+  );
+  const withGlobalAdminIdentityRegistry = (emails, operation) => withTransactionLocalGlobalAdminIdentityRegistryContext(
+    runTransaction,
+    emails,
+    operation
+  );
 
   try {
     await prisma.$transaction(async transaction => {
       await transaction.$executeRawUnsafe(
-        "DO $$ BEGIN IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'clear_tenant_context_runtime_test') THEN CREATE ROLE clear_tenant_context_runtime_test NOLOGIN; END IF; END $$"
+        "DO $ BEGIN IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'clear_tenant_context_runtime_test') THEN CREATE ROLE clear_tenant_context_runtime_test NOLOGIN NOSUPERUSER NOBYPASSRLS NOCREATEDB NOCREATEROLE NOREPLICATION NOINHERIT; END IF; END $"
       );
+      await transaction.$executeRawUnsafe(
+        'ALTER ROLE clear_tenant_context_runtime_test NOLOGIN NOSUPERUSER NOBYPASSRLS NOCREATEDB NOCREATEROLE NOREPLICATION NOINHERIT'
+      );
+      const runtimeRoleRows = await transaction.$queryRawUnsafe(
+        'SELECT rolsuper, rolbypassrls, rolcreatedb, rolcreaterole, rolreplication, rolcanlogin, rolinherit FROM pg_roles WHERE rolname = $1',
+        'clear_tenant_context_runtime_test'
+      );
+      assert.equal(runtimeRoleRows.length, 1);
+      for (const flag of ['rolsuper', 'rolbypassrls', 'rolcreatedb', 'rolcreaterole', 'rolreplication', 'rolcanlogin', 'rolinherit']) {
+        assert.equal(runtimeRoleRows[0][flag], false, 'Synthetic runtime role must not have ' + flag);
+      }
+      const runtimeMembershipRows = await transaction.$queryRawUnsafe(
+        'SELECT count(*)::int AS count FROM pg_auth_members WHERE member = (SELECT oid FROM pg_roles WHERE rolname = $1)',
+        'clear_tenant_context_runtime_test'
+      );
+      assert.equal(runtimeMembershipRows[0].count, 0, 'Synthetic runtime role must not inherit privileges through role membership.');
       await transaction.$executeRawUnsafe(
         'CREATE TEMP TABLE tenant_context_probe (tenant_id text NOT NULL, label text NOT NULL) ON COMMIT PRESERVE ROWS'
       );
@@ -137,6 +165,36 @@ test('transaction-local organization context enforces synthetic RLS and clears o
       );
 
       await transaction.$executeRawUnsafe('DROP TABLE IF EXISTS public.organization_group_context_probe');
+      await transaction.$executeRawUnsafe(
+        'CREATE TEMP TABLE global_admin_otp_context_probe (admin_email text NOT NULL, token_hash text NOT NULL, attempts integer NOT NULL DEFAULT 0) ON COMMIT PRESERVE ROWS'
+      );
+      await transaction.$executeRawUnsafe(
+        "INSERT INTO pg_temp.global_admin_otp_context_probe (admin_email, token_hash) VALUES ('admin-a@example.invalid', 'hash-a'), ('admin-b@example.invalid', 'hash-b')"
+      );
+      await transaction.$executeRawUnsafe(
+        'GRANT SELECT, INSERT, UPDATE ON global_admin_otp_context_probe TO clear_tenant_context_runtime_test'
+      );
+      await transaction.$executeRawUnsafe('ALTER TABLE pg_temp.global_admin_otp_context_probe ENABLE ROW LEVEL SECURITY');
+      await transaction.$executeRawUnsafe('ALTER TABLE pg_temp.global_admin_otp_context_probe FORCE ROW LEVEL SECURITY');
+      await transaction.$executeRawUnsafe(
+        "CREATE POLICY global_admin_otp_context_probe_isolation ON pg_temp.global_admin_otp_context_probe USING (admin_email = NULLIF(current_setting('app.current_global_admin_otp_email', true), '')) WITH CHECK (admin_email = NULLIF(current_setting('app.current_global_admin_otp_email', true), ''))"
+      );
+
+      await transaction.$executeRawUnsafe(
+        'CREATE TEMP TABLE global_admin_identity_registry_probe (admin_email text NOT NULL, label text NOT NULL) ON COMMIT PRESERVE ROWS'
+      );
+      await transaction.$executeRawUnsafe(
+        "INSERT INTO pg_temp.global_admin_identity_registry_probe (admin_email, label) VALUES ('admin-a@example.invalid', 'A identity'), ('admin-b@example.invalid', 'B identity'), ('admin-c@example.invalid', 'C identity')"
+      );
+      await transaction.$executeRawUnsafe(
+        'GRANT SELECT ON global_admin_identity_registry_probe TO clear_tenant_context_runtime_test'
+      );
+      await transaction.$executeRawUnsafe('ALTER TABLE pg_temp.global_admin_identity_registry_probe ENABLE ROW LEVEL SECURITY');
+      await transaction.$executeRawUnsafe('ALTER TABLE pg_temp.global_admin_identity_registry_probe FORCE ROW LEVEL SECURITY');
+      await transaction.$executeRawUnsafe(
+        "CREATE POLICY global_admin_identity_registry_probe_isolation ON pg_temp.global_admin_identity_registry_probe FOR SELECT USING (admin_email = ANY (ARRAY(SELECT jsonb_array_elements_text(NULLIF(current_setting('app.current_global_admin_identity_emails', true), '')::jsonb)))"
+      );
+
       await transaction.$executeRawUnsafe(
         'CREATE TABLE public.organization_group_context_probe (group_id text NOT NULL, organization_id text NOT NULL, label text NOT NULL)'
       );
@@ -378,6 +436,89 @@ test('transaction-local organization context enforces synthetic RLS and clears o
       'Missing registration challenge context must expose no rows under the synthetic RLS policy.');
     assert.ok(unscopedChallenge.registrationId === null || unscopedChallenge.registrationId === '',
       'Registration challenge context must not leak to the next pooled transaction.');
+
+    const readForGlobalAdminOtp = async adminEmail => withGlobalAdminOtp(adminEmail, async transaction => {
+      await transaction.$executeRawUnsafe('SET LOCAL ROLE clear_tenant_context_runtime_test');
+      const rows = await transaction.$queryRawUnsafe(
+        'SELECT admin_email, token_hash, attempts FROM pg_temp.global_admin_otp_context_probe ORDER BY admin_email'
+      );
+      const [backend] = await transaction.$queryRawUnsafe('SELECT pg_backend_pid() AS backend_pid');
+      return { rows, backendPid: Number(backend.backend_pid) };
+    });
+    const otpA = await readForGlobalAdminOtp('admin-a@example.invalid');
+    const otpB = await readForGlobalAdminOtp('admin-b@example.invalid');
+    assert.deepEqual(otpA.rows.map(row => row.admin_email), ['admin-a@example.invalid']);
+    assert.deepEqual(otpB.rows.map(row => row.admin_email), ['admin-b@example.invalid']);
+    assert.equal(otpA.backendPid, otpB.backendPid,
+      'Global Admin OTP email contexts must isolate identities on a reused pooled backend.');
+
+    await withGlobalAdminOtp('admin-a@example.invalid', async transaction => {
+      await transaction.$executeRawUnsafe('SET LOCAL ROLE clear_tenant_context_runtime_test');
+      const updated = await transaction.$executeRawUnsafe(
+        'UPDATE pg_temp.global_admin_otp_context_probe SET attempts = attempts + 1 WHERE admin_email = $1',
+        'admin-a@example.invalid'
+      );
+      assert.equal(updated, 1, 'The exact Global Admin OTP email may update its own attempt counter.');
+    });
+    await assert.rejects(withGlobalAdminOtp('admin-a@example.invalid', async transaction => {
+      await transaction.$executeRawUnsafe('SET LOCAL ROLE clear_tenant_context_runtime_test');
+      await transaction.$executeRawUnsafe(
+        'UPDATE pg_temp.global_admin_otp_context_probe SET admin_email = $1 WHERE admin_email = $2',
+        'admin-b@example.invalid',
+        'admin-a@example.invalid'
+      );
+    }), /row-level security/i, 'Global Admin OTP scope must not move its key to another email.');
+
+    const unscopedOtp = await prisma.$transaction(async transaction => {
+      await transaction.$executeRawUnsafe('SET LOCAL ROLE clear_tenant_context_runtime_test');
+      const rows = await transaction.$queryRawUnsafe(
+        'SELECT admin_email FROM pg_temp.global_admin_otp_context_probe ORDER BY admin_email'
+      );
+      const [setting] = await transaction.$queryRawUnsafe(
+        'SELECT current_setting($1, true) AS admin_email',
+        TENANT_CONTEXT_SETTING_NAMES.globalAdminOtp
+      );
+      return { rows, adminEmail: setting.admin_email };
+    });
+    assert.deepEqual(unscopedOtp.rows, [],
+      'Missing Global Admin OTP email context must expose no rows under the synthetic RLS policy.');
+    assert.ok(unscopedOtp.adminEmail === null || unscopedOtp.adminEmail === '',
+      'Global Admin OTP email context must not leak to the next pooled transaction.');
+
+    const registryEmails = ['ADMIN-A@example.invalid', 'admin-b@example.invalid', 'invalid', 'admin-a@example.invalid'];
+    const registryRows = await withGlobalAdminIdentityRegistry(registryEmails, async transaction => {
+      await transaction.$executeRawUnsafe('SET LOCAL ROLE clear_tenant_context_runtime_test');
+      return transaction.$queryRawUnsafe(
+        'SELECT admin_email, label FROM pg_temp.global_admin_identity_registry_probe ORDER BY admin_email'
+      );
+    });
+    assert.deepEqual(registryRows.map(row => row.admin_email), [
+      'admin-a@example.invalid', 'admin-b@example.invalid'
+    ], 'Identity-registry context must normalize, de-duplicate and restrict reads to supplied candidate emails.');
+
+    await withGlobalAdminIdentityRegistry(['admin-a@example.invalid'], async transaction => {
+      await transaction.$executeRawUnsafe('SET LOCAL ROLE clear_tenant_context_runtime_test');
+      await assert.rejects(transaction.$executeRawUnsafe(
+        'UPDATE pg_temp.global_admin_identity_registry_probe SET label = $1 WHERE admin_email = $2',
+        'not permitted',
+        'admin-a@example.invalid'
+      ), /permission denied/i, 'Identity-registry capability must remain SELECT-only.');
+    });
+    const unscopedIdentityRegistry = await prisma.$transaction(async transaction => {
+      await transaction.$executeRawUnsafe('SET LOCAL ROLE clear_tenant_context_runtime_test');
+      const rows = await transaction.$queryRawUnsafe(
+        'SELECT admin_email FROM pg_temp.global_admin_identity_registry_probe ORDER BY admin_email'
+      );
+      const [setting] = await transaction.$queryRawUnsafe(
+        'SELECT current_setting($1, true) AS emails',
+        TENANT_CONTEXT_SETTING_NAMES.globalAdminIdentityEmails
+      );
+      return { rows, emails: setting.emails };
+    });
+    assert.deepEqual(unscopedIdentityRegistry.rows, [],
+      'Missing Global Admin identity-registry context must expose no rows under the synthetic RLS policy.');
+    assert.ok(unscopedIdentityRegistry.emails === null || unscopedIdentityRegistry.emails === '',
+      'Global Admin identity-registry context must not leak to the next pooled transaction.');
 
     const readForGlobalAdmin = async globalAdminId => withGlobalAdmin(globalAdminId, async transaction => {
       await transaction.$executeRawUnsafe('SET LOCAL ROLE clear_tenant_context_runtime_test');
