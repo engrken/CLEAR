@@ -122,3 +122,21 @@ The new migration must be applied before application deployment. The code leaves
 The additive migration now creates the append-only marker table and BEFORE UPDATE/DELETE/TRUNCATE triggers. The actor FK to GlobalSuperAdmin is restrictive. The regular source acceptance test verifies the model, migration, action gates and UI. Required disposable PostgreSQL integration checks verify the real marker helper sees a newly inserted marker under the exact OTP scope, forced-RLS probe reads only exact/candidate emails, mismatched actor inserts fail, and marker UPDATE/DELETE/TRUNCATE are rejected.
 
 The migration must be applied before deploying this application code. The Production bootstrap identity has not been revoked, and BOOTSTRAP_SUPER_ADMIN_ENABLED has not been changed.
+
+
+## Final Phase 1 bootstrap revocation validation — 2026-12-28
+
+The one-way CLEAR bootstrap revocation implementation is included in the Draft #225 feature branch at head 2b7918766faf5aa76fd24fce125c7afabf6d4e59. Its full required branch-targeted CI suite passed:
+- clear-web and release/source acceptance, including the new revocation contract, global-context transaction tests, forced-RLS probes and append-only marker/audit tests;
+- clear-mobile TypeScript/lint and Android v1.6 release safety;
+- authenticated-actions PostgreSQL concurrency/maintenance-mode integration;
+- Prisma full-history migration and schema drift rehearsal;
+- isolated Student Clearance runtime and standalone Next.js build;
+- receipt sequence, future-only timestamp migration and Manila timezone;
+- dependency security, audit, and workflow/security contracts.
+
+The forced-RLS suite tests the exact-email/candidate registry visibility, actor-bound insert policy, no-context isolation and the canonical helper's before/after marker behavior. The marker append-only database test rejects UPDATE, DELETE and TRUNCATE. The helper uses a per-normalized-email advisory transaction lock and returns a Prisma-decodable boolean query result. The implementation leaves BOOTSTRAP_SUPER_ADMIN_ENABLED unchanged.
+
+The Android Preview API smoke was skipped by the existing workflow and is not counted as passed. A separate main-targeted validation run is still required after advancing #228 to this head.
+
+Production deployment order remains: apply the additive migration first, verify a separate DB-backed Global Super Admin can log in and administer the platform, then perform any real bootstrap revocation as a separately approved operator action. No Production migration, switch mutation or revocation was performed.
