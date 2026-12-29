@@ -28,6 +28,20 @@ export type TenantContextTransactionRunner<Tx extends TenantContextTransaction> 
  * absent-row case, where SELECT FOR UPDATE alone cannot prevent a concurrent
  * first insert.
  */
+/**
+ * Serializes Global Super Admin status transitions against one shared
+ * transaction-scoped roster lock. Every operation that can reduce the active
+ * database-backed administrator count must acquire this lock before counting.
+ */
+export async function lockGlobalAdminRoster<Tx extends TenantContextTransaction>(
+  transaction: Tx
+): Promise<void> {
+  await transaction.$queryRawUnsafe(
+    "SELECT true AS locked FROM (SELECT pg_advisory_xact_lock(hashtextextended($1, 0))) AS global_admin_roster_lock",
+    "clear:global-admin-roster"
+  );
+}
+
 export async function lockAndCheckBootstrapAdminRevocation<Tx extends TenantContextTransaction>(
   transaction: Tx,
   email: string
