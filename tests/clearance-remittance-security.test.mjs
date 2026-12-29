@@ -112,6 +112,7 @@ test("public remittance resolves the roster student inside the tenant transactio
   assert.ok(rosterLookup > activeOrganizationLock, "tenant lock must precede roster lookup");
   assert.match(action, /lower\("status"\) = 'active'/);
   assert.match(action, /FOR SHARE/);
+  assert.ok(action.includes('lower("subdomain") = ${cleanDepartment}'));
   assert.ok(rosterLookup > transaction, "roster lookup must be inside the transaction");
   assert.ok(pendingInsert > rosterLookup, "insert must follow the in-transaction roster lookup");
   assert.doesNotMatch(action, /prisma\.student\.findFirst\(/, "root Prisma roster reads are forbidden in this action");
