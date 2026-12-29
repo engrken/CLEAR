@@ -150,7 +150,7 @@ test("read-only posture inventory covers effective roles, views, routines, schem
   assert.match(POSTURE_SQL.effectiveMemberships, /pg_has_role\(current_user, role\.oid, 'MEMBER'\)/);
   assert.match(POSTURE_SQL.tables, /relation\.relkind IN \('r', 'p', 'v', 'm'\)/);
   assert.match(POSTURE_SQL.tables, /relation\.reloptions AS relation_options/);
-  assert.match(POSTURE_SQL.routines, /procedure\.prosecdef AS security_definer/);
+  assert.match(POSTURE_SQL.routines, /routine\.prosecdef AS security_definer/);
   assert.match(POSTURE_SQL.routines, /has_function_privilege/);
   assert.match(POSTURE_SQL.schemas, /has_schema_privilege/);
   assert.match(POSTURE_SQL.databasePrivileges, /has_database_privilege/);
