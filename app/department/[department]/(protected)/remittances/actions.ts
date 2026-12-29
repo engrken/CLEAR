@@ -426,19 +426,6 @@ export async function submitOnlineRemittance(
   // transaction. Parallel requests for one channel/reference can no longer
   // both pass the check and write duplicate Pending submissions.
   await withFinancialTransaction(async (tx) => {
-    // Lock and revalidate the tenant before accepting a public proof. The
-    // earlier subdomain lookup alone is not a sufficient write-time check.
-    const activeOrganization = await tx.$queryRaw<Array<{ id: string }>>`
-      SELECT "id" FROM "Organization"
-      WHERE "id" = ${orgId}
-        AND lower("subdomain") = ${cleanDepartment}
-        AND lower("status") = 'active'
-      FOR SHARE
-    `;
-    if (activeOrganization.length !== 1) {
-      throw new Error('This department is not currently accepting payment proofs.');
-    }
-
     const student = await tx.student.findFirst({
       where: {
         organizationId: orgId,
