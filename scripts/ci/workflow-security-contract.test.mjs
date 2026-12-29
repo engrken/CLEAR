@@ -50,20 +50,20 @@ test('no workflow runs privileged pull_request_target events', () => {
 
 test('no workflow grants contents:write and the security validator is manual/read-only', () => {
   const writers = files.filter(name =>
-    /^\\s{2}contents:\\s*write\\s*$/m.test(readWorkflow(name))
+    /^\s{2}contents:\s*write\s*$/m.test(readWorkflow(name))
   );
   assert.deepEqual(writers, [], 'Validation workflows must not write to repository branches.');
 
   const source = readWorkflow('security-remediation-validation.yml');
   const events = onBlock(source);
-  assert.match(events, /^\\s*workflow_dispatch:\\s*$/m);
-  assert.match(source, /confirmation:[\\s\\S]*required:\\s*true/);
-  assert.match(source, /inputs\\.confirmation == 'RUN_CLEAR_SECURITY_REMEDIATION_VALIDATION'/);
-  assert.match(source, /^permissions:\\n  contents: read\\s*$/m);
-  assert.match(source, /persist-credentials:\\s*false/);
-  assert.doesNotMatch(events, /^\\s*(push|pull_request|schedule|workflow_run):/m);
-  assert.doesNotMatch(source, /git push|contents:\\s*write/);
-  assert.match(source, /npm install --package-lock-only[\\s\\S]*git diff --exit-code -- package-lock\\.json/);
+  assert.match(events, /^\s*workflow_dispatch:\s*$/m);
+  assert.match(source, /confirmation:[\s\S]*required:\s*true/);
+  assert.match(source, /inputs\.confirmation == 'RUN_CLEAR_SECURITY_REMEDIATION_VALIDATION'/);
+  assert.match(source, /^permissions:\n  contents: read\s*$/m);
+  assert.match(source, /persist-credentials:\s*false/);
+  assert.doesNotMatch(events, /^\s*(push|pull_request|schedule|workflow_run):/m);
+  assert.doesNotMatch(source, /git push|contents:\s*write/);
+  assert.match(source, /npm install --package-lock-only[\s\S]*git diff --exit-code -- package-lock\.json/);
 });
 
 test('workflows that consume secrets or queue EAS builds are manual-only', () => {
