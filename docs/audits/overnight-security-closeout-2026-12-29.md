@@ -45,6 +45,12 @@ Append-only UPDATE/DELETE/TRUNCATE triggers are defense against ordinary applica
 
 The incident-response runbook exists, but there is no recorded successful restore/decryption/reconciliation rehearsal. Before declaring recovery ready, restore a synthetic encrypted backup into disposable PostgreSQL, verify authenticity and key availability, reconcile tenant references, financial totals, receipt sequence and audit rows, and prove rollback without touching Production data.
 
+## Existing CI failure triage
+
+- Reviewed existing PR #230 GitHub Actions failures without rerunning them. The Global Mobile overview test expected the former inline global-admin transaction pattern; source now uses `withGlobalMobileAdminReadContext`, which revalidates and locks the exact bearer session and global-admin generation. The test has been aligned to that wrapper.
+- Three other failing workflows were blocked by floating action references in the manual-only production migration workflow; checkout and setup-node are now pinned to immutable commit SHAs on the isolated fix branches.
+- Fix branch: `security/overnight-clear-tenant-check-fixes-20261229`. The recorded CI results remain failed until final validation.
+
 ## Workflow and validation boundary
 
 - No CircleCI use.
