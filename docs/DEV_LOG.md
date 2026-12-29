@@ -30,3 +30,12 @@
 - The student and collection receipt preview queries now run only after the financial transaction helper locks/revalidates the organization and current tenant/global officer permissions.
 - Added a source-contract regression to the existing `scripts/ci/tenant-database-audit.test.mjs` suite (included in `test:security`). No tests were run.
 - Updated the API/Server Action authorization inventory. No database, migration, workflow, build, or deployment action was performed.
+
+
+## 2026-12-29 — Runtime-region and authorization inventory reconciliation
+
+- Confirmed CLEAR source dependencies remain on Next.js 16.5.3 and matching eslint-config-next 16.5.3; the Global Mobile Global Admin OTP route retains its streamed 2 KiB body cap. No dependency or source duplication was introduced.
+- Reconciled the Vercel project metadata with checked-in vercel.json: dashboard metadata reports project default region iad1, but the repository top-level regions: ["sin1"] overrides it for matching functions. Recorded the override and the need to verify the actual region from a READY deployment. No project setting or deployment was changed.
+- Reconciled the PR #231 source tree: the authorization manifest still contains 73 API Route Handler files and 26 dedicated Server Action modules. PR #230 tenant regression source covers the selected Global Mobile read subset; the wider method-by-method route/action inventory remains open.
+- Bootstrap revocation and append-only audit triggers are present in the dependent source stack; the replacement database-backed Global Admin, production migration, external immutable archive and production RLS remain release gates. No live bootstrap switch, role/grant, archive destination or secret was modified.
+- No tests, lint, type-check, build, GitHub Actions, CircleCI, Neon, EAS, deployment or production database operation was performed.
