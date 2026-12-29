@@ -4,6 +4,19 @@
 **Base:** current `main` snapshot reviewed 2026-12-29  
 **Purpose:** implementation readiness and release-gate record. This is not a Production certification.
 
+## Phase status matrix
+
+| Phase item | Current status | Remaining gate |
+|---|---|---|
+| Next.js upgrade | Current main is on Next.js 16.5.3. | Run final build/test on frozen branch. |
+| ESLint and Node runtime | Node 24.x pin, Next.js flat config alignment and source contract added on overnight branch. | Final lint/type-check/build; branch not merged. |
+| Global OTP body limit | Web Global OTP, Entity Admin OTP and Global Mobile OTP routes enforce streamed 2 KiB limits on main. | Final regression suite. |
+| Vercel environment | Node 24.x verified; `sin1` repo region differs from project default `iad1`; stale Preview DB bindings and unscoped `DIRECT_URL` inventoried. | Confirm effective region and retire preview overrides safely. |
+| Bootstrap administrator | `BOOTSTRAP_SUPER_ADMIN_ENABLED` is absent and code defaults it to enabled; PR #231 adds database-backed revocation. | Verify replacement admins before disabling; no production change. |
+| Cross-tenant authorization | Draft PR #230 has transaction-scoped checks; failure fixes isolated on a PR-head branch. | Final regression tests and complete route inventory. |
+| RLS and audit integrity | PR #231 design and synthetic tests; custom GUC is not an unforgeable boundary. | Trusted issuer, restricted runtime role, production grant/ownership review and independent audit archive. |
+| Quotas and recovery | Not certified. | Aggregate upload/download quotas and successful restore/decryption/reconciliation drill. |
+
 ## Current implementation stack
 
 - **Draft PR #230:** Global Mobile cross-tenant regression and transaction locking remain separate stacked work. On this main-based overnight branch, the public online-remittance student lookup now runs inside the existing serializable `withFinancialTransaction` transaction; that transaction first locks and revalidates the active Organization row with `FOR SHARE`, then resolves the student by `organizationId`, then inserts the pending remittance. The source-contract test checks this order. The regression test is now included in `test:finance` so it is part of the consolidated financial test run. This branch does not claim to set a tenant-context GUC; the RLS authority capability remains in the separately stacked tenant-context feature branch. Not yet validated in the coordinated final cycle.
