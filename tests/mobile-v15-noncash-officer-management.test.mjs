@@ -47,7 +47,7 @@ test('native officer create and role-edit use a separately gated tenant route', 
   }), false);
   const route = source('app/api/mobile/orgs/[org]/users/manage/route.ts');
   assert.match(route, /requireMobileOfficer\(req, slug, 'tab-users'\)/);
-  assert.match(route, /isReservedGlobalAdminEmail/);
+  assert.match(route, /findReservedGlobalAdminEmailsInTransaction/);
   assert.match(route, /Prisma\.TransactionIsolationLevel\.Serializable/);
   assert.match(route, /tx\.tenantUser\.updateMany/);
   assert.match(route, /tx\.mobileSession\.updateMany/);
@@ -65,7 +65,7 @@ test('native account status changes share web admin, role, audit and last admin 
   const middleware = source('lib/mobile/http.ts');
   assert.match(route, /requireMobileOfficer\(req, slug, 'tab-users'\)/);
   assert.match(route, /isAdminRole\(ctx.officer.role\)/);
-  assert.match(route, /isReservedGlobalAdminEmail\(target.email\)/);
+  assert.match(route, /findReservedGlobalAdminEmailsInTransaction/);
   assert.match(route, /tx\.tenantUser\.count/);
   assert.match(route, /At least one active administrator must remain/);
   assert.match(route, /current\.id === officer\.id/);
@@ -79,6 +79,24 @@ test('native account status changes share web admin, role, audit and last admin 
   assert.match(cap, /isAdminRole\(officer.role\)/);
   assert.match(cap, /'tenant.users.status'/);
   assert.match(middleware, /mobileTenantUserWriteEnvironment/);
+});
+
+
+test('mobile officer reads and mutations keep current tab authority and Global Admin collision checks in-transaction', () => {
+  const manage = source('app/api/mobile/orgs/[org]/users/manage/route.ts');
+  const users = source('app/api/mobile/orgs/[org]/users/route.ts');
+  const payments = source('app/api/mobile/orgs/[org]/payments/route.ts');
+  const superAdmin = source('lib/super-admin.ts');
+  assert.match(manage, /findReservedGlobalAdminEmailsInTransaction/);
+  assert.doesNotMatch(manage, /isReservedGlobalAdminEmail|withOrganizationContextTransaction/);
+  assert.match(manage, /withOrganizationPrincipalContextInTransaction/);
+  assert.match(manage, /current\?\.email/);
+  assert.match(users, /withOrganizationPrincipalContextTransaction/);
+  assert.match(users, /findReservedGlobalAdminEmailsInTransaction/);
+  assert.doesNotMatch(users, /isReservedGlobalAdminEmail|withOrganizationContextTransaction/);
+  assert.match(superAdmin, /withTransactionLocalGlobalAdminIdentityRegistryContext/);
+  assert.match(payments, /withFinancialTransaction/);
+  assert.match(payments, /financialTenantContextForOfficer\(org\.id, officer, 'tab-payment'\)/);
 });
 
 test('officer editing is native, independently role-scoped and leaves financial writes disabled', () => {
