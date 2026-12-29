@@ -13,3 +13,12 @@
 - Removed the unused root-Prisma `resolveStudentDbId` helper to prevent accidental use outside the scoped transaction.
 - Added a source-contract test for this boundary and documented the review in the authorization inventory. Tests were intentionally not run yet.
 - No Production database, Neon migration, workflow, build, secret, or deployment action was performed.
+
+
+## 2026-12-29 — Server Action authorization and Global Admin continuity
+
+- Reviewed cashier remittance, collection-credit preview, and student roster Server Actions. Their reviewed database writes use financial/organization transaction wrappers and callback transaction clients; the full 26-action inventory remains open.
+- Added `lockGlobalAdminRoster`, a transaction-scoped Postgres advisory lock shared by bootstrap revocation and Global Admin status changes.
+- `updateGlobalAdminStatus` now refuses to disable/revoke the last active database-backed Global Super Admin while holding the roster lock. This closes the concurrent two-admin-status write-skew path as well as the single-last-admin case.
+- Added a source-contract regression to `scripts/ci/bootstrap-admin-policy.test.mjs`, already included by `test:security`. Tests have not been run.
+- Updated the authorization inventory. No Production database, migration, grant, Vercel environment, workflow, build or deployment action was performed.
