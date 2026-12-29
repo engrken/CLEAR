@@ -49,7 +49,7 @@ Escalate Critical/High incidents to the platform owner and the affected institut
 
 ## 6. Audit and workflow integrity
 
-- Preserve `GlobalAdminAudit` and tenant `SystemLog` evidence. PR #216 proposes append-only triggers for Global Admin audit entries; until released, do not assume database-level append-only enforcement is active. Even after deployment, a database owner/superuser can disable those triggers.
+- Preserve GlobalAdminAudit, GlobalAdminBootstrapRevocation and tenant SystemLog evidence. The current CLEAR draft security stack includes database triggers rejecting UPDATE, DELETE and TRUNCATE on the two global-admin tables; those migrations are not deployed to Production. Even after deployment, a database owner/superuser can disable/drop the triggers. The separate immutable-archive and role-separation work remains a release gate.
 - Review GitHub workflow permissions, action versions, secret scope and the exact ref that ran. Do not dispatch a Production migration, release, Android build/publish or external-service workflow without an approved change.
 - Use disposable PostgreSQL for CI. The legacy Neon preview branch automation was removed in PR #215; do not reintroduce automatic Neon branch create/delete jobs.
 
@@ -62,8 +62,8 @@ Record timeline, exact recovery point, affected tenant scope, credential rotatio
 ## 8. Current limitations
 
 - `BOOTSTRAP_SUPER_ADMIN_ENABLED` is not currently set in Vercel Production, so the bootstrap identity remains enabled by default. Do not disable it before a replacement admin is verified.
-- PR #211/#213 and PR #216 are source proposals; their database posture/RLS/audit protections must not be treated as deployed Production controls until their migrations and exact commits are released and verified.
-- The workflow-removal and audit-append-only changes are in separate draft PRs. No Production configuration, database restore, secret rotation, deployment rollback or incident simulation was performed while preparing this runbook.
+- The dependent CLEAR security PR stack (#228, #230 and #231, with its source dependencies) remains Draft. Bootstrap-revocation and append-only audit changes are source/migration proposals only; Production RLS remains disabled, no database roles/grants were changed, and no external immutable audit archive has been selected or provisioned.
+- The workflow retirement, bootstrap revocation and audit-append-only changes remain in the dependent Draft stack. No Production configuration, database restore, secret rotation, deployment rollback or incident simulation was performed while preparing this runbook.
 
 
 ## Audit cycle update — integrated validation and open recovery controls (2026-12-28)
@@ -89,3 +89,14 @@ Record timeline, exact recovery point, affected tenant scope, credential rotatio
 ## CLEAR Node runtime parity update — 2026-12-28
 
 The web production build and database-backed CI workflows now target Node 24, matching the Vercel Production runtime. Expo/mobile/EAS workflows intentionally remain on Node 22. The regular test inventory includes a regression check for the split. The change is source/CI only; no deployment was created and no Production runtime setting was changed.
+
+
+## 2026-12-29 — integrated security status and recovery gates
+
+- Draft CLEAR #230 adds a disposable PostgreSQL A/B Global Mobile tenant test under FORCE RLS, including invalid administrator/session, revoked, expired and stale-generation cases, and an overview/session-lock race check. Its source is not executed in this development pass.
+- Draft CLEAR #231 defines the 39-model RLS policy classes and runtime/migration/audit role separation. Production RLS is still disabled; the actual Vercel runtime database role, owner/BYPASSRLS status, effective grants, and protected archive destination remain unverified.
+- Bootstrap administrator revocation is available in the draft application/migration source only. Keep BOOTSTRAP_SUPER_ADMIN_ENABLED unchanged; do not revoke the live bootstrap identity until the additive migration is separately deployed and a replacement database-backed Global Super Admin has successfully authenticated.
+- GlobalAdminAudit and GlobalAdminBootstrapRevocation have append-only trigger migrations in the draft stack. This reduces ordinary runtime mutation paths but does not prevent a database owner/superuser from altering the triggers or data. No independent immutable archive has been provisioned.
+- Vercel project metadata reports Node.js 24.x. CLEAR vercel.json declares regions: [sin1], overriding the project dashboard iad1 default for matching functions; verify actual function regions from a READY release rather than this source setting alone.
+- A backup/restore, object-storage, signing-key recovery and application rollback drill has not been completed. Treat recovery readiness as unproven until a synthetic restore rehearsal and reconciliation are recorded.
+- No Production database/Neon operation, RLS activation, role/grant change, secret mutation, deployment, test, build, GitHub Actions, CircleCI or EAS workflow was performed for this update.
