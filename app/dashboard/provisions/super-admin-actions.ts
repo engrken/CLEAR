@@ -1,7 +1,7 @@
 'use server';
 
 import { withGlobalAdminContextTransaction, type GlobalAdminTransactionPrincipal } from '@/lib/tenant-context';
-import { lockAndCheckBootstrapAdminRevocation } from '@/lib/tenant-context-core';
+import { lockAndCheckBootstrapAdminRevocation, lockGlobalAdminRoster } from '@/lib/tenant-context-core';
 import { requireSuperAdmin } from '@/lib/permissions';
 import { isConfiguredBootstrapAdminEmail, normalizeGlobalAdminEmail } from '@/lib/super-admin';
 import { revalidatePath } from 'next/cache';
@@ -285,6 +285,7 @@ export async function updateGlobalAdminStatus(formData: FormData) {
     throw new Error('Invalid global administrator action.');
 
   await withGlobalAdminContextTransaction(principal, async (tx) => {
+    await lockGlobalAdminRoster(tx);
     const target = await tx.globalSuperAdmin.findUnique({ where: { id } });
     if (!target) throw new Error('Global administrator not found.');
     if (target.email === actorEmail || isConfiguredBootstrapAdminEmail(target.email))
@@ -295,6 +296,12 @@ export async function updateGlobalAdminStatus(formData: FormData) {
       (command === 'enable' && target.status === 'Disabled') ||
       (command === 'revoke' && target.status !== 'Revoked');
     if (!allowed) throw new Error('Invalid status transition.');
+    if (target.status === 'Active' && command !== 'enable') {
+      const activeAdmins = await tx.globalSuperAdmin.count({ where: { status: 'Active' } });
+      if (activeAdmins <= 1) {
+        throw new Error('At least one active database-backed Global Super Admin must remain.');
+      }
+    }
 
     const nextStatus = command === 'disable' ? 'Disabled' :
       command === 'enable' ? (target.activatedAt ? 'Active' : 'Pending') : 'Revoked';
