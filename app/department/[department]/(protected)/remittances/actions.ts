@@ -494,7 +494,7 @@ export async function submitOnlineRemittance(
         details: `Received ₱${amount.toFixed(2)} online payment proof from registered student ${student.studentId} via ${paymentChannel}.`,
       },
     });
-  }, { tenantContext: { organizationId: orgId, authority: { kind: "public" } } });
+  });
 
   revalidatePath(`/department/${cleanDepartment}/remittances`);
   revalidatePath(`/department/${cleanDepartment}/clearance`);
