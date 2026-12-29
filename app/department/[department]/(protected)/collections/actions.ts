@@ -1,7 +1,7 @@
 "use server";
 import { postAuthorizedPayment } from "@/lib/financial/authorized-payment";
 import { moneyNumber } from "@/lib/money-precision";
-import { withOrganizationContextTransaction } from "@/lib/tenant-context";
+import { financialTenantContextForOfficer, withFinancialTransaction } from "@/lib/financial-transaction";
 import { requireTabAccess } from "@/lib/permissions";
 import { summarizeValidCollectionCredits } from "@/lib/collection-payment-preview.mjs";
 
@@ -24,7 +24,7 @@ export async function getStudentPaymentCredits(
   if (!studentId || studentId.length > 100 || !ay || !term || ay.length > 80 || term.length > 80) {
     throw new Error("Valid student and academic period are required.");
   }
-  const receipts = await withOrganizationContextTransaction(organizationId, async tx => {
+  const receipts = await withFinancialTransaction(async tx => {
     const student = await tx.student.findFirst({
       where: { organizationId, studentId: { equals: studentId, mode: "insensitive" } },
       select: { id: true },
@@ -34,6 +34,8 @@ export async function getStudentPaymentCredits(
       where: { organizationId, academicYear: ay, term, studentId: student.id },
       select: { itemDescription: true, amountPaid: true, status: true, paymentType: true },
     });
+  }, {
+    tenantContext: financialTenantContextForOfficer(organizationId, officer, "tab-payment")
   });
   return { credits: summarizeValidCollectionCredits(receipts.map(r => ({ ...r, amountPaid: moneyNumber(r.amountPaid) }))) };
 }
