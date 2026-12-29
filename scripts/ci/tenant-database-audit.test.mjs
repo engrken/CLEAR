@@ -157,3 +157,28 @@ test("read-only posture inventory covers effective roles, views, routines, schem
   assert.match(POSTURE_SQL.defaultPrivileges, /pg_default_acl/);
   assert.match(POSTURE_SQL.defaultPrivileges, /aclexplode/);
 });
+
+
+test("posture summary separates relation types and highlights privileged grants", () => {
+  const summary = summarizeTenantPosture({
+    tables: [
+      { table_name: "Student", relation_kind: "r", has_organization_id: true, rls_enabled: false, policy_count: 0 },
+      { table_name: "TenantView", relation_kind: "v", has_organization_id: false },
+      { table_name: "TenantMaterialized", relation_kind: "m", has_organization_id: false }
+    ],
+    effectiveMemberships: [{ effective_role: "runtime_writer" }],
+    schemas: [{ schema_name: "public", can_create: true }],
+    databasePrivileges: [{ can_create: true, can_create_temp: true }],
+    routines: [{ routine_name: "unsafe_helper", security_definer: true }],
+    defaultPrivileges: [{ object_type: "r", privilege_type: "INSERT" }]
+  });
+  assert.equal(summary.publicTableCount, 1);
+  assert.equal(summary.publicViewCount, 1);
+  assert.equal(summary.publicMaterializedViewCount, 1);
+  assert.equal(summary.effectiveRoleMembershipCount, 1);
+  assert.equal(summary.schemaCreatePrivilegeCount, 1);
+  assert.equal(summary.databaseCreatePrivilege, true);
+  assert.equal(summary.databaseTempPrivilege, true);
+  assert.equal(summary.securityDefinerRoutineCount, 1);
+  assert.equal(summary.defaultPrivilegeCount, 1);
+});
