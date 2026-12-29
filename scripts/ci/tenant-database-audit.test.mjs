@@ -55,3 +55,22 @@ test("collector uses fixed catalog queries after verifying read-only state", asy
   assert.deepEqual(calls, ["identity", "runtimeRole", "memberships", "tables", "policies", "grants", "sequences"]);
   assert.equal(report.summary.directTenantKeyTableCount, 1);
 });
+
+
+test("collection credit preview revalidates tab permission inside the financial transaction", async () => {
+  const { readFileSync } = await import("node:fs");
+  const source = readFileSync(
+    new URL("../../app/department/[department]/(protected)/collections/actions.ts", import.meta.url),
+    "utf8",
+  );
+  const start = source.indexOf("export async function getStudentPaymentCredits(");
+  const end = source.indexOf("export async function recordPayment(", start);
+  assert.ok(start >= 0 && end > start, "credit preview action is present");
+  const action = source.slice(start, end);
+  assert.match(action, /requireTabAccess\("tab-payment", slug\)/);
+  assert.match(action, /withFinancialTransaction\(async tx =>/);
+  assert.match(action, /financialTenantContextForOfficer\(organizationId, officer, "tab-payment"\)/);
+  assert.match(action, /tx\.student\.findFirst/);
+  assert.match(action, /tx\.collection\.findMany/);
+  assert.doesNotMatch(action, /withOrganizationContextTransaction|prisma\./);
+});
