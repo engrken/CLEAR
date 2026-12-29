@@ -210,18 +210,21 @@ export const POSTURE_SQL = Object.freeze({
 });
 
 export function summarizeTenantPosture({ tables = [], policies = [], memberships = [], effectiveMemberships = [], grants = [], sequences = [], schemas = [], databasePrivileges = [], routines = [], defaultPrivileges = [] }) {
-  const directTenantKeyTables = tables.filter(table =>
+  const isTable = table => table.relation_kind === undefined || table.relation_kind === "r" || table.relation_kind === "p";
+  const directTenantKeyRelations = tables.filter(table =>
     table.has_school_id === true || table.has_organization_id === true
   );
-  const rlsEnabledTables = tables.filter(table => table.rls_enabled === true);
-  const rlsForcedTables = tables.filter(table => table.rls_forced === true);
+  const directTenantKeyTables = directTenantKeyRelations.filter(isTable);
+  const rlsEnabledTables = tables.filter(table => isTable(table) && table.rls_enabled === true);
+  const rlsForcedTables = tables.filter(table => isTable(table) && table.rls_forced === true);
   const missingPolicies = directTenantKeyTables.filter(table => Number(table.policy_count ?? 0) === 0);
   const missingRls = directTenantKeyTables.filter(table => table.rls_enabled !== true);
 
   return {
-    publicTableCount: tables.filter(table => table.relation_kind === undefined || table.relation_kind === "r" || table.relation_kind === "p").length,
+    publicTableCount: tables.filter(isTable).length,
     publicViewCount: tables.filter(table => table.relation_kind === "v").length,
     publicMaterializedViewCount: tables.filter(table => table.relation_kind === "m").length,
+    directTenantKeyRelationCount: directTenantKeyRelations.length,
     directTenantKeyTableCount: directTenantKeyTables.length,
     rlsEnabledTableCount: rlsEnabledTables.length,
     rlsForcedTableCount: rlsForcedTables.length,
