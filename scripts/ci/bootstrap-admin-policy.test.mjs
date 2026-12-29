@@ -163,3 +163,31 @@ test("bootstrap revocation status remains reserved and invalidates existing web 
   assert.match(actions, /action: 'REVOKE_BOOTSTRAP_ADMIN'/);
   assert.match(page, /bootstrapRevocation/);
 });
+
+
+test("Global Admin roster updates serialize and cannot remove the last active database-backed administrator", async () => {
+  const { readFileSync } = await import("node:fs");
+  const source = relative => readFileSync(new URL("../../" + relative, import.meta.url), "utf8");
+  const core = source("lib/tenant-context-core.ts");
+  const actions = source("app/dashboard/provisions/super-admin-actions.ts");
+
+  assert.match(core, /export async function lockGlobalAdminRoster/);
+  assert.match(core, /pg_advisory_xact_lock\(hashtextextended\(\$1, 0\)\)/);
+  assert.match(core, /clear:global-admin-roster/);
+  assert.match(actions, /lockAndCheckBootstrapAdminRevocation, lockGlobalAdminRoster/);
+
+  const bootstrapStart = actions.indexOf("export async function revokeBootstrapAdminAction");
+  const bootstrapRosterLock = actions.indexOf("await lockGlobalAdminRoster(tx)", bootstrapStart);
+  const bootstrapCount = actions.indexOf("tx.globalSuperAdmin.count({ where: { status: 'Active' } })", bootstrapStart);
+  assert.ok(bootstrapStart >= 0 && bootstrapRosterLock > bootstrapStart && bootstrapCount > bootstrapRosterLock,
+    "Bootstrap revocation must hold the roster lock before checking active database-backed administrators.");
+
+  const statusStart = actions.indexOf("export async function updateGlobalAdminStatus");
+  const statusRosterLock = actions.indexOf("await lockGlobalAdminRoster(tx)", statusStart);
+  const targetRead = actions.indexOf("tx.globalSuperAdmin.findUnique({ where: { id } })", statusStart);
+  const lastActiveGuard = actions.indexOf("target.status === 'Active' && command !== 'enable'", statusStart);
+  const activeCount = actions.indexOf("tx.globalSuperAdmin.count({ where: { status: 'Active' } })", lastActiveGuard);
+  assert.ok(statusStart >= 0 && statusRosterLock > statusStart && targetRead > statusRosterLock &&
+    lastActiveGuard > targetRead && activeCount > lastActiveGuard,
+    "Status changes must serialize, then refuse disabling or revoking the last active database-backed administrator.");
+});
