@@ -79,6 +79,35 @@ export type OrganizationTransactionPrincipal = {
  * then revalidates the current tenant officer and tab grant on that same
  * transaction client. This avoids nesting interactive transactions.
  */
+/**
+ * Opens an organization transaction and keeps the current officer plus
+ * required tab permission locked/revalidated for every query in the callback.
+ */
+export function withOrganizationPrincipalContextTransaction<TResult>(
+  principal: OrganizationTransactionPrincipal,
+  operation: (transaction: Prisma.TransactionClient) => Promise<TResult>,
+  options: {
+    timeoutMs?: number;
+    maxWaitMs?: number;
+    isolationLevel?: Prisma.TransactionIsolationLevel;
+  } = {}
+): Promise<TResult> {
+  const timeout = options.timeoutMs ?? TENANT_TRANSACTION_OPTIONS.timeout;
+  const maxWait = options.maxWaitMs ?? TENANT_TRANSACTION_OPTIONS.maxWait;
+  if (!Number.isInteger(timeout) || timeout < 1_000 || timeout > 90_000 ||
+      !Number.isInteger(maxWait) || maxWait < 1_000 || maxWait > 30_000) {
+    throw new Error('Invalid organization principal transaction timing options.');
+  }
+  return prisma.$transaction(
+    transaction => withOrganizationPrincipalContextInTransaction(transaction, principal, operation),
+    {
+      timeout,
+      maxWait,
+      ...(options.isolationLevel ? { isolationLevel: options.isolationLevel } : {}),
+    }
+  );
+}
+
 export function withOrganizationPrincipalContextInTransaction<TResult>(
   transaction: Prisma.TransactionClient,
   principal: OrganizationTransactionPrincipal,
