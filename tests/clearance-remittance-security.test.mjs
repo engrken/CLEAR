@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { isClosedPenaltyStatus, isOutstandingPenalty, isCanonicalPenaltyReceipt } from "../lib/penalty-clearance-status.ts";
 import { ingressClientIp, normalizePublicPaymentChannel } from "../lib/public-remittance-security.ts";
 
