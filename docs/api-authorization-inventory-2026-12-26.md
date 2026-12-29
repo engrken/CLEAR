@@ -323,3 +323,17 @@ A recursive source-tree count at the PR #231 review head `f66c767c6b4e99c2e45c3d
 The count is a file-tree reconciliation, not a completed action-by-action audit. PR #230 new tenant regression source directly covers the selected-organization Global Mobile dashboard, students, ledger, paginated ledger and pending-remittance read paths plus the overview session-lock race. The remaining route methods and action exports still require method-by-method recording of principal acquisition, organization source, object/parent ownership, capability/role gates, transaction client, raw SQL and provider side effects, audit event and corresponding positive/negative tests. The 73/26 counts must not be used as evidence that this broader review has passed.
 
 The relevant code and disposable-PostgreSQL test source are in the dependent Draft stack (#213 → #224 → #225 → #230 → #231). No tests, lint, type-check, build or workflow was run for this reconciliation.
+
+
+## 2026-12-29 — Mobile officer management and payment preflight
+
+The mobile API review covered the `/users`, `/users/manage` and `/payments` endpoints:
+
+- Officer listing now executes cursor ownership validation and the paginated TenantUser read inside a single `withOrganizationPrincipalContextTransaction` requiring `tab-users`. A revoked session or removed tab permission cannot continue using a point-in-time `requireMobileOfficer` result for the list query.
+- Status changes now load the current target row and check the protected Global Admin identity registry inside the same tenant-principal write transaction before applying the status, OTP reset, mobile-session revocation and system log.
+- Full create/edit now checks both the requested email and the current target email against the Global Admin identity registry in the same transaction that performs the tenant-user create/update, session revocation and system log. The existing unique-email/username, last-active-admin, self-edit and stale-version protections remain.
+- Added `findReservedGlobalAdminEmailsInTransaction` to `lib/super-admin.ts`. It installs the narrowly scoped identity-registry capability on the already active transaction and returns only matching reserved email strings; it does not expose Global Admin account state or credentials.
+- The mobile payment preflight now uses `withFinancialTransaction` and `financialTenantContextForOfficer(..., "tab-payment")` so student, fee/package and idempotency-date lookups revalidate the current officer permission before reading. The payment posting still goes through `postAuthorizedPayment`, which independently revalidates authority and recomputes accounting constraints in its own serializable write transaction.
+- Added/updated source-contract assertions in `tests/mobile-v15-noncash-officer-management.test.mjs`. Not run.
+
+Mobile JSON parsing already uses the shared bounded 64 KiB reader, so no duplicate route-specific cap was added. No Production DB, RLS, migration, grant, workflow, test, build, deployment or paid service was used.
