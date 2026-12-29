@@ -64,3 +64,10 @@ Before any RLS migration is proposed for Production:
 ### Current implementation status
 
 The current transaction-local settings and context helpers remain application plumbing only. No Production RLS policy, FORCE RLS, role, grant, secret, or database connection was changed in this review. The next safe deliverable is a reviewed per-table policy matrix and trust-model decision, followed by disposable PostgreSQL tests under a restricted synthetic runtime role. Production catalog inspection still requires an explicitly authorized read-only run using the actual restricted runtime credential.
+
+
+## 2026-12-30 — read-only catalog coverage expansion
+
+The guarded posture collector now includes non-system schemas and their effective USAGE/CREATE privileges; current-database CONNECT/CREATE/TEMP privileges; views and materialized views alongside ordinary/partitioned tables (including relation options such as view security settings); executable routines with owner, SECURITY DEFINER flag, configured routine settings/search-path data and effective EXECUTE privilege; default ACL entries; and effective/transitive role membership in addition to direct memberships.
+
+These are fixed catalog SELECT statements executed only after the CLI starts and verifies a read-only transaction. The change expands what the source audit can report; it is not a live database inspection. The CLI has not been run against CLEAR Neon or Production, and no role/grant, schema, policy, migration or environment was changed.
