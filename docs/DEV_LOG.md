@@ -78,3 +78,10 @@
 
 
 - Follow-up source review added summary coverage for table/view/materialized-view counts, effective role membership, schema/database CREATE/TEMP privileges, SECURITY DEFINER routine count and default ACL count. The expanded catalog query suite remains unexecuted pending the consolidated validation window.
+
+
+## 2026-12-30 — RLS posture summary relation-type correction
+
+- Corrected the read-only posture summary so tenant-keyed views and materialized views remain visible as tenant-keyed relations but are not falsely reported as base tables missing row-level security or table policies. PostgreSQL RLS flags/policies apply to ordinary and partitioned tables; view security/invoker behavior is separately inventoried through relation kind/options.
+- Added a source-contract fixture containing tenant-keyed table, view and materialized view and assertions that only the table appears in missing-RLS/missing-policy results.
+- No live database query or posture collection was performed. The test was added but not run; Production RLS and runtime-role posture remain unverified.
