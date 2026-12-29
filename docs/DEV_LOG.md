@@ -39,3 +39,13 @@
 - Reconciled the PR #231 source tree: the authorization manifest still contains 73 API Route Handler files and 26 dedicated Server Action modules. PR #230 tenant regression source covers the selected Global Mobile read subset; the wider method-by-method route/action inventory remains open.
 - Bootstrap revocation and append-only audit triggers are present in the dependent source stack; the replacement database-backed Global Admin, production migration, external immutable archive and production RLS remain release gates. No live bootstrap switch, role/grant, archive destination or secret was modified.
 - No tests, lint, type-check, build, GitHub Actions, CircleCI, Neon, EAS, deployment or production database operation was performed.
+
+
+## 2026-12-29 — Mobile principal transaction follow-through
+
+- Added the organization principal transaction wrapper for standalone read/write callbacks.
+- Mobile officer pagination/cursor lookup now holds the current `tab-users` permission through the same transaction as the read.
+- Mobile officer status and full create/edit now perform Global Admin reserved-email collision checks inside the write transaction using the narrowly scoped identity-registry capability; no separate preflight lookup remains.
+- Mobile payments preflight now revalidates `tab-payment` inside a financial transaction before resolving student, fee/package and idempotency date. The write core independently revalidates before posting.
+- Updated existing source-contract tests; tests were not run.
+- No CLEAR Neon/Production database, migration, grants, build, workflow or deployment was used.
