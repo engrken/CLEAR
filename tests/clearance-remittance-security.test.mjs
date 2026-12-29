@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { isClosedPenaltyStatus, isOutstandingPenalty, isCanonicalPenaltyReceipt } from "../lib/penalty-clearance-status.ts";
 import { ingressClientIp, normalizePublicPaymentChannel } from "../lib/public-remittance-security.ts";
 
@@ -93,4 +94,23 @@ test("unrelated receipt, mismatched student, term or penalty reference never hid
     itemDescription: 'Other fee mentioning ' + penaltyId }, student, [linked]), false);
   assert.equal(isCanonicalPenaltyReceipt({ ...receipt, itemDescription: 'Normal penalty ₱10' }, student, [linked]), false);
   assert.equal(isCanonicalPenaltyReceipt(receipt, student, [{ ...linked, fineAmount: NaN }]), false);
+});
+
+
+test("public remittance resolves the roster student inside the tenant transaction", () => {
+  const source = readFileSync(new URL("../app/department/[department]/(protected)/remittances/actions.ts", import.meta.url), "utf8");
+  const start = source.indexOf("export async function submitOnlineRemittance(");
+  const end = source.indexOf("export async function submitOnlineRemittanceDirect(", start);
+  assert.ok(start >= 0 && end > start, "public submission action must remain identifiable");
+  const action = source.slice(start, end);
+  const transaction = action.indexOf("await withFinancialTransaction(async (tx) =>");
+  const rosterLookup = action.indexOf("const student = await tx.student.findFirst({", transaction);
+  const pendingInsert = action.indexOf("await tx.onlineRemittance.create({", rosterLookup);
+  assert.ok(transaction >= 0);
+  assert.ok(rosterLookup > transaction, "roster lookup must be inside the transaction");
+  assert.ok(pendingInsert > rosterLookup, "insert must follow the in-transaction roster lookup");
+  assert.doesNotMatch(action, /prisma\.student\.findFirst\(/, "root Prisma roster reads are forbidden in this action");
+  assert.match(action, /authority:\s*\{\s*kind:\s*"public"\s*\}/);
+  assert.match(action, /studentId:\s*student\.studentId/);
+  assert.match(action, /studentName:\s*student\.fullName/);
 });
