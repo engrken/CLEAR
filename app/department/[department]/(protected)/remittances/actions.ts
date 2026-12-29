@@ -39,22 +39,6 @@ function generateReference(prefix: string): string {
   return `${prefix}-${randomUUID().slice(0, 12).toUpperCase()}`;
 }
 
-async function resolveStudentDbId(orgId: string, identifier: string | null) {
-  if (!identifier) return null;
-
-  let student = await prisma.student.findFirst({
-    where: { id: identifier, organizationId: orgId }
-  });
-
-  if (!student) {
-    student = await prisma.student.findFirst({
-      where: { studentId: identifier, organizationId: orgId }
-    });
-  }
-
-  return student ? student.id : null;
-}
-
 // =========================================================================
 // ONLINE REMITTANCE (QUEUE VERIFICATION)
 // =========================================================================
