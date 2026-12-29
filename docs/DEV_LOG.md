@@ -49,3 +49,11 @@
 - Mobile payments preflight now revalidates `tab-payment` inside a financial transaction before resolving student, fee/package and idempotency date. The write core independently revalidates before posting.
 - Updated existing source-contract tests; tests were not run.
 - No CLEAR Neon/Production database, migration, grants, build, workflow or deployment was used.
+
+
+## 2026-12-29 — CLEAR documentation and workflow-contract reconciliation
+
+- Updated scripts/ci/workflow-security-contract.test.mjs to require zero contents: write workflows and to assert manual typed confirmation, read-only permissions, no checkout credential persistence, and no self-pushing lockfile behavior for the security validator. The test has not been run.
+- Reconciled the old 38-model main baseline against the current draft stack's 39-model count (28 direct tenant / 11 control-plane-auth models) by adding an explicit feature-stack note; did not rewrite the historical baseline.
+- Corrected the Global Admin audit runbook: append-only triggers and bootstrap-revocation source are Draft-only, Production RLS and role separation are not deployed, and no independent immutable archive or restore drill is complete.
+- Updated the GitHub Actions review to record the current 20-workflow source posture and zero-write policy. No workflows, tests, builds, database operations, deployments or external provider actions were run.
