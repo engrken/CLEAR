@@ -85,8 +85,8 @@ export const POSTURE_SQL = Object.freeze({
       owner_role.rolname AS owner_role,
       defaults.defaclobjtype AS object_type,
       COALESCE(grantee_role.rolname, 'PUBLIC') AS grantee,
-      privilege.privilege_type,
-      privilege.is_grantable
+      acl_entry.privilege_type,
+      acl_entry.is_grantable
     FROM pg_default_acl AS defaults
     JOIN pg_roles AS owner_role ON owner_role.oid = defaults.defaclrole
     LEFT JOIN pg_namespace AS namespace ON namespace.oid = defaults.defaclnamespace
@@ -112,8 +112,8 @@ export const POSTURE_SQL = Object.freeze({
           ELSE expanded.privilege_type::text
         END AS privilege_type,
         expanded.is_grantable
-    ) AS privilege
-    ORDER BY schema_name, owner_role.rolname, object_type, grantee, privilege.privilege_type
+    ) AS acl_entry
+    ORDER BY schema_name, owner_role.rolname, object_type, grantee, acl_entry.privilege_type
   `,
   tables: `
     SELECT
