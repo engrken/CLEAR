@@ -22,3 +22,11 @@
 - `updateGlobalAdminStatus` now refuses to disable/revoke the last active database-backed Global Super Admin while holding the roster lock. This closes the concurrent two-admin-status write-skew path as well as the single-last-admin case.
 - Added a source-contract regression to `scripts/ci/bootstrap-admin-policy.test.mjs`, already included by `test:security`. Tests have not been run.
 - Updated the authorization inventory. No Production database, migration, grant, Vercel environment, workflow, build or deployment action was performed.
+
+
+## 2026-12-29 — Collection preview authority revalidation
+
+- Changed `getStudentPaymentCredits` to use `withFinancialTransaction` and an officer-derived `tab-payment` authority instead of organization-only context.
+- The student and collection receipt preview queries now run only after the financial transaction helper locks/revalidates the organization and current tenant/global officer permissions.
+- Added a source-contract regression to the existing `scripts/ci/tenant-database-audit.test.mjs` suite (included in `test:security`). No tests were run.
+- Updated the API/Server Action authorization inventory. No database, migration, workflow, build, or deployment action was performed.
