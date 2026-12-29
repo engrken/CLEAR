@@ -106,10 +106,13 @@ test("public remittance resolves the roster student inside the tenant transactio
   const action = source.slice(start, end);
 
   const transaction = action.indexOf("await withFinancialTransaction(async (tx) =>");
+  const tenantRevalidation = action.indexOf("const activeSubdomain = await tx.organization.findFirst({", transaction);
   const rosterLookup = action.indexOf("const student = await tx.student.findFirst({", transaction);
   const pendingInsert = action.indexOf("await tx.onlineRemittance.create({", rosterLookup);
 
   assert.ok(transaction >= 0, "public submission must use the financial transaction helper");
+  assert.ok(tenantRevalidation > transaction, "requested subdomain must be revalidated under the organization lock");
+  assert.ok(rosterLookup > tenantRevalidation, "subdomain revalidation must precede student roster lookup");
   assert.ok(rosterLookup > transaction, "student roster lookup must occur inside the financial transaction");
   assert.ok(pendingInsert > rosterLookup, "pending remittance must be inserted after the in-transaction roster lookup");
   assert.doesNotMatch(action, /prisma\.student\.findFirst\(/, "no root Prisma roster lookup may happen before the transaction");
