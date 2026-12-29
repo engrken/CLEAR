@@ -147,7 +147,7 @@ test("manual backup and restore use revalidated financial tenant contexts", () =
 
 
 test("read-only posture inventory covers effective roles, views, routines, schemas, database and default privileges", () => {
-  assert.match(POSTURE_SQL.effectiveMemberships, /pg_has_role\(current_user, role\.oid, 'MEMBER'\)/);
+  assert.match(POSTURE_SQL.effectiveMemberships, /pg_has_role\(current_user, candidate_role\.oid, 'MEMBER'\)/);
   assert.match(POSTURE_SQL.tables, /relation\.relkind IN \('r', 'p', 'v', 'm'\)/);
   assert.match(POSTURE_SQL.tables, /relation\.reloptions AS relation_options/);
   assert.match(POSTURE_SQL.routines, /routine\.prosecdef AS security_definer/);
