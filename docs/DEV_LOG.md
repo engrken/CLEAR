@@ -66,3 +66,12 @@
 - Manual backup authenticates an active organization administrator or Global Super Admin and exports tenant data plus its audit record inside withFinancialContextTransaction. Manual restore requires exact same-origin, streams the multipart body under a 12 MiB plus bounded overhead cap, verifies the AES-GCM envelope before writes, checks every imported tenant row/foreign reference, and merges through the authorized financial transaction.
 - Added source-contract assertions for the worker/backup paths to scripts/ci/tenant-database-audit.test.mjs, which is already part of npm run test:security. These tests were not run.
 - RLS/role limitation remains: withOrganizationContextTransaction installs a transaction-local GUC but does not authenticate a worker principal. The cron secret is not a restricted database role. A dedicated backup/restore worker authority, production role/grant separation, table policies, trusted context issuer, and external immutable backup verification remain open release gates. No Production database, backup, blob, secret, workflow, test, build or deployment was touched.
+
+
+## 2026-12-30 — CLEAR read-only database audit expansion
+
+- Expanded the guarded catalog collector to include views/materialized views and relation options, effective/transitive role membership, schema and current-database privileges, routines (owner, SECURITY DEFINER, routine settings/search-path and EXECUTE privilege), and default ACL entries.
+- Kept every catalog query as a fixed SELECT; the CLI still requires explicit read-only confirmation and sets transaction read-only before collecting catalog metadata.
+- Added source-contract tests for the new query families and collector output shape. Tests were not executed.
+- Clarified that transaction-local organization GUCs are not authenticated tenant identity and can be forged by a caller with arbitrary SQL under the shared runtime role. GUC-only RLS is defense-in-depth against omitted predicates, not a containment boundary for a compromised shared credential.
+- No Neon connection, live database query, migration, role/grant change, environment update, workflow or deployment was performed.
