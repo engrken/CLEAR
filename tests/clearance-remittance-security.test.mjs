@@ -104,9 +104,14 @@ test("public remittance resolves the roster student inside the tenant transactio
   assert.ok(start >= 0 && end > start, "public submission action must remain identifiable");
   const action = source.slice(start, end);
   const transaction = action.indexOf("await withFinancialTransaction(async (tx) =>");
+  const activeOrganizationLock = action.indexOf("const activeOrganization = await tx.$queryRaw", transaction);
   const rosterLookup = action.indexOf("const student = await tx.student.findFirst({", transaction);
   const pendingInsert = action.indexOf("await tx.onlineRemittance.create({", rosterLookup);
   assert.ok(transaction >= 0);
+  assert.ok(activeOrganizationLock > transaction, "active tenant lock must be inside the transaction");
+  assert.ok(rosterLookup > activeOrganizationLock, "tenant lock must precede roster lookup");
+  assert.match(action, /lower\("status"\) = 'active'/);
+  assert.match(action, /FOR SHARE/);
   assert.ok(rosterLookup > transaction, "roster lookup must be inside the transaction");
   assert.ok(pendingInsert > rosterLookup, "insert must follow the in-transaction roster lookup");
   assert.doesNotMatch(action, /prisma\.student\.findFirst\(/, "root Prisma roster reads are forbidden in this action");
