@@ -30,6 +30,20 @@ test("summary identifies direct organization keys without assuming relation-owne
   assert.deepEqual(summary.directTenantKeyTablesMissingPolicies, ["Student", "MobileWebHandoff"]);
 });
 
+test("RLS gap summary excludes views and materialized views from table-policy counts", () => {
+  const summary = summarizeTenantPosture({ tables: [
+    { table_name: "Student", relation_kind: "r", has_organization_id: true, rls_enabled: false, policy_count: 0 },
+    { table_name: "TenantView", relation_kind: "v", has_organization_id: true, rls_enabled: false, policy_count: 0 },
+    { table_name: "TenantMaterialized", relation_kind: "m", has_organization_id: true, rls_enabled: false, policy_count: 0 }
+  ] });
+  assert.equal(summary.directTenantKeyRelationCount, 3);
+  assert.equal(summary.directTenantKeyTableCount, 1);
+  assert.deepEqual(summary.directTenantKeyTablesMissingRls, ["Student"]);
+  assert.deepEqual(summary.directTenantKeyTablesMissingPolicies, ["Student"]);
+  assert.equal(summary.publicViewCount, 1);
+  assert.equal(summary.publicMaterializedViewCount, 1);
+});
+
 test("collector refuses to inspect a transaction that is not read-only", async () => {
   await assert.rejects(
     collectTenantPosture({ $queryRawUnsafe: async () => [{ transaction_read_only: "off" }] }),
