@@ -279,3 +279,16 @@ The source regression requires the overview's organization, Global Admin and Ten
 - The bootstrap revocation action is implemented in the #213 → #224 → #225 feature stack, but it is not released. Do not change the Production bootstrap switch or revoke the live bootstrap identity until the additive migration is separately applied and a replacement database-backed Global Super Admin is verified.
 - Production RLS remains disabled; synthetic FORCE RLS tests do not prove the actual Vercel Production database role is non-owner and lacks BYPASSRLS. No Production database, grants, migration, secret, environment, or deployment was changed.
 - Keep #230 and #231 Draft and preserve their dependency order. Run consolidated tests only after all development updates are complete; do not use CircleCI.
+
+
+## 2026-12-29 — Public online-remittance student match transaction review
+
+A source review of `submitOnlineRemittance` confirms that the public student-roster match is inside the same organization-context financial transaction as the pending proof write:
+
+- The route resolves the exact department slug to an organization ID before entering the financial transaction; this is a single registry lookup, not a cross-tenant student lookup.
+- `withFinancialTransaction` then installs and verifies the organization context, locks/revalidates the active Organization under the public authority, and passes the contextual transaction client to the callback.
+- The target Student is selected using `tx.student.findFirst` constrained by `organizationId` and the normalized student number. That lookup precedes and shares the transaction with academic-period validation, fee setup resolution, duplicate channel/reference checking, OnlineRemittance creation and SystemLog creation.
+- The same callback uses no root-Prisma Student or OnlineRemittance read/write. The unused `resolveStudentDbId` helper—which performed a root-Prisma Student lookup and had no callers in the source search—was removed to prevent accidental reuse.
+- A source-contract regression now checks that the student match and proof create remain within the same public organization transaction. It has not been run in this development pass.
+
+This closes the identified submission-path transaction gap in the current feature branch. It does not authorize public verification or rejection: those remain separate officer-only actions that revalidate the officer and organization inside their own transaction. No Production database, role, grant, migration, secret, test, build or deployment was used or changed.
