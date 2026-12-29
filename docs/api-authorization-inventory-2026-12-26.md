@@ -241,7 +241,7 @@ The combined #221/#224/#225 integration branch adds a main-targeted validation s
 
 The disposable PostgreSQL context test now exercises OTP email isolation and a bounded identity-registry candidate list under a synthetic no-login, non-owner, `NOSUPERUSER`, `NOBYPASSRLS`, `NOINHERIT`, no-membership role. The registry role has SELECT only. The exact same physical backend is reused across transactions and missing context must expose no rows; this remains synthetic CI evidence, not proof of production grants.
 
-The 38-model ownership inventory and API route list remain a starting point. The complete route-by-route Server Action, page-local action, raw SQL and worker review remains open. No production RLS policy, runtime role grant, or Neon production query was changed.
+The original 38-model main ownership inventory and API authorization manifest remain a starting point. The complete route-by-route Server Action, page-local action, raw SQL and worker review remains open. No production RLS policy, runtime role grant, or Neon Production query was changed.
 
 
 ## Global Admin/Global Mobile combined RLS probe coverage (2026-12-28)
@@ -250,7 +250,7 @@ The final integrated source head 15f3dcdfa3987ad3570d340b19834da5244ef0ff passed
 
 The temporary runtime test role is created or found in the isolated CI database, then forced to NOLOGIN, NOSUPERUSER, NOBYPASSRLS, NOCREATEDB, NOCREATEROLE, NOREPLICATION, NOINHERIT and zero memberships. It is not an actual Vercel/Production role. The identity registry is granted SELECT only; email candidates are normalized, de-duplicated, bounded (1–100) and missing context sees no rows. The OTP context permits only the selected normalized email. The test also verifies both new GUCs clear after commit on a reused pool backend.
 
-The complete route/Server Action/page-local action/raw-SQL/callback/worker authorization inventory remains open. The current 38-model ownership map and 128-route count are bounded source inventories; they do not prove every nested relationship or all database privileges.
+The complete route/Server Action/page-local action/raw-SQL/callback/worker authorization inventory remains open. The original main-baseline inventory counted 73 API Route Handler files and 26 action-named modules; the current draft schema adds GlobalAdminBootstrapRevocation to the prior 38-model ownership map, for 39 models. These are bounded source inventories and do not prove every nested relationship or all database privileges.
 
 
 ## 2026-12-28 — bootstrap revocation privileged operation
