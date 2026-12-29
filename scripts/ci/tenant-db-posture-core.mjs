@@ -32,12 +32,96 @@ export const POSTURE_SQL = Object.freeze({
     WHERE member.rolname = current_user
     ORDER BY granted.rolname
   `,
+  effectiveMemberships: `
+    SELECT
+      role.rolname AS effective_role,
+      pg_has_role(current_user, role.oid, 'MEMBER') AS is_member,
+      pg_has_role(current_user, role.oid, 'USAGE') AS privileges_inherited
+    FROM pg_roles AS role
+    WHERE role.rolname <> current_user
+      AND pg_has_role(current_user, role.oid, 'MEMBER')
+    ORDER BY role.rolname
+  `,
+  schemas: `
+    SELECT
+      namespace.nspname AS schema_name,
+      pg_get_userbyid(namespace.nspowner) AS owner_role,
+      has_schema_privilege(current_user, namespace.oid, 'USAGE') AS can_use,
+      has_schema_privilege(current_user, namespace.oid, 'CREATE') AS can_create
+    FROM pg_namespace AS namespace
+    WHERE namespace.nspname NOT LIKE 'pg_%'
+      AND namespace.nspname <> 'information_schema'
+    ORDER BY namespace.nspname
+  `,
+  databasePrivileges: `
+    SELECT
+      database.datname AS database_name,
+      pg_get_userbyid(database.datdba) AS owner_role,
+      has_database_privilege(current_user, database.oid, 'CONNECT') AS can_connect,
+      has_database_privilege(current_user, database.oid, 'CREATE') AS can_create,
+      has_database_privilege(current_user, database.oid, 'TEMP') AS can_create_temp
+    FROM pg_database AS database
+    WHERE database.datname = current_database()
+  `,
+  routines: `
+    SELECT
+      namespace.nspname AS schema_name,
+      procedure.proname AS routine_name,
+      procedure.prokind AS routine_kind,
+      pg_get_userbyid(procedure.proowner) AS owner_role,
+      procedure.prosecdef AS security_definer,
+      procedure.proconfig AS routine_settings,
+      pg_get_function_identity_arguments(procedure.oid) AS identity_arguments,
+      has_function_privilege(current_user, procedure.oid, 'EXECUTE') AS can_execute
+    FROM pg_proc AS procedure
+    JOIN pg_namespace AS namespace ON namespace.oid = procedure.pronamespace
+    WHERE namespace.nspname NOT LIKE 'pg_%'
+      AND namespace.nspname <> 'information_schema'
+    ORDER BY namespace.nspname, procedure.proname, identity_arguments
+  `,
+  defaultPrivileges: `
+    SELECT
+      namespace.nspname AS schema_name,
+      owner_role.rolname AS owner_role,
+      defaults.defaclobjtype AS object_type,
+      COALESCE(grantee_role.rolname, 'PUBLIC') AS grantee,
+      privilege.privilege_type,
+      privilege.is_grantable
+    FROM pg_default_acl AS defaults
+    JOIN pg_roles AS owner_role ON owner_role.oid = defaults.defaclrole
+    LEFT JOIN pg_namespace AS namespace ON namespace.oid = defaults.defaclnamespace
+    CROSS JOIN LATERAL aclexplode(
+      COALESCE(defaults.defaclacl, acldefault(defaults.defaclobjtype, defaults.defaclrole))
+    ) AS expanded
+    LEFT JOIN pg_roles AS grantee_role ON grantee_role.oid = expanded.grantee
+    CROSS JOIN LATERAL (
+      SELECT
+        CASE expanded.privilege_type
+          WHEN 'r' THEN 'SELECT'
+          WHEN 'a' THEN 'INSERT'
+          WHEN 'w' THEN 'UPDATE'
+          WHEN 'd' THEN 'DELETE'
+          WHEN 'D' THEN 'TRUNCATE'
+          WHEN 'x' THEN 'REFERENCES'
+          WHEN 't' THEN 'TRIGGER'
+          WHEN 'U' THEN 'USAGE'
+          WHEN 'X' THEN 'EXECUTE'
+          WHEN 'C' THEN 'CREATE'
+          WHEN 'c' THEN 'CONNECT'
+          WHEN 'T' THEN 'TEMPORARY'
+          ELSE expanded.privilege_type::text
+        END AS privilege_type,
+        expanded.is_grantable
+    ) AS privilege
+    ORDER BY schema_name, owner_role.rolname, object_type, grantee, privilege.privilege_type
+  `,
   tables: `
     SELECT
       namespace.nspname AS schema_name,
       relation.relname AS table_name,
       pg_get_userbyid(relation.relowner) AS owner_role,
       relation.relkind AS relation_kind,
+      relation.reloptions AS relation_options,
       relation.relrowsecurity AS rls_enabled,
       relation.relforcerowsecurity AS rls_forced,
       EXISTS (
@@ -70,7 +154,7 @@ export const POSTURE_SQL = Object.freeze({
     FROM pg_class AS relation
     JOIN pg_namespace AS namespace ON namespace.oid = relation.relnamespace
     WHERE namespace.nspname = 'public'
-      AND relation.relkind IN ('r', 'p')
+      AND relation.relkind IN ('r', 'p', 'v', 'm')
     ORDER BY namespace.nspname, relation.relname
   `,
   policies: `
@@ -125,7 +209,7 @@ export const POSTURE_SQL = Object.freeze({
   `
 });
 
-export function summarizeTenantPosture({ tables = [], policies = [], memberships = [], grants = [], sequences = [] }) {
+export function summarizeTenantPosture({ tables = [], policies = [], memberships = [], effectiveMemberships = [], grants = [], sequences = [], schemas = [], databasePrivileges = [], routines = [], defaultPrivileges = [] }) {
   const directTenantKeyTables = tables.filter(table =>
     table.has_school_id === true || table.has_organization_id === true
   );
@@ -135,7 +219,9 @@ export function summarizeTenantPosture({ tables = [], policies = [], memberships
   const missingRls = directTenantKeyTables.filter(table => table.rls_enabled !== true);
 
   return {
-    publicTableCount: tables.length,
+    publicTableCount: tables.filter(table => table.relation_kind === undefined || table.relation_kind === "r" || table.relation_kind === "p").length,
+    publicViewCount: tables.filter(table => table.relation_kind === "v").length,
+    publicMaterializedViewCount: tables.filter(table => table.relation_kind === "m").length,
     directTenantKeyTableCount: directTenantKeyTables.length,
     rlsEnabledTableCount: rlsEnabledTables.length,
     rlsForcedTableCount: rlsForcedTables.length,
@@ -143,8 +229,16 @@ export function summarizeTenantPosture({ tables = [], policies = [], memberships
     directTenantKeyTablesMissingPolicies: missingPolicies.map(table => table.table_name),
     policyCount: policies.length,
     directRoleMembershipCount: memberships.length,
+    effectiveRoleMembershipCount: effectiveMemberships.length,
     visibleTableGrantCount: grants.length,
-    publicSequenceCount: sequences.length
+    publicSequenceCount: sequences.length,
+    schemaCount: schemas.length,
+    schemaCreatePrivilegeCount: schemas.filter(schema => schema.can_create === true).length,
+    routineCount: routines.length,
+    securityDefinerRoutineCount: routines.filter(routine => routine.security_definer === true).length,
+    defaultPrivilegeCount: defaultPrivileges.length,
+    databaseCreatePrivilege: databasePrivileges[0]?.can_create === true,
+    databaseTempPrivilege: databasePrivileges[0]?.can_create_temp === true
   };
 }
 
@@ -159,12 +253,20 @@ export async function collectTenantPosture(transaction) {
 
   const runtimeRoleRows = await query('runtimeRole');
   const memberships = await query('memberships');
+  const effectiveMemberships = await query('effectiveMemberships');
   const tables = await query('tables');
   const policies = await query('policies');
   const grants = await query('grants');
   const sequences = await query('sequences');
+  const schemas = await query('schemas');
+  const databasePrivileges = await query('databasePrivileges');
+  const routines = await query('routines');
+  const defaultPrivileges = await query('defaultPrivileges');
 
-  const report = { identity, runtimeRole: runtimeRoleRows[0] ?? null, memberships, tables, policies, grants, sequences };
+  const report = {
+    identity, runtimeRole: runtimeRoleRows[0] ?? null, memberships, effectiveMemberships,
+    tables, policies, grants, sequences, schemas, databasePrivileges, routines, defaultPrivileges
+  };
   report.summary = summarizeTenantPosture(report);
   return report;
 }
