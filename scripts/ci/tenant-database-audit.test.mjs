@@ -43,8 +43,13 @@ test("collector uses fixed catalog queries after verifying read-only state", asy
     identity: [{ database_name: "test", runtime_role: "runtime_test", login_role: "runtime_test", active_schema: "public", transaction_read_only: "on" }],
     runtimeRole: [{ rolname: "runtime_test", is_superuser: false, bypasses_rls: false }],
     memberships: [],
-    tables: [{ table_name: "Student", has_school_id: false, has_organization_id: true, rls_enabled: false, rls_forced: false, policy_count: 0 }],
-    policies: [], grants: [], sequences: []
+    effectiveMemberships: [{ effective_role: "inherited_runtime", is_member: true, privileges_inherited: true }],
+    tables: [
+      { table_name: "Student", relation_kind: "r", has_school_id: false, has_organization_id: true, rls_enabled: false, rls_forced: false, policy_count: 0 },
+      { table_name: "TenantSummary", relation_kind: "v", has_school_id: false, has_organization_id: false, rls_enabled: false, rls_forced: false, policy_count: 0 },
+      { table_name: "TenantRollup", relation_kind: "m", has_school_id: false, has_organization_id: false, rls_enabled: false, rls_forced: false, policy_count: 0 }
+    ],
+    policies: [], grants: [], sequences: [], schemas: [], databasePrivileges: [], routines: [], defaultPrivileges: []
   };
   const report = await collectTenantPosture({ async $queryRawUnsafe(sql) {
     const match = Object.entries(POSTURE_SQL).find(([, value]) => value === sql);
@@ -52,8 +57,16 @@ test("collector uses fixed catalog queries after verifying read-only state", asy
     calls.push(match[0]);
     return fixtures[match[0]];
   }});
-  assert.deepEqual(calls, ["identity", "runtimeRole", "memberships", "tables", "policies", "grants", "sequences"]);
+  assert.deepEqual(calls, [
+    "identity", "runtimeRole", "memberships", "effectiveMemberships", "tables",
+    "policies", "grants", "sequences", "schemas", "databasePrivileges",
+    "routines", "defaultPrivileges"
+  ]);
   assert.equal(report.summary.directTenantKeyTableCount, 1);
+  assert.equal(report.summary.publicTableCount, 1);
+  assert.equal(report.summary.publicViewCount, 1);
+  assert.equal(report.summary.publicMaterializedViewCount, 1);
+  assert.equal(report.summary.effectiveRoleMembershipCount, 1);
 });
 
 
@@ -130,4 +143,17 @@ test("manual backup and restore use revalidated financial tenant contexts", () =
   );
   assert.doesNotMatch(restoreCallback, /\bprisma\s*\./);
   assert.match(restoreCallback, /delegate\.upsert/);
+});
+
+
+test("read-only posture inventory covers effective roles, views, routines, schemas, database and default privileges", () => {
+  assert.match(POSTURE_SQL.effectiveMemberships, /pg_has_role\(current_user, role\.oid, 'MEMBER'\)/);
+  assert.match(POSTURE_SQL.tables, /relation\.relkind IN \('r', 'p', 'v', 'm'\)/);
+  assert.match(POSTURE_SQL.tables, /relation\.reloptions AS relation_options/);
+  assert.match(POSTURE_SQL.routines, /procedure\.prosecdef AS security_definer/);
+  assert.match(POSTURE_SQL.routines, /has_function_privilege/);
+  assert.match(POSTURE_SQL.schemas, /has_schema_privilege/);
+  assert.match(POSTURE_SQL.databasePrivileges, /has_database_privilege/);
+  assert.match(POSTURE_SQL.defaultPrivileges, /pg_default_acl/);
+  assert.match(POSTURE_SQL.defaultPrivileges, /aclexplode/);
 });
