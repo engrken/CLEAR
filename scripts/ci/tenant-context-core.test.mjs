@@ -1101,8 +1101,12 @@ test('CLEAR global-admin control-plane read pages and mobile overview use verifi
   assert.ok(maintenanceService.includes('client.maintenancePolicy.findMany'));
   assert.ok(maintenanceService.includes('client.maintenanceNotice.findMany'));
 
-  assert.ok(mobileOverview.includes('requireGlobalMobileAdmin(req)'));
-  assert.ok(mobileOverview.includes('withGlobalAdminContextTransaction(principal'));
+  assert.ok(mobileOverview.includes('withGlobalMobileAdminReadContext(req'));
+  assert.ok(mobileOverview.includes('async (_identity, tx)'));
+  const globalMobileContext = read('lib/mobile/global-tenant.ts');
+  assert.ok(globalMobileContext.includes('withGlobalAdminMobileSessionContextTransaction'));
+  assert.ok(globalMobileContext.includes('session.id'));
+
   assert.ok(!mobileOverview.includes('prisma.'));
   assert.ok(mobileOverview.includes('tx.organization.findMany'));
   assert.ok(mobileOverview.includes('tx.globalSuperAdmin.groupBy'));
@@ -1220,7 +1224,10 @@ test('CLEAR Global Mobile maintenance and cross-tenant read APIs use explicit gl
   assert.ok(maintenance.includes('tx.maintenanceNotice.create'));
   assert.ok(maintenance.includes('tx.maintenanceAudit.create'));
   assert.ok(!maintenance.includes('prisma.'));
-  assert.ok(overview.includes('withGlobalAdminContextTransaction(principal'));
+  assert.ok(overview.includes('withGlobalMobileAdminReadContext(req'));
+  const globalMobileContext = readFileSync(new URL('../../lib/mobile/global-tenant.ts', import.meta.url), 'utf8');
+  assert.ok(globalMobileContext.includes('withGlobalAdminMobileSessionContextTransaction'));
+
   assert.ok(overview.includes('tx.organization.findMany'));
   assert.ok(!overview.includes('prisma.'));
   assert.ok(remittances.includes('withGlobalMobileTenantContext(req, slug'));
