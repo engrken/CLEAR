@@ -6,7 +6,7 @@
 
 ## Current implementation stack
 
-- **Draft PR #230:** Global Mobile cross-tenant regression and transaction locking; public online-remittance student lookup now executes inside the same serializable organization-context transaction as the pending remittance insert. A source-contract test guards the ordering and public authority marker. Not yet validated in the coordinated final cycle.
+- **Draft PR #230:** Global Mobile cross-tenant regression and transaction locking; public online-remittance student lookup now executes inside the same serializable organization-context transaction as the pending remittance insert using the existing serializable `withFinancialTransaction` helper. A source-contract test guards the ordering, organization predicates and transaction isolation. This main-based branch does not claim to set a tenant-context GUC; that RLS authority capability remains in the separately stacked tenant-context feature branch. Not yet validated in the coordinated final cycle.
 - **Draft PR #231:** bootstrap administrator revocation, append-only Global Admin audit protections, RLS design and synthetic PostgreSQL coverage. No Production migration or role/grant change has been applied.
 - **Draft PR #229:** CircleCI retirement / Android automation pause. CircleCI must remain unused until further notice.
 - **Phase 0 branch:** ESLint generated-output ignore alignment and two workflow least-privilege improvements are committed separately. They are not merged.
