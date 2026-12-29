@@ -7,7 +7,7 @@ import {
   withGlobalAdminIdentityRegistryContextTransaction
 } from '@/lib/tenant-context';
 import { isBootstrapAdminEnabled, matchesConfiguredBootstrapEmail } from '@/lib/bootstrap-admin-policy';
-import { lockAndCheckBootstrapAdminRevocation } from '@/lib/tenant-context-core';
+import { lockAndCheckBootstrapAdminRevocation, withTransactionLocalGlobalAdminIdentityRegistryContext } from '@/lib/tenant-context-core';
 
 // Environment-configured break-glass identity, with an explicit disable switch.
 export function isConfiguredBootstrapAdminEmail(email?: string | null): boolean {
@@ -86,6 +86,39 @@ export async function isGlobalSuperAdminEmail(email: string): Promise<boolean> {
  * It returns matching email strings only; it is not a general global-admin
  * data access capability and must not be used for tenant business queries.
  */
+/**
+ * Reserved-email lookup for a caller that already owns a transaction. This
+ * keeps the identity-registry capability inside the same transaction as a
+ * tenant officer create/update, avoiding a split preflight/write sequence.
+ */
+export async function findReservedGlobalAdminEmailsInTransaction(
+  transaction: Prisma.TransactionClient,
+  values: readonly unknown[]
+): Promise<Set<string>> {
+  const emails = [...new Set(values.map(normalizeGlobalAdminEmail).filter(Boolean))];
+  if (emails.length > 100) throw new Error('Too many Global Admin email candidates.');
+  const reserved = new Set(emails.filter(isConfiguredBootstrapAdminEmail));
+  if (emails.length === 0) return reserved;
+
+  return withTransactionLocalGlobalAdminIdentityRegistryContext(
+    async callback => callback(transaction),
+    emails,
+    async scopedTransaction => {
+      const globalAdmins = await scopedTransaction.globalSuperAdmin.findMany({
+        where: { email: { in: emails } },
+        select: { email: true },
+      });
+      const bootstrapRevocations = await scopedTransaction.globalAdminBootstrapRevocation.findMany({
+        where: { email: { in: emails } },
+        select: { email: true },
+      });
+      for (const row of globalAdmins) reserved.add(normalizeGlobalAdminEmail(row.email));
+      for (const row of bootstrapRevocations) reserved.add(normalizeGlobalAdminEmail(row.email));
+      return reserved;
+    }
+  );
+}
+
 export async function findReservedGlobalAdminEmails(values: readonly unknown[]): Promise<Set<string>> {
   const emails = [...new Set(values.map(normalizeGlobalAdminEmail).filter(Boolean))];
   if (emails.length === 0) return new Set();
