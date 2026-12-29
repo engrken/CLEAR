@@ -9,7 +9,7 @@
 - **Draft PR #230:** Global Mobile cross-tenant regression and transaction locking remain separate stacked work. On this main-based overnight branch, the public online-remittance student lookup now runs inside the existing serializable `withFinancialTransaction` transaction; that transaction first locks and revalidates the active Organization row with `FOR SHARE`, then resolves the student by `organizationId`, then inserts the pending remittance. The source-contract test checks this order. The regression test is now included in `test:finance` so it is part of the consolidated financial test run. This branch does not claim to set a tenant-context GUC; the RLS authority capability remains in the separately stacked tenant-context feature branch. Not yet validated in the coordinated final cycle.
 - **Draft PR #231:** bootstrap administrator revocation, append-only Global Admin audit protections, RLS design and synthetic PostgreSQL coverage. No Production migration or role/grant change has been applied.
 - **Draft PR #229:** CircleCI retirement / Android automation pause. CircleCI must remain unused until further notice.
-- **Phase 0 branch:** ESLint generated-output ignore alignment and two workflow least-privilege improvements are committed separately. They are not merged.
+- **Phase 0 branch:** Node `24.x` engine pin, Next.js flat ESLint alignment with generated/coverage ignores, a Node/ESLint contract test, and immutable action pins for the manual production-migration workflow are committed separately. They are not merged.
 
 ## Vercel runtime and environment review
 
