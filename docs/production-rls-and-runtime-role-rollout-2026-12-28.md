@@ -105,3 +105,13 @@ Do not guess policies for indirect child tables. Add a direct tenant key and com
 6. Only after a separate owner-approved release plan, inspect the actual Production branch/role read-only, verify backups and migration compatibility, and schedule Production RLS activation independently from application changes.
 
 **No Production RLS, FORCE RLS, grants, roles, migrations, data, secrets, Vercel environment or deployment were changed for this design.**
+
+## 2026-12-29 follow-up — worker and backup principal boundary
+
+Source review now distinguishes the current application worker paths:
+
+- Scheduled backup verifies the Vercel cron bearer and enumerates Organization IDs, then loads each tenant's records using a transaction-local organization context. Its public Blob object is AES-GCM ciphertext; tenant audit markers are written inside an organization transaction.
+- Digital-receipt dispatch has a dedicated minimal queue-metadata context. It must not expose receipt content through the global queue scan; each candidate is subsequently reloaded and processed in the exact tenant context.
+- Manual backup/restore uses authenticated administrator/Global Admin authority and the financial transaction context; restore additionally enforces exact same-origin, a streamed 12 MiB cap plus bounded multipart overhead, AES-GCM authentication and per-row tenant/parent checks before upsert.
+
+The backup cron bearer is an invocation capability, not a PostgreSQL principal. The generic organization transaction helper installs a transaction-local GUC but does not authenticate a worker identity. Therefore the production role plan still needs explicit purpose-bound worker, backup, restore/maintenance, migration and audit roles (where feasible), exact grants, worker-specific table policy exceptions, and a trusted context issuer. Do not treat the current source wrappers as proof that Production RLS can safely trust arbitrary runtime SQL. No policy, role, grant, database, backup, Blob object, secret or deployment was changed.
