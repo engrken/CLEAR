@@ -61,6 +61,15 @@ Record timeline, exact recovery point, affected tenant scope, credential rotatio
 
 ## 8. Current limitations
 
-- `BOOTSTRAP_SUPER_ADMIN_ENABLED` is not currently set in Vercel Production, so the bootstrap identity remains enabled by default. Do not disable it before a replacement admin is verified.
-- PR #211/#213 and PR #216 are source proposals; their database posture/RLS/audit protections must not be treated as deployed Production controls until their migrations and exact commits are released and verified.
+- The effective Production value of `BOOTSTRAP_SUPER_ADMIN_ENABLED` has not been independently verified in this source-only review. Do not disable the bootstrap identity until a replacement database-backed Global Super Admin has authenticated and their required privileges have been independently verified.
+- The current security work is split across Draft PRs #230 and #231. Cross-tenant regression, bootstrap revocation, audit append-only triggers and RLS design must not be treated as deployed Production controls until their exact commits and migrations are reviewed, applied and verified.
 - The workflow-removal and audit-append-only changes are in separate draft PRs. No Production configuration, database restore, secret rotation, deployment rollback or incident simulation was performed while preparing this runbook.
+
+
+## 2026-12-29 overnight closeout checkpoint
+
+- Draft PR #230 contains cross-tenant regression expansion and the public-remittance roster lookup moved inside the same serializable tenant-context transaction as the pending insert. A source-contract regression was added for ordering and context; it has not been executed in the planned final validation cycle.
+- Draft PR #231 contains RLS policy design, synthetic PostgreSQL coverage and append-only Global Admin audit/bootstrap marker protections. Production RLS, role ownership, effective grants and runtime role isolation remain unverified and unchanged.
+- The bootstrap administrator emergency kill switch remains unchanged. Its effective Production value and replacement administrator readiness must be verified before revocation.
+- A documentation/test update to open PR #230 automatically started PR checks. No manual dispatch/rerun occurred. The latest observed failure and in-progress jobs are recorded in the audit continuation work; they are not final validation.
+- No Production database, migration, role/grant change, secret rotation, restore, deployment or paid service was used for this checkpoint.
