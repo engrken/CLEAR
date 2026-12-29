@@ -292,3 +292,17 @@ A source review of `submitOnlineRemittance` confirms that the public student-ros
 - A source-contract regression now checks that the student match and proof create remain within the same public organization transaction. It has not been run in this development pass.
 
 This closes the identified submission-path transaction gap in the current feature branch. It does not authorize public verification or rejection: those remain separate officer-only actions that revalidate the officer and organization inside their own transaction. No Production database, role, grant, migration, secret, test, build or deployment was used or changed.
+
+
+## 2026-12-29 — CLEAR Server Action and Global Admin roster review
+
+Reviewed high-impact Server Action paths on the active security branch:
+
+- Cashier remittance actions first require the relevant tab permission, derive the tenant from the normalized department, and pass an officer-bound financial context into `withFinancialTransaction`. The remittance, balance calculations and system log use the callback transaction client. Digital receipt dispatch is scheduled after the transaction commits.
+- Student roster mutations require the students tab and verify that the actor's organization matches the resolved department (unless Super Admin). The write paths use the officer-bound financial transaction context and the callback `tx` for roster, enrollment and audit writes. Bulk promotion is disabled; selected promotion is bounded and uses serializable isolation.
+- Collection-credit preview uses `requireTabAccess` and an organization-context transaction for the exact tenant student and receipt lookup. Payment posting delegates to the shared authorized-payment core with the officer and tenant identity; that shared core remains a separate item in the full financial-action review.
+- Department lookups that occur before these financial transactions are tenant selection/authorization inputs, not the final mutation boundary; the shared financial transaction helper must still revalidate actor and organization within the write transaction.
+
+A concrete Global Super Admin continuity gap was fixed. `updateGlobalAdminStatus` could previously disable/revoke different active accounts in concurrent transactions without serializing the active-admin count, risking removal of the final database-backed administrator. Added a transaction-scoped advisory roster lock (`clear:global-admin-roster`), acquired by both bootstrap revocation and status transitions. The status action now counts active database-backed admins while holding that lock and refuses to disable/revoke the last active one. Invitation/OTP activation only adds an active admin and does not reduce this count.
+
+Added a source regression contract to the existing `scripts/ci/bootstrap-admin-policy.test.mjs` suite (already part of `npm run test:security`). It has not been executed. This does not resolve the remaining full 73-route / 26-Server-Action inventory, page-local actions, raw SQL, worker paths, or Production RLS/runtime-role requirements. No database access, migration, grant, workflow, build, or deployment was performed.
