@@ -50,7 +50,7 @@ test('no workflow runs privileged pull_request_target events', () => {
 
 test('no workflow grants contents:write and the security validator is manual/read-only', () => {
   const writers = files.filter(name =>
-    /^\s{2}contents:\s*write\s*$/m.test(readWorkflow(name))
+    /^\s+contents:\s*write\s*$/m.test(readWorkflow(name))
   );
   assert.deepEqual(writers, [], 'Validation workflows must not write to repository branches.');
 
