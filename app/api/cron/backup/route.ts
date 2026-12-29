@@ -5,12 +5,18 @@ import { NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { withOrganizationContextTransaction } from '@/lib/tenant-context';
 import { put } from '@vercel/blob';
-import crypto from 'node:crypto';
+import crypto, { timingSafeEqual } from 'node:crypto';
+
+export const runtime = 'nodejs';
+export const dynamic = 'force-dynamic';
 
 export async function GET(req: Request) {
-  // 1. Verify Vercel Cron secret to prevent unauthorized public triggers
-  const authHeader = req.headers.get('authorization');
-  if (!process.env.CRON_SECRET || authHeader !== `Bearer ${process.env.CRON_SECRET}`) {
+  // Compare the exact bearer header in constant time when lengths match.
+  // The secret is a worker trigger credential, not a database/RLS principal.
+  const secret = process.env.CRON_SECRET || '';
+  const provided = Buffer.from(req.headers.get('authorization') || '', 'utf8');
+  const expected = Buffer.from(`Bearer ${secret}`, 'utf8');
+  if (!secret || provided.length !== expected.length || !timingSafeEqual(provided, expected)) {
     return NextResponse.json({ success: false, message: 'Unauthorized cron request.' }, { status: 401 });
   }
 
