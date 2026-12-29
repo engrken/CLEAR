@@ -1,6 +1,7 @@
 # CLEAR GitHub Actions and database automation security review
 
-**Reviewed:** 2026-12-26  
+**Initial review:** 2026-12-26  
+**Latest source follow-up:** 2026-12-29  
 **Scope:** repository workflow source on `main`; no Actions secrets were read or changed.
 
 ## Decision: no Neon preview-branch automation
@@ -14,8 +15,8 @@ Schema and RLS integration tests must use the disposable PostgreSQL service defi
 - Workflow jobs should declare the narrowest `permissions` required. Read-only CI uses `contents: read`; any write scope must be limited to the job that requires it and documented.
 - Provider credentials must only be exposed to the specific manual/release job that consumes them. Never print connection URLs, tokens, OTPs, signing secrets, or decrypted environment values.
 - Release and migration workflows that can touch Production must remain manually gated, scoped to the Production/main context, and separately reviewed before dispatch.
-- Third-party actions should be pinned to immutable commit SHAs where practical. Existing version-tag references are recorded for follow-up review.
-- The separate `security-remediation-validation.yml` workflow uses `contents: write` only to commit its generated lockfile back to its dedicated remediation branch. Keep that permission isolated to this job; do not copy it into ordinary test workflows.
+- Third-party workflow actions are pinned to immutable 40-character commit SHAs on the current security feature branch; the workflow contract test rejects tag-floating action references.
+- The separate `security-remediation-validation.yml` workflow is manual-only with a required typed confirmation, `contents: read`, checkout credential persistence disabled, and a fail-closed lockfile consistency check. It does not commit or push workflow-generated changes.
 
 ## Validation boundaries
 
@@ -48,3 +49,8 @@ CircleCI is retired by the owner until further notice. Do not configure, dispatc
 ### Validation and limitations
 
 This is a source review only. No tests, lint, type-check, build, GitHub Actions, EAS, CircleCI, database migration, Production query, secret read, deployment or provider action was performed. This review does not prove repository-level ruleset settings, environment reviewers, Vercel secrets, live Expo credential scopes or actual Production database roles. Recheck those through separately authorized read-only/admin review before future release operations.
+
+
+## 2026-12-29 reconciliation
+
+The current branch contains 20 workflow files. The workflow contract test has been updated to require zero contents: write workflows and to assert that the security-remediation validator is manually dispatched, typed-confirmation gated, read-only, credential-persistence disabled and non-mutating. No workflow was dispatched or executed. Repository/environment settings and externally managed secrets remain outside this source review.
