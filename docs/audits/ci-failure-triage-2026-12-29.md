@@ -9,7 +9,7 @@
 - Three existing workflow failures were caused by the workflow-security contract detecting floating action tags in the manual-only production migration workflow. `actions/checkout@v4` and `actions/setup-node@v4` are now pinned to immutable commit SHAs.
 - Other recorded successful checks (dependency security, receipt sequence and disposable migration rehearsal) were left untouched.
 
-- The public remittance write path now locks/revalidates the active Organization row with `FOR SHARE` inside the same tenant-context serializable transaction before student lookup and pending insert. The source-contract test checks the lock → roster → insert order and is wired into `test:finance`.
+- The public remittance write path now uses the tenant-context helper's `FOR SHARE` Organization lock, revalidates that the locked row still owns the requested subdomain, and only then performs student lookup and pending insert inside the same serializable transaction. The source-contract test checks the lock → roster → insert order and is wired into `test:finance`.
 
 ## Guardrails
 
