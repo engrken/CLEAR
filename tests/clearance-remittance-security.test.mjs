@@ -110,7 +110,9 @@ test("public remittance resolves the roster student inside the tenant transactio
   assert.ok(rosterLookup > transaction, "roster lookup must be inside the transaction");
   assert.ok(pendingInsert > rosterLookup, "insert must follow the in-transaction roster lookup");
   assert.doesNotMatch(action, /prisma\.student\.findFirst\(/, "root Prisma roster reads are forbidden in this action");
-  assert.match(action, /authority:\s*\{\s*kind:\s*"public"\s*\}/);
+  assert.doesNotMatch(action, /tenantContext:/, "do not pass unsupported tenant context options to the financial transaction helper");
+  const helper = readFileSync(new URL("../lib/financial-transaction.ts", import.meta.url), "utf8");
+  assert.match(helper, /TransactionIsolationLevel\.Serializable/);
   assert.match(action, /studentId:\s*student\.studentId/);
   assert.match(action, /studentName:\s*student\.fullName/);
 });
