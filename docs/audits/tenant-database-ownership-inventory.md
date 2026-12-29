@@ -113,3 +113,8 @@ No CLEAR Neon branch/compute, Production database connection, SQL query, migrati
 ## 2026-12-28 — bootstrap revocation model classification
 
 GlobalAdminBootstrapRevocation is platform-global authentication state, not tenant data. It stores only the normalized configured bootstrap email, the active database-backed revoker's GlobalSuperAdmin ID/email, a reason and timestamp. OTP exact-email reads and bounded identity-registry reads are distinct from the authenticated Global Admin insert capability. The marker is append-only at the database trigger boundary; the actor FK is restrictive. RLS design must permit only exact OTP email and candidate-registry SELECT, plus INSERT under the authenticated global-admin context; do not grant ordinary UPDATE/DELETE/TRUNCATE. The advisory lock key uses the normalized bootstrap email and serializes authentication checks against the marker insert.
+
+
+## 2026-12-29 — current feature-stack model reconciliation
+
+The 38-model count above is the historical main baseline after PR #212. The current Global Admin security feature stack adds the platform-global GlobalAdminBootstrapRevocation model, making the draft stack 39 models: 28 direct organizationId models and 11 root/global/auth/operational models. The new model is platform authentication/control-plane state, not tenant-owned data; its one-way marker stores the normalized bootstrap email, database-backed revoker identity, reason and timestamp. Its dedicated advisory-lock and exact-email/global-identity capabilities must remain separate from ordinary tenant policies. The RLS rollout design uses the 39-model feature-stack classification; do not describe that model as already present on main until the dependent draft stack is released.
