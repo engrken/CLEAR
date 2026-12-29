@@ -34,13 +34,13 @@ export const POSTURE_SQL = Object.freeze({
   `,
   effectiveMemberships: `
     SELECT
-      role.rolname AS effective_role,
-      pg_has_role(current_user, role.oid, 'MEMBER') AS is_member,
-      pg_has_role(current_user, role.oid, 'USAGE') AS privileges_inherited
-    FROM pg_roles AS role
-    WHERE role.rolname <> current_user
-      AND pg_has_role(current_user, role.oid, 'MEMBER')
-    ORDER BY role.rolname
+      candidate_role.rolname AS effective_role,
+      pg_has_role(current_user, candidate_role.oid, 'MEMBER') AS is_member,
+      pg_has_role(current_user, candidate_role.oid, 'USAGE') AS privileges_inherited
+    FROM pg_roles AS candidate_role
+    WHERE candidate_role.rolname <> current_user
+      AND pg_has_role(current_user, candidate_role.oid, 'MEMBER')
+    ORDER BY candidate_role.rolname
   `,
   schemas: `
     SELECT
@@ -55,29 +55,29 @@ export const POSTURE_SQL = Object.freeze({
   `,
   databasePrivileges: `
     SELECT
-      database.datname AS database_name,
-      pg_get_userbyid(database.datdba) AS owner_role,
-      has_database_privilege(current_user, database.oid, 'CONNECT') AS can_connect,
-      has_database_privilege(current_user, database.oid, 'CREATE') AS can_create,
-      has_database_privilege(current_user, database.oid, 'TEMP') AS can_create_temp
-    FROM pg_database AS database
-    WHERE database.datname = current_database()
+      db.datname AS database_name,
+      pg_get_userbyid(db.datdba) AS owner_role,
+      has_database_privilege(current_user, db.oid, 'CONNECT') AS can_connect,
+      has_database_privilege(current_user, db.oid, 'CREATE') AS can_create,
+      has_database_privilege(current_user, db.oid, 'TEMP') AS can_create_temp
+    FROM pg_database AS db
+    WHERE db.datname = current_database()
   `,
   routines: `
     SELECT
       namespace.nspname AS schema_name,
-      procedure.proname AS routine_name,
-      procedure.prokind AS routine_kind,
-      pg_get_userbyid(procedure.proowner) AS owner_role,
-      procedure.prosecdef AS security_definer,
-      procedure.proconfig AS routine_settings,
-      pg_get_function_identity_arguments(procedure.oid) AS identity_arguments,
-      has_function_privilege(current_user, procedure.oid, 'EXECUTE') AS can_execute
-    FROM pg_proc AS procedure
-    JOIN pg_namespace AS namespace ON namespace.oid = procedure.pronamespace
+      routine.proname AS routine_name,
+      routine.prokind AS routine_kind,
+      pg_get_userbyid(routine.proowner) AS owner_role,
+      routine.prosecdef AS security_definer,
+      routine.proconfig AS routine_settings,
+      pg_get_function_identity_arguments(routine.oid) AS identity_arguments,
+      has_function_privilege(current_user, routine.oid, 'EXECUTE') AS can_execute
+    FROM pg_proc AS routine
+    JOIN pg_namespace AS namespace ON namespace.oid = routine.pronamespace
     WHERE namespace.nspname NOT LIKE 'pg_%'
       AND namespace.nspname <> 'information_schema'
-    ORDER BY namespace.nspname, procedure.proname, identity_arguments
+    ORDER BY namespace.nspname, routine.proname, identity_arguments
   `,
   defaultPrivileges: `
     SELECT
