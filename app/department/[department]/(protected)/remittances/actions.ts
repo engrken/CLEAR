@@ -426,6 +426,17 @@ export async function submitOnlineRemittance(
   // transaction. Parallel requests for one channel/reference can no longer
   // both pass the check and write duplicate Pending submissions.
   await withFinancialTransaction(async (tx) => {
+    // The transaction helper has already locked and checked this active
+    // Organization row. Recheck the requested subdomain under that lock so
+    // a concurrent subdomain reassignment cannot redirect this submission.
+    const activeSubdomain = await tx.organization.findFirst({
+      where: { id: orgId, subdomain: cleanDepartment },
+      select: { id: true },
+    });
+    if (!activeSubdomain) {
+      throw new Error("This department address has changed. Refresh and try again.");
+    }
+
     const student = await tx.student.findFirst({
       where: {
         organizationId: orgId,
