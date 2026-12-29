@@ -75,3 +75,6 @@
 - Added source-contract tests for the new query families and collector output shape. Tests were not executed.
 - Clarified that transaction-local organization GUCs are not authenticated tenant identity and can be forged by a caller with arbitrary SQL under the shared runtime role. GUC-only RLS is defense-in-depth against omitted predicates, not a containment boundary for a compromised shared credential.
 - No Neon connection, live database query, migration, role/grant change, environment update, workflow or deployment was performed.
+
+
+- Follow-up source review added summary coverage for table/view/materialized-view counts, effective role membership, schema/database CREATE/TEMP privileges, SECURITY DEFINER routine count and default ACL count. The expanded catalog query suite remains unexecuted pending the consolidated validation window.
