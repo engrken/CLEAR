@@ -118,3 +118,8 @@ GlobalAdminBootstrapRevocation is platform-global authentication state, not tena
 ## 2026-12-29 — current feature-stack model reconciliation
 
 The 38-model count above is the historical main baseline after PR #212. The current Global Admin security feature stack adds the platform-global GlobalAdminBootstrapRevocation model, making the draft stack 39 models: 28 direct organizationId models and 11 root/global/auth/operational models. The new model is platform authentication/control-plane state, not tenant-owned data; its one-way marker stores the normalized bootstrap email, database-backed revoker identity, reason and timestamp. Its dedicated advisory-lock and exact-email/global-identity capabilities must remain separate from ordinary tenant policies. The RLS rollout design uses the 39-model feature-stack classification; do not describe that model as already present on main until the dependent draft stack is released.
+
+
+## 2026-12-30 — catalog audit scope update
+
+The source-only read-only posture collector has been expanded beyond direct table ownership/grants and RLS flags. It now inventories views/materialized views and view options, effective role membership, schema/database privileges, routines (including SECURITY DEFINER and routine settings), and default privileges. This addresses several previously listed catalog-coverage gaps at the query-design level. The actual report remains uncollected: do not describe this as a Production or Neon posture result. A future authorized read-only run must use the exact restricted runtime credential and keep its output private.
