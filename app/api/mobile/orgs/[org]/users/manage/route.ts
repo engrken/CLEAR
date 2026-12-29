@@ -85,9 +85,6 @@ export const POST = handler(async (req, { params }: Ctx) => {
       if (current && current.updatedAt.getTime() !== payload.expected?.getTime()) {
         throw new ApiFailure(409, 'conflict', 'Officer changed. Refresh before saving.');
       }
-      if (current && (!target || current.email.trim().toLowerCase() !== target.email.trim().toLowerCase())) {
-        throw new ApiFailure(409, 'conflict', 'Officer email changed. Refresh before saving.');
-      }
       const reservedEmails = await findReservedGlobalAdminEmailsInTransaction(
         tx,
         [payload.email, current?.email]
