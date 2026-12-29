@@ -1,7 +1,7 @@
 import { handler, preflight, readJson, requireFinancialWriteCentavos, requireString, ApiFailure } from '@/lib/mobile/http';
 import { requireMobileOfficer } from '@/lib/mobile/session';
 import { postAuthorizedPayment } from '@/lib/financial/authorized-payment';
-import { withOrganizationContextTransaction } from '@/lib/tenant-context';
+import { financialTenantContextForOfficer, withFinancialTransaction } from '@/lib/financial-transaction';
 import { PACKAGE_FEE_PREFIX, PACKAGE_NAME, PACKAGE_FUND_LABEL } from '@/lib/mobile/fee-items';
 import { manilaDateInput } from '@/lib/clear-timezone';
 import { toCents } from '@/app/department/[department]/(protected)/realign/ledger';
@@ -21,7 +21,7 @@ export const POST = handler(async (req: Request, { params }: Ctx) => {
   const feeId = requireString(body.feeId, 'Fee', 200);
   const cents = requireFinancialWriteCentavos(body.amountCentavos, 'Payment');
   const packageId = feeId.startsWith(PACKAGE_FEE_PREFIX) ? feeId.slice(PACKAGE_FEE_PREFIX.length) : null;
-  const preflight = await withOrganizationContextTransaction(org.id, async tx => {
+  const preflight = await withFinancialTransaction(async tx => {
     const student = await tx.student.findFirst({
       where: { organizationId: org.id, id: studentId },
       select: { id: true, fullName: true, studentId: true },
@@ -51,6 +51,8 @@ export const POST = handler(async (req: Request, { params }: Ctx) => {
       ? packageItems.reduce((sum, item) => sum + toCents(item.amount), 0) / 100
       : Number(setup.amount);
     return { student, setup, accountingDate, standardRate };
+  }, {
+    tenantContext: financialTenantContextForOfficer(org.id, officer, 'tab-payment')
   });
   const { student, setup, accountingDate, standardRate } = preflight;
   let result;
