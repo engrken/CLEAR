@@ -337,3 +337,13 @@ The mobile API review covered the `/users`, `/users/manage` and `/payments` endp
 - Added/updated source-contract assertions in `tests/mobile-v15-noncash-officer-management.test.mjs`. Not run.
 
 Mobile JSON parsing already uses the shared bounded 64 KiB reader, so no duplicate route-specific cap was added. No Production DB, RLS, migration, grant, workflow, test, build, deployment or paid service was used.
+
+## 2026-12-29 — Backup and background receipt worker review
+
+- GET /api/cron/backup: bearer authentication now uses timingSafeEqual; Node runtime and dynamic behavior are explicit. The worker enumerates organization IDs after verifying its cron credential, then reads each tenant backup dataset and writes the tenant audit marker inside withOrganizationContextTransaction. Public Blob objects contain AES-256-GCM ciphertext, not plaintext backup content.
+- GET /api/cron/digital-receipts: existing timing-safe cron authentication and bounded dispatcher remain. Queue metadata is read through the minimal digital-receipt queue context; each candidate is reloaded/claimed and processed through an exact organization transaction.
+- GET /api/backup: organization-admin/Global Admin permission is obtained before export; all tenant rows and export audit marker use the financial transaction context.
+- POST /api/restore: same-origin and bounded multipart stream checks precede parse; AES-GCM authentication and organization binding are checked before merge; row IDs, tenant IDs and student/audit parents are validated inside the authorized financial transaction.
+- Added source-level worker/backup assertions to the existing scripts/ci/tenant-database-audit.test.mjs security suite. Not run.
+
+This is application-level authorization and worker-scope evidence only. The cron secret and transaction-local organization GUC are not a dedicated restricted database role or an unforgeable tenant identity under arbitrary SQL. Production RLS, trusted worker/maintenance contexts, least-privilege role separation, external immutable backup archive and restore drill remain open. No Production database, role, grant, backup object, secret, workflow or deployment was accessed.
