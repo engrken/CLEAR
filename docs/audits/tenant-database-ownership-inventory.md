@@ -123,3 +123,8 @@ The 38-model count above is the historical main baseline after PR #212. The curr
 ## 2026-12-30 — catalog audit scope update
 
 The source-only read-only posture collector has been expanded beyond direct table ownership/grants and RLS flags. It now inventories views/materialized views and view options, effective role membership, schema/database privileges, routines (including SECURITY DEFINER and routine settings), and default privileges. This addresses several previously listed catalog-coverage gaps at the query-design level. The actual report remains uncollected: do not describe this as a Production or Neon posture result. A future authorized read-only run must use the exact restricted runtime credential and keep its output private.
+
+
+## 2026-12-30 — posture summary relation-type semantics
+
+The catalog report distinguishes tenant-keyed relations from tenant-keyed base/partitioned tables. Views and materialized views remain counted and listed in the raw catalog output, but they are not classified as tables missing RLS or table policies because those PostgreSQL controls apply to table relations. Their view options and owner/invoker semantics require separate review. This is a report-semantics correction only; no live database posture was collected.
