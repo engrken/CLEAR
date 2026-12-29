@@ -1,7 +1,8 @@
 # CLEAR API and Server Action authorization inventory
 
-**Snapshot:** `main` at `7c4ff46c649bd8dafc3cbc56ea63a39b0c049a61`  
-**Inventory date:** 2026-12-26  
+**Baseline snapshot:** `main` at `7c4ff46c649bd8dafc3cbc56ea63a39b0c049a61`  
+**Reviewed security branch:** `security/clear-rls-audit-ops-design-20261228` at `f66c767c6b4e99c2e45c3dfc1a6579a25aff8c8f`  
+**Inventory date:** 2026-12-29  
 **Scope:** source-tree inventory plus sampled guard review; not a live Production penetration test.
 
 ## Size and route families
@@ -313,3 +314,12 @@ Added a source regression contract to the existing `scripts/ci/bootstrap-admin-p
 The payment-credit preview action previously performed its exact-tenant student and receipt reads with `withOrganizationContextTransaction` after an initial `requireTabAccess("tab-payment")`. That supplied organization scoping but did not hold/revalidate the officer's tab authority during the read. It now uses `withFinancialTransaction` with `financialTenantContextForOfficer(organizationId, officer, "tab-payment")`; both the student lookup and receipt query use the callback transaction client after the helper locks/revalidates the active organization and tenant/global officer. The actual payment write already delegates to `postAuthorizedPayment`, which uses the same financial authority model and recomputes payment constraints inside its transaction.
 
 Added a source-contract regression in `scripts/ci/tenant-database-audit.test.mjs`, which is already covered by `npm run test:security`. It has not been run. This closes the identified permission-revocation race for this specific preview; the broader collections and finance authorization review remains open.
+
+
+## 2026-12-29 branch tree reconciliation
+
+A recursive source-tree count at the PR #231 review head `f66c767c6b4e99c2e45c3dfc1a6579a25aff8c8f` confirms that the documented manifest still matches **73 API Route Handler files** and **26 dedicated Server Action modules**. No new route or dedicated Server Action module was introduced by the #228–#231 security stack beyond the manifest existing paths.
+
+The count is a file-tree reconciliation, not a completed action-by-action audit. PR #230 new tenant regression source directly covers the selected-organization Global Mobile dashboard, students, ledger, paginated ledger and pending-remittance read paths plus the overview session-lock race. The remaining route methods and action exports still require method-by-method recording of principal acquisition, organization source, object/parent ownership, capability/role gates, transaction client, raw SQL and provider side effects, audit event and corresponding positive/negative tests. The 73/26 counts must not be used as evidence that this broader review has passed.
+
+The relevant code and disposable-PostgreSQL test source are in the dependent Draft stack (#213 → #224 → #225 → #230 → #231). No tests, lint, type-check, build or workflow was run for this reconciliation.
