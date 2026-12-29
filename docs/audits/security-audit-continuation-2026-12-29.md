@@ -37,3 +37,10 @@
 ## Validation and release boundary
 
 Per the current development instruction, all tests, lint, TypeScript checks and builds remain deferred until requested development updates are complete. No GitHub Actions workflow was run or dispatched. No Neon database, Vercel environment value, production secret, Cloudflare bucket, R2 object, production migration, deployment, merge or paid resource was changed in this review.
+
+
+## Automatic pull-request workflow exception (2026-12-29)
+
+A documentation/test-contract update was pushed to the existing draft CLEAR PR #230 branch. Because the PR was already open, GitHub automatically launched pull-request checks even though no workflow was manually dispatched or rerun. The latest observed state was: CLEAR GitHub release checks completed with a failure; Dependency security and Receipt sequence database check passed; Android Preview API smoke was skipped; Prisma migration rehearsal, Student clearance runtime security, Authenticated financial concurrency integration, and CLEAR Manila time checks were still in progress at the latest status read. These runs have not been triaged and are not the requested final validation cycle.
+
+No workflow cancellation action is available through the connected GitHub integration. No additional changes will be pushed to existing open PR branches and no more workflows will be initiated during this development pass.
