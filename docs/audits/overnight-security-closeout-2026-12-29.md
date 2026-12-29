@@ -11,6 +11,13 @@
 - **Draft PR #229:** CircleCI retirement / Android automation pause. CircleCI must remain unused until further notice.
 - **Phase 0 branch:** ESLint generated-output ignore alignment and two workflow least-privilege improvements are committed separately. They are not merged.
 
+## Vercel runtime and environment review
+
+- Read-only Vercel project metadata confirms `clearsys` is configured for Node `24.x`; the overnight branch now pins `engines.node` to `24.x` to match. No Vercel project setting or environment value was changed.
+- The repository `vercel.json` declares `sin1`, while the Vercel project-level default function region reports `iad1`. Verify the effective region on the next approved deployment before changing either setting; do not assume which value wins for every function/runtime mode.
+- The environment inventory contains multiple branch-scoped Preview `DATABASE_URL`/`DIRECT_URL` entries for old QA branches. Their comments identify isolated test databases, but branch use/retirement was not independently proven. Keep them unchanged until each preview branch and deployment is confirmed retired; never rotate or remove the Production database variables during this source-only pass.
+- Environment values were not decrypted or copied into audit notes. No secret, database URL, Vercel setting or deployment was changed.
+
 ## PostgreSQL RLS: mandatory threat-model gate
 
 The current tenant-context design uses transaction-local PostgreSQL custom GUCs. This helps prevent missing tenant filters and pooled-connection context leakage, but custom GUCs are not unforgeable: a caller with arbitrary SQL execution under the application runtime role may set a custom value itself.
