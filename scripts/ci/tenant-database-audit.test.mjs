@@ -74,3 +74,60 @@ test("collection credit preview revalidates tab permission inside the financial 
   assert.match(action, /tx\.collection\.findMany/);
   assert.doesNotMatch(action, /withOrganizationContextTransaction|prisma\./);
 });
+
+
+const backupCronSource = readFileSync(
+  new URL("../../app/api/cron/backup/route.ts", import.meta.url),
+  "utf8",
+);
+const receiptCronSource = readFileSync(
+  new URL("../../app/api/cron/digital-receipts/route.ts", import.meta.url),
+  "utf8",
+);
+const manualBackupSource = readFileSync(
+  new URL("../../app/api/backup/route.ts", import.meta.url),
+  "utf8",
+);
+const manualRestoreSource = readFileSync(
+  new URL("../../app/api/restore/route.ts", import.meta.url),
+  "utf8",
+);
+
+test("scheduled backup authenticates its worker trigger and keeps tenant rows in organization context", () => {
+  assert.match(backupCronSource, /timingSafeEqual/);
+  assert.match(backupCronSource, /const secret = process\.env\.CRON_SECRET/);
+  assert.match(backupCronSource, /provided\.length !== expected\.length/);
+  assert.match(backupCronSource, /export const runtime = ['"]nodejs['"]/);
+  assert.match(backupCronSource, /export const dynamic = ['"]force-dynamic['"]/);
+  assert.match(backupCronSource, /withOrganizationContextTransaction\(orgId, async tx/);
+  const tenantCallback = backupCronSource.slice(
+    backupCronSource.indexOf("withOrganizationContextTransaction(orgId, async tx"),
+    backupCronSource.indexOf("if (!snapshot) continue"),
+  );
+  assert.doesNotMatch(tenantCallback, /\bprisma\s*\./);
+  assert.match(tenantCallback, /tx\.student\.findMany/);
+  assert.match(tenantCallback, /tx\.onlineRemittance\.findMany/);
+  assert.match(tenantCallback, /tx\.tenantUser\.findMany/);
+});
+
+test("digital receipt cron uses a constant-time trigger check and the purpose-limited dispatcher", () => {
+  assert.match(receiptCronSource, /timingSafeEqual/);
+  assert.match(receiptCronSource, /dispatchDigitalReceipts\(\{ limit: 30 \}\)/);
+  assert.match(receiptCronSource, /export const runtime = "nodejs"/);
+});
+
+test("manual backup and restore use revalidated financial tenant contexts", () => {
+  assert.match(manualBackupSource, /requireOrgAdmin/);
+  assert.match(manualBackupSource, /withFinancialContextTransaction/);
+  assert.match(manualBackupSource, /financialTenantContextForOfficer\(orgId, access, 'tab-overview'\)/);
+  assert.match(manualRestoreSource, /isSameOriginRequest\(req\)/);
+  assert.match(manualRestoreSource, /readRequestBodyBytesLimited\(req, MAX_REQUEST_BYTES\)/);
+  assert.match(manualRestoreSource, /decryptClearBackup\(await file\.text\(\), orgId\)/);
+  assert.match(manualRestoreSource, /withFinancialContextTransaction/);
+  const restoreCallback = manualRestoreSource.slice(
+    manualRestoreSource.indexOf("await withFinancialContextTransaction(async tx"),
+    manualRestoreSource.indexOf("financialTenantContextForOfficer(orgId, access"),
+  );
+  assert.doesNotMatch(restoreCallback, /\bprisma\s*\./);
+  assert.match(restoreCallback, /delegate\.upsert/);
+});
