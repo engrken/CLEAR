@@ -94,3 +94,25 @@ test("unrelated receipt, mismatched student, term or penalty reference never hid
   assert.equal(isCanonicalPenaltyReceipt({ ...receipt, itemDescription: 'Normal penalty ₱10' }, student, [linked]), false);
   assert.equal(isCanonicalPenaltyReceipt(receipt, student, [{ ...linked, fineAmount: NaN }]), false);
 });
+
+
+test("public remittance resolves the roster student inside the tenant transaction", () => {
+  const source = readFileSync(new URL("../app/department/[department]/(protected)/remittances/actions.ts", import.meta.url), "utf8");
+  const start = source.indexOf("export async function submitOnlineRemittance(");
+  const end = source.indexOf("export async function submitOnlineRemittanceDirect(", start);
+  assert.ok(start >= 0 && end > start, "public submission action must remain identifiable");
+  const action = source.slice(start, end);
+
+  const transaction = action.indexOf("await withFinancialTransaction(async (tx) =>");
+  const rosterLookup = action.indexOf("const student = await tx.student.findFirst({", transaction);
+  const pendingInsert = action.indexOf("await tx.onlineRemittance.create({", rosterLookup);
+
+  assert.ok(transaction >= 0, "public submission must use the financial transaction helper");
+  assert.ok(rosterLookup > transaction, "student roster lookup must occur inside the financial transaction");
+  assert.ok(pendingInsert > rosterLookup, "pending remittance must be inserted after the in-transaction roster lookup");
+  assert.doesNotMatch(action, /prisma\.student\.findFirst\(/, "no root Prisma roster lookup may happen before the transaction");
+  assert.match(action, /tenantContext:\s*\{\s*organizationId:\s*orgId,\s*authority:\s*\{\s*kind:\s*"public"\s*\}\s*\}/s,
+    "public submission must install the narrow public organization context");
+  assert.match(action, /studentId:\s*student\.studentId/);
+  assert.match(action, /studentName:\s*student\.fullName/);
+});
