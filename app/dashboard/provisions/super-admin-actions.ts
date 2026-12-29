@@ -89,6 +89,7 @@ export async function revokeBootstrapAdminAction(
     const outcome = await withGlobalAdminContextTransaction(principal, async tx => {
       // This obtains the same transaction advisory lock used by OTP/session
       // verification. It serializes the permanent marker with in-flight auth.
+      await lockGlobalAdminRoster(tx);
       const alreadyRevoked = await lockAndCheckBootstrapAdminRevocation(tx, bootstrapEmail);
       if (alreadyRevoked) return 'already-revoked' as const;
 
