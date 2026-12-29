@@ -1,0 +1,59 @@
+# CLEAR overnight security closeout — 2026-12-29
+
+**Branch:** `security/overnight-closeout-20261229`  
+**Base:** current `main` snapshot reviewed 2026-12-29  
+**Purpose:** implementation readiness and release-gate record. This is not a Production certification.
+
+## Current implementation stack
+
+- **Draft PR #230:** Global Mobile cross-tenant regression and transaction locking; public online-remittance student lookup now executes inside the same serializable organization-context transaction as the pending remittance insert. A source-contract test guards the ordering and public authority marker. Not yet validated in the coordinated final cycle.
+- **Draft PR #231:** bootstrap administrator revocation, append-only Global Admin audit protections, RLS design and synthetic PostgreSQL coverage. No Production migration or role/grant change has been applied.
+- **Draft PR #229:** CircleCI retirement / Android automation pause. CircleCI must remain unused until further notice.
+- **Phase 0 branch:** ESLint generated-output ignore alignment and two workflow least-privilege improvements are committed separately. They are not merged.
+
+## PostgreSQL RLS: mandatory threat-model gate
+
+The current tenant-context design uses transaction-local PostgreSQL custom GUCs. This helps prevent missing tenant filters and pooled-connection context leakage, but custom GUCs are not unforgeable: a caller with arbitrary SQL execution under the application runtime role may set a custom value itself.
+
+Therefore:
+
+1. Do not enable broad Production RLS policies or claim isolation against arbitrary SQL compromise based only on `app.current_organization_id`.
+2. Do not use a SECURITY DEFINER function that blindly trusts a caller-supplied organization ID.
+3. Before Production RLS, complete a trusted context-issuer threat model and prove the identity-to-tenant capability cannot be forged by the ordinary runtime principal.
+4. Separate the migration/DDL owner from the application runtime role. Runtime must not own protected tables or have ALTER, DROP, TRIGGER, grant-option, UPDATE/DELETE/TRUNCATE on append-only audit tables.
+5. Reconcile every Prisma model, physical table, foreign key, raw SQL path, view/function and control-plane table with the exact policy class.
+6. Prove missing context, tenant A/B, nested relation writes, raw SQL, rollback, pool reuse and narrow global/maintenance access using a restricted runtime principal in disposable PostgreSQL.
+
+The current design inventory identifies 39 Prisma models, 28 with direct `organizationId` columns, and four organization-keyed models whose ownership must be established through concrete foreign keys/raw SQL. This is a source classification, not a live catalog/grant audit.
+
+## Bootstrap administrator release gate
+
+Do not disable `BOOTSTRAP_SUPER_ADMIN_ENABLED` until at least one replacement database-backed Global Super Admin has authenticated successfully and their privileges, tenant-switching boundary, audit trail and session revocation behavior have been independently verified. Prefer two independently verified replacement administrators before removing the emergency bootstrap path. The effective Production environment value has not been independently verified in this source-only pass.
+
+## Audit integrity release gate
+
+Append-only UPDATE/DELETE/TRUNCATE triggers are defense against ordinary application mutation, not a privileged database attacker. Production runtime must not own the audit tables or be able to disable the trigger/function. A separate migration owner and protected backup/external archive are still required for stronger tamper resistance.
+
+## Recovery release gate
+
+The incident-response runbook exists, but there is no recorded successful restore/decryption/reconciliation rehearsal. Before declaring recovery ready, restore a synthetic encrypted backup into disposable PostgreSQL, verify authenticity and key availability, reconcile tenant references, financial totals, receipt sequence and audit rows, and prove rollback without touching Production data.
+
+## Workflow and validation boundary
+
+- No CircleCI use.
+- No Neon production/preview database or branch automation for this work.
+- Use disposable PostgreSQL for RLS and migration tests.
+- Do not dispatch the manual-only final validation workflow until source updates are consolidated and the exact commit is frozen.
+- A push to an already-open PR can automatically start GitHub checks. No more changes should be pushed to PR #230/#231 until the coordinated validation window.
+- The earlier automatic PR checks are recorded as an exception, not the final test cycle. Do not rerun them prematurely.
+- No production deployment, migration, role/grant update, bootstrap revocation, secret rotation or paid service is authorized by this closeout note.
+
+## Work still required before sign-off
+
+1. Finish method/principal/tenant/object-level review of every CLEAR API route and mobile handler.
+2. Complete cross-tenant negative tests for Global Mobile, remittance, clearance, backup/restore and administrative operations.
+3. Resolve the trusted RLS context-issuer design and restricted runtime-role plan.
+4. Complete the effective Production runtime role, ownership and grant inventory without changing it.
+5. Complete the backup restore rehearsal and evidence package.
+6. Freeze the exact combined branch heads; run the coordinated test, lint, type-check, build and disposable PostgreSQL validation once; triage failures before any merge or release.
+
