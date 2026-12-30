@@ -279,3 +279,36 @@ test('official receipt dispatch shares the receipt lock and void blocks active S
     'void must reject an active SMTP claim before changing receipt allocations');
   assert.ok(voidBranch.slice(inFlight, voidUpdate).includes('status: "Sending"'));
 });
+
+test('receipt delivery provider I/O stays post-commit and void lock order is deterministic', () => {
+  const history = read('app/department/[department]/(protected)/collections/history/actions.ts');
+  const voids = read('app/department/[department]/(protected)/void/actions.ts');
+  const dispatcher = read('lib/digital-receipts.ts');
+
+  const resendStart = history.indexOf('export async function resendCollectionsReceipt(');
+  const retryStart = history.indexOf('export async function retryFailedCollectionsReceipt(', resendStart);
+  const retryEnd = history.length;
+  const resend = history.slice(resendStart, retryStart);
+  const retry = history.slice(retryStart, retryEnd);
+  const resendCommitBoundary = resend.indexOf('}, tenantContext);');
+  const resendDispatch = resend.indexOf('scheduleDigitalReceiptDispatch(organizationId, eventKey)');
+  assert.ok(resendCommitBoundary >= 0 && resendDispatch > resendCommitBoundary,
+    'receipt resend provider dispatch must follow its committed outbox transaction');
+
+  const retryCommitBoundary = retry.indexOf('}, tenantContext);');
+  const retryDispatch = retry.indexOf('scheduleDigitalReceiptDispatch(organizationId, eventKey)');
+  assert.ok(retryCommitBoundary >= 0 && retryDispatch > retryCommitBoundary,
+    'manual retry provider dispatch must follow its committed state reset');
+
+  const voidBranch = voids.slice(voids.indexOf('if (category === "collections")'));
+  assert.ok(voidBranch.includes('[...new Set([baseCandidate, referenceId])].sort()'),
+    'base and suffix advisory locks must be acquired in deterministic order');
+
+  const claimStart = dispatcher.indexOf('const claim = await withOrganizationContextTransaction(');
+  const claimEnd = dispatcher.indexOf('if (claim.kind === "lost")', claimStart);
+  const smtp = dispatcher.indexOf('await sendEmail({', claimEnd);
+  assert.ok(claimStart >= 0 && claimEnd > claimStart && smtp > claimEnd,
+    'dispatcher SMTP must occur after the short claim transaction commits');
+  assert.doesNotMatch(dispatcher.slice(claimStart, claimEnd), /sendEmail\(/,
+    'no SMTP provider call may occur inside the transaction callback');
+});
