@@ -115,3 +115,10 @@ Source review now distinguishes the current application worker paths:
 - Manual backup/restore uses authenticated administrator/Global Admin authority and the financial transaction context; restore additionally enforces exact same-origin, a streamed 12 MiB cap plus bounded multipart overhead, AES-GCM authentication and per-row tenant/parent checks before upsert.
 
 The backup cron bearer is an invocation capability, not a PostgreSQL principal. The generic organization transaction helper installs a transaction-local GUC but does not authenticate a worker identity. Therefore the production role plan still needs explicit purpose-bound worker, backup, restore/maintenance, migration and audit roles (where feasible), exact grants, worker-specific table policy exceptions, and a trusted context issuer. Do not treat the current source wrappers as proof that Production RLS can safely trust arbitrary runtime SQL. No policy, role, grant, database, backup, Blob object, secret or deployment was changed.
+
+
+## 2026-12-30 follow-up — backup enumeration scope
+
+The encrypted backup cron's cross-tenant Organization discovery now uses the fixed `app.current_backup_worker=encrypted-backup-cron-v1` context. The helper is intentionally non-generic: after the route verifies CRON_SECRET and the backup encryption key, it returns only Organization IDs and subdomains. Tenant-owned snapshots still run separately through `withOrganizationContextTransaction`.
+
+This reduces root-Prisma escape paths and gives a future RLS policy a purpose-specific marker. It does not authenticate the scheduled worker to PostgreSQL: application code can still set the GUC. Before Production enforcement, grant only the minimum Organization columns to an appropriately restricted backup role, design a trusted context issuer, and prove the path under the exact non-owner/non-BYPASSRLS role. The backup route was not invoked and no backup/restore or Production setting was changed.
