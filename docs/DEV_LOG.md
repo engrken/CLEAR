@@ -99,3 +99,11 @@ Fixed a concrete receipt-delivery race in CLEAR Collections History. Resend prev
 Resend and retry now take the same organization-scoped advisory lock as receipt voiding, reload/validate the exact receipt while holding that lock, and enqueue/reset the delivery rows inside that same context-bearing transaction. Receipt voiding now acquires base and suffix locks in deterministic order before reading or changing receipt allocations. Provider dispatch remains after commit. A source-contract regression covers lock/read/write ordering; it has not been run.
 
 No payment, receipt, email, Neon/Production database, role/grant, migration, secret, workflow, test/build/lint/type-check, merge or deployment was performed. Keep this source change Draft for later consolidated validation and preserve the #231 → #230 → #225 → #224 → #213 dependency sequence.
+
+### 2026-12-30 follow-up — durable dispatcher/void coordination
+
+Extended receipt serialization to the background digital-receipt dispatcher. The worker now reads opaque candidate metadata, loads the tenant-scoped delivery row, acquires the same base-OR advisory lock used by resend/retry/void, then reloads the job before claiming it. It checks the receipt's live status under that lock before moving the job to `Sending`.
+
+The void transaction, under the same lock, now refuses to change receipt allocations while an official receipt delivery is already in `Sending`. This avoids holding a database transaction open during SMTP and ensures a void cannot pass an active delivery claim unnoticed; when void wins first, the dispatcher sees the voided rows and cancels the pending job. The source contract covers this ordering. Delivery remains at-least-once because provider acceptance and the database `Sent` marker cannot be committed atomically.
+
+No tests, lint, type-check, build, email dispatch, database, role/grant, migration, workflow, merge or deployment was performed. Keep the feature Draft pending the consolidated validation gate.
