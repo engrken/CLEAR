@@ -373,3 +373,14 @@ Reviewed `POST /api/mobile/orgs/[org]/payments` against the shared financial pos
 - Added a source-contract regression requiring both preflight and final posting to use the transaction client, exact `tab-payment` authority and no root-Prisma escape.
 
 The preflight and posting transactions are intentionally separate: the former resolves server-side UI/accounting details, while the latter independently reloads and validates the authoritative student, fee, balance, funds and officer state before committing. This is not a live database proof; the test has not been run. RLS/restricted runtime-role enforcement, a trusted context issuer and two-organization negative testing remain release gates. No Production database, role/grant, migration, payment, workflow, build, deployment or paid service was used or changed.
+
+## 2026-12-30 — receipt resend/retry versus concurrent void serialization
+
+A follow-up review of the Collections History email actions found a time-of-check/time-of-use gap:
+
+- Receipt resend loaded the receipt rows and student in one transaction, then validated and composed the email from that snapshot outside the transaction. A second transaction only rechecked header/status before queuing; it did not rebuild the payload from the exact rows/student it was validating.
+- Failed-delivery retry validated receipt status in a separate transaction, then reset delivery rows in a later transaction without rechecking that the receipt remained valid. A receipt could be voided between those steps and still have its old delivery requeued.
+
+The fix uses the existing organization-scoped receipt advisory lock in both resend and retry. Each action now acquires the same base-OR lock used by receipt voiding, reloads and validates the exact receipt inside the lock-bearing transaction, and enqueues or resets delivery records before that transaction commits. The void action also acquires the base/requested suffix locks in deterministic sorted order before reading receipt state. Provider dispatch remains after commit.
+
+Added a source-contract regression that checks lock-before-read and validation/write ordering for resend, retry and void. This is still source-only: the regression has not been executed. The full finance authorization inventory and Production restricted-role tests remain open. No payment, receipt, email, database, migration, role/grant, workflow, build, or deployment was run or changed.
