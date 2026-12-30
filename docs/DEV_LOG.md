@@ -140,3 +140,11 @@ No tests, lint, type-check, build, workflow, CircleCI, Neon/Production database 
 - The audit actor is the authenticated session email (the route already rejects sessions without an email); the misleading `System Admin` fallback was removed.
 - Added a source regression requiring the audit write to sit inside the snapshot transaction, with no swallowed error, and to complete before the encryption response is prepared.
 - This is source-only. No test, database, backup, restore, storage object, workflow, role/grant, migration, deployment, or paid service was used.
+
+
+## 2026-12-31 — Vercel runtime and backup-key metadata confirmation
+
+- Read-only project metadata reports CLEAR `clearsys` on Node.js `24.x`, matching the web build/runtime target.
+- Non-decrypted environment metadata confirms Production entries for `BACKUP_ENCRYPTION_KEY` and `CRON_SECRET`. This proves key presence only; no values were retrieved, and key length/validity, rotation/recovery and successful encryption/decryption were not tested.
+- A Production `BLOB_READ_WRITE_TOKEN` entry is present; the metadata does not establish Blob access policy, least-privilege scope, retention or restore success.
+- No tests, backup, restore, environment edit, secret retrieval, database access, workflow, build or deployment was performed.
