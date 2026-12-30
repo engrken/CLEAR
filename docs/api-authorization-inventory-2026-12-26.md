@@ -361,3 +361,15 @@ This closes the earlier pre-transaction roster-read gap and removes the time-of-
 The read-only posture collector has been expanded to inventory effective role membership, views/materialized views and relation options, schema/database privileges, routine ownership/SECURITY DEFINER/configured settings/EXECUTE privileges, and default ACL entries. The collector remains source-only until an explicitly authorized read-only run is performed with the exact restricted runtime credential.
 
 The RLS design now explicitly treats `app.current_organization_id` and related custom GUCs as transaction-local context plumbing, not authenticated database identity. A shared runtime principal with arbitrary SQL can set custom GUC values; therefore, GUC-only RLS can prevent accidental omitted predicates but cannot contain a compromised runtime credential. Do not enable or describe blanket RLS as a strong tenant isolation boundary until the threat model, trusted context issuer, role separation, policy matrix and restricted-role two-organization tests are complete.
+
+## 2026-12-30 — mobile cashier preflight and posting transaction parity
+
+Reviewed `POST /api/mobile/orgs/[org]/payments` against the shared financial posting core:
+
+- The mobile guard requires `tab-payment` before accepting the request; the JSON reader and centavo validator reject malformed/unsafe payment amounts.
+- Student ownership, fee configuration, package components and the prior idempotency receipt/date are read through the supplied transaction client inside a financial transaction bound to the same officer and organization.
+- The final `postAuthorizedPayment` call does not trust that preflight snapshot as final authorization. Its own Serializable posting transaction revalidates the current officer/Global Admin authority and the selected Organization, rechecks the Student and current fee setup, checks period/fund/penalty rules, locks the request/receipt key, writes receipt rows, audit/system logs and the durable PaymentRequest idempotency record atomically.
+- Receipt dispatch is scheduled after commit. No payment, email, Blob or other provider mutation is performed inside the retriable database callback.
+- Added a source-contract regression requiring both preflight and final posting to use the transaction client, exact `tab-payment` authority and no root-Prisma escape.
+
+The preflight and posting transactions are intentionally separate: the former resolves server-side UI/accounting details, while the latter independently reloads and validates the authoritative student, fee, balance, funds and officer state before committing. This is not a live database proof; the test has not been run. RLS/restricted runtime-role enforcement, a trusted context issuer and two-organization negative testing remain release gates. No Production database, role/grant, migration, payment, workflow, build, deployment or paid service was used or changed.
