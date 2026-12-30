@@ -91,3 +91,11 @@
 Added a source-contract regression for the native mobile cashier flow. The student/fee/idempotency preflight must use the officer-bound financial transaction and supplied Prisma client; the final shared payment posting must independently revalidate the same live `tab-payment` authority in its own Serializable transaction and recheck the student, fee setup, period, fund and receipt/idempotency constraints before writes. Receipt outbox work stays in the transaction; provider dispatch remains after commit.
 
 This closes a source-coverage gap for the split preflight/final-posting boundary, not a new Production authorization or financial behavior change. No tests, lint, type-check, build, workflow, Neon/Production query, financial posting, secret, database role/grant, migration or deployment was performed. Keep the #231 → #230 → #225 → #224 → #213 stack Draft and preserve dependency order.
+
+## 2026-12-30 — serialize receipt email retry/resend with voiding
+
+Fixed a concrete receipt-delivery race in CLEAR Collections History. Resend previously built its recipient and receipt email payload from an earlier transaction, then only rechecked status in the enqueue transaction. Failed-delivery retry checked receipt validity in a prior transaction and later reset delivery rows without an in-transaction receipt check. A concurrent receipt void could therefore leave an old receipt email eligible for resend/retry.
+
+Resend and retry now take the same organization-scoped advisory lock as receipt voiding, reload/validate the exact receipt while holding that lock, and enqueue/reset the delivery rows inside that same context-bearing transaction. Receipt voiding now acquires base and suffix locks in deterministic order before reading or changing receipt allocations. Provider dispatch remains after commit. A source-contract regression covers lock/read/write ordering; it has not been run.
+
+No payment, receipt, email, Neon/Production database, role/grant, migration, secret, workflow, test/build/lint/type-check, merge or deployment was performed. Keep this source change Draft for later consolidated validation and preserve the #231 → #230 → #225 → #224 → #213 dependency sequence.
