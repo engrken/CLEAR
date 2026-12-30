@@ -7,6 +7,7 @@ import { Prisma } from "@prisma/client";
 import { sendEmail } from "@/lib/mailer";
 import { emailPreferenceUrl, getTransactionEmailPreference, mayDeliverToRole } from "@/lib/transaction-email-preferences";
 import { withDigitalReceiptQueueContextTransaction, withOrganizationContextTransaction } from "@/lib/tenant-context";
+import { lockReceiptNumber } from "@/lib/receipt-number";
 
 /* Durable, tenant-scoped delivery outbox. Queue entries are inserted in the SAME
    transaction as the financial record. SMTP happens ONLY after commit. */
@@ -151,6 +152,8 @@ export async function enqueuePaymentReceipt(tx: Tx, args: {
 type DueReceiptCandidate = {
   id: string;
   organizationId: string;
+  documentType: string;
+  referenceNo: string;
   status: string;
   nextAttemptAt: Date;
   attempts: number;
@@ -192,6 +195,8 @@ export async function dispatchDigitalReceipts(options: {
   const select = {
     id: true,
     organizationId: true,
+    documentType: true,
+    referenceNo: true,
     status: true,
     nextAttemptAt: true,
     attempts: true,
@@ -235,7 +240,7 @@ export async function dispatchDigitalReceipts(options: {
         attempts: candidate.attempts,
       };
       // Full content is available only after tenant context is set.
-      const current = await tx.digitalReceiptDelivery.findFirst({
+      let current = await tx.digitalReceiptDelivery.findFirst({
         where: candidateWhere,
         select: {
           id: true,
@@ -249,6 +254,28 @@ export async function dispatchDigitalReceipts(options: {
         },
       });
       if (!current) return { kind: "lost" };
+
+      if (current.documentType === "Official Payment Receipt") {
+        // The same base-OR lock is used by receipt resend/retry and void.
+        // Re-read after obtaining it: a void may have committed while this
+        // worker was waiting for the receipt lock.
+        await lockReceiptNumber(tx, candidate.organizationId, current.referenceNo);
+        const latest = await tx.digitalReceiptDelivery.findFirst({
+          where: candidateWhere,
+          select: {
+            id: true,
+            organizationId: true,
+            documentType: true,
+            referenceNo: true,
+            recipientEmail: true,
+            recipientRole: true,
+            subject: true,
+            html: true,
+          },
+        });
+        if (!latest) return { kind: "lost" };
+        current = latest;
+      }
 
       // Conditional state transition is the atomic claim. Competing workers
       // may both discover metadata, but only one can move Pending -> Sending.
