@@ -132,3 +132,11 @@ No tests, lint, type-check, build, workflow, CircleCI, Neon/Production database 
 - The helper accepts no caller-supplied tenant or marker and exposes no generic callback; the route invokes it only after constant-time CRON_SECRET validation and BACKUP_ENCRYPTION_KEY validation. Per-organization snapshots and SystemLog writes remain inside their existing `withOrganizationContextTransaction` transactions.
 - Added a source regression in the existing `test:security` suite to enforce auth/key ordering, fixed marker use, minimal columns and no root-Prisma access from the cron route.
 - This is transaction-context plumbing for a future worker policy, not a trusted PostgreSQL principal or proof of Production RLS. No backup was executed, no Blob object was created, and no restore, database, role/grant, migration, secret, workflow, build, test, deployment or paid-service operation was performed. The isolated backup-restore rehearsal remains open.
+
+
+## 2026-12-31 — manual encrypted backup audit is fail-closed
+
+- Removed the swallowed `SystemLog.create` failure from the authenticated manual encrypted backup export. The export now returns an encrypted snapshot only after the audit event commits inside the same verified financial/tenant transaction.
+- The audit actor is the authenticated session email (the route already rejects sessions without an email); the misleading `System Admin` fallback was removed.
+- Added a source regression requiring the audit write to sit inside the snapshot transaction, with no swallowed error, and to complete before the encryption response is prepared.
+- This is source-only. No test, database, backup, restore, storage object, workflow, role/grant, migration, deployment, or paid service was used.
