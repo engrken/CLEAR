@@ -394,3 +394,12 @@ The void action checks for an in-flight `Sending` delivery while it holds the re
 A source regression now covers dispatcher lock/re-read order and the void in-flight gate. No test was executed, no email was sent, and no Production resource or workflow was touched.
 
 The manual retry path also fences live worker leases: a `Sending` delivery is eligible for manual reset only after its three-minute `nextAttemptAt` lease has expired. The conditional update includes the exact observed `nextAttemptAt`, status and attempt count so a concurrent claim cannot be reset from a stale snapshot. The void path remains fail-closed for any unresolved `Sending` row, including an expired lease, until an operator resolves it through the manual retry/dispatch path. This intentionally favors financial/receipt consistency over allowing a void to proceed while email-delivery state is ambiguous.
+
+### Receipt serialization source-contract extension
+
+The regression now also requires:
+- manual resend and retry schedule provider dispatch only after their context-bearing outbox/state transaction returns;
+- the background worker invokes SMTP only after its short tenant claim transaction commits; and
+- receipt void obtains base and requested suffix advisory locks in deterministic sorted order.
+
+These assertions guard the intended no-network-I/O-inside-retried/locked-transaction boundary as well as the shared receipt lock protocol. They remain source contracts until the later consolidated validation is run.
