@@ -228,3 +228,14 @@ test('handoff feature remains disabled outside the explicitly authorized Product
   assert.match(issuer, /VERCEL_ENV === 'production'/);
   assert.match(issuer, /VERCEL_GIT_COMMIT_REF === 'main'/);
 });
+
+
+test('MobileWebHandoff requires explicit enablement on the Production main deployment only', () => {
+  const issuer = source('lib/mobile/web-handoff-issue.ts');
+  assert.match(issuer, /process\.env\.MOBILE_WEB_HANDOFF_ENABLED === ['"]true['"]/);
+  assert.match(issuer, /process\.env\.VERCEL_ENV === ['"]production['"]/);
+  assert.match(issuer, /process\.env\.VERCEL_GIT_COMMIT_REF === ['"]main['"]/);
+  assert.match(issuer, /if \(!isWebHandoffEnabled\(\)\) throw new Error\('Web handoff is disabled\.'\)/);
+  const redeem = source('lib/mobile/web-handoff-redeem.ts');
+  assert.match(redeem, /if \(!isWebHandoffEnabled\(\)\) return null/);
+});
