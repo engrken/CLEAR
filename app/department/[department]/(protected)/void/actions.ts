@@ -11,6 +11,7 @@ import { getPeriodLedger } from "../realign/ledger";
 import { decodeStudentDue } from "../collectibles/due-link";
 import { voidStudentCollectibleAssessment } from "../collectibles/assessment-void";
 import { assertAcademicPeriod } from "@/lib/academic-period-guard";
+import { lockReceiptNumber } from "@/lib/receipt-number";
 
 const ALLOWED_CATEGORIES = new Set([
   "collections", "penalties", "advances", "collectibles", "liquidations",
@@ -195,6 +196,13 @@ export async function executeVoidTransaction(formData: {
       if (!selectedAY || !selectedTerm) {
         throw new Error("Academic year and term are required when voiding a receipt.");
       }
+      const baseCandidate = referenceId.replace(receiptSuffix, "");
+      // Suffix receipt actions take the base and requested-line locks in a
+      // stable order. Resend/retry uses the same base lock, so a void cannot
+      // interleave between receipt validation and outbox scheduling.
+      for (const lockKey of [...new Set([baseCandidate, referenceId])].sort()) {
+        await lockReceiptNumber(tx, organization.id, lockKey);
+      }
       const first = await tx.collection.findFirst({
         where: {
           organizationId: organization.id,
@@ -209,7 +217,6 @@ export async function executeVoidTransaction(formData: {
       term = first.term;
       const beforeLedger = await checkOpenTerm(ay, term);
 
-      const baseCandidate = referenceId.replace(receiptSuffix, "");
       const parent = baseCandidate !== referenceId
         ? await tx.collection.findFirst({ where: {
             organizationId: organization.id,
