@@ -191,3 +191,27 @@ test("Global Admin roster updates serialize and cannot remove the last active da
     lastActiveGuard > targetRead && activeCount > lastActiveGuard,
     "Status changes must serialize, then refuse disabling or revoking the last active database-backed administrator.");
 });
+
+
+test("encrypted backup organization discovery uses a fixed worker-scoped transaction after cron authentication", async () => {
+  const { readFileSync } = await import("node:fs");
+  const source = relative => readFileSync(new URL("../../" + relative, import.meta.url), "utf8");
+  const route = source("app/api/cron/backup/route.ts");
+  const context = source("lib/tenant-context.ts");
+  const core = source("lib/tenant-context-core.ts");
+
+  const cronAuth = route.indexOf("timingSafeEqual(provided, expected)");
+  const encryptionKeyCheck = route.indexOf("if (key.length !== 32)");
+  const enumeration = route.indexOf("listOrganizationsForBackupWorker()");
+  assert.ok(cronAuth >= 0 && encryptionKeyCheck > cronAuth && enumeration > encryptionKeyCheck,
+    "Organization enumeration must happen only after the CRON_SECRET and encryption-key checks.");
+  assert.doesNotMatch(route, /prisma\./,
+    "The backup route must not escape the dedicated organization-enumeration transaction.");
+  assert.match(route, /withOrganizationContextTransaction\(orgId/);
+
+  assert.match(core, /backupWorker: ["']app\.current_backup_worker["']/);
+  assert.match(context, /export function listOrganizationsForBackupWorker\(\)/);
+  assert.match(context, /'encrypted-backup-cron-v1'/);
+  assert.match(context, /TENANT_CONTEXT_SETTING_NAMES\.backupWorker/);
+  assert.match(context, /transaction\.organization\.findMany\(\{\s*select: \{ id: true, subdomain: true \}/);
+});
