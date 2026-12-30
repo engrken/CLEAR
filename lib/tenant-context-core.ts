@@ -8,6 +8,7 @@ export const TENANT_CONTEXT_SETTING_NAMES = Object.freeze({
   publicOrganizationRegistration: "app.current_public_organization_registration_id",
   publicOrganizationRegistrationEmail: "app.current_public_organization_registration_email",
   publicOrganizationRegistrationChallenge: "app.current_public_organization_registration_challenge_id",
+  backupWorker: "app.current_backup_worker",
   globalAdminOtp: "app.current_global_admin_otp_email",
   globalAdminIdentityEmails: "app.current_global_admin_identity_emails"
 } as const);
