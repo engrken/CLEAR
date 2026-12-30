@@ -254,6 +254,18 @@ export async function executeVoidTransaction(formData: {
       if (receiptRows.some(row => isVoided(row.status) || isVoided(row.paymentType))) {
         throw new Error("Some or all receipt allocations are already voided. Reconcile the receipt before proceeding.");
       }
+      const inFlightReceiptEmail = await tx.digitalReceiptDelivery.findFirst({
+        where: {
+          organizationId: organization.id,
+          referenceNo: baseOR,
+          documentType: "Official Payment Receipt",
+          status: "Sending",
+        },
+        select: { id: true },
+      });
+      if (inFlightReceiptEmail) {
+        throw new Error("An official receipt email is currently being delivered. Retry the void after delivery finishes.");
+      }
 
       // Explicit cross-period receipt links are authoritative; a current-year OR
       // may settle a debt originating in a previously closed academic year.
