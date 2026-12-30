@@ -215,3 +215,37 @@ test('mobile cashier preflight and final posting each revalidate live tab-paymen
   assert.doesNotMatch(posting, /\bprisma\s*\./, 'final posting must not escape to root Prisma');
   assert.ok(postingEnd > postingStart, 'final transaction is bound to the live officer and tab');
 });
+
+test('receipt resend and retry serialize with voids and revalidate inside the same transaction', () => {
+  const history = read('app/department/[department]/(protected)/collections/history/actions.ts');
+  const voids = read('app/department/[department]/(protected)/void/actions.ts');
+  assert.ok(history.includes('import { lockReceiptNumber } from "@/lib/receipt-number"'));
+  const resendStart = history.indexOf('export async function resendCollectionsReceipt(');
+  const retryStart = history.indexOf('export async function retryFailedCollectionsReceipt(', resendStart);
+  assert.ok(resendStart >= 0 && retryStart > resendStart);
+  const resend = history.slice(resendStart, retryStart);
+  const resendLock = resend.indexOf('await lockReceiptNumber(tx, organizationId, baseOr)');
+  const resendRead = resend.indexOf('await getReceiptLines(organizationId, baseOr, tx)');
+  const resendEnqueue = resend.indexOf('await enqueueAccountingNotice(tx,');
+  assert.ok(resendLock >= 0 && resendRead > resendLock && resendEnqueue > resendRead,
+    'resend must lock, reload/validate the receipt and enqueue using one transaction client');
+  assert.ok(resend.includes('receiptStatus(rows) !== "Valid"'));
+  assert.ok(resend.includes('await tx.student.findFirst('));
+  assert.doesNotMatch(resend, /\\bprisma\\s*\\./);
+
+  const retry = history.slice(retryStart);
+  const retryLock = retry.indexOf('await lockReceiptNumber(tx, organizationId, baseOr)');
+  const retryRead = retry.indexOf('await getReceiptLines(organizationId, baseOr, tx)');
+  const retryCandidates = retry.indexOf('await tx.digitalReceiptDelivery.findMany(');
+  const retryReset = retry.indexOf('await tx.digitalReceiptDelivery.updateMany(');
+  assert.ok(retryLock >= 0 && retryRead > retryLock && retryCandidates > retryRead && retryReset > retryCandidates,
+    'retry must lock and validate the receipt before resetting delivery rows in the same transaction');
+  assert.ok(retry.includes('receiptStatus(rows) !== "Valid"'));
+  assert.doesNotMatch(retry, /\\bprisma\\s*\\./);
+
+  const voidBranch = voids.slice(voids.indexOf('if (category === "collections")'));
+  const voidLock = voidBranch.indexOf('await lockReceiptNumber(tx, organization.id, lockKey)');
+  const voidRead = voidBranch.indexOf('const first = await tx.collection.findFirst(');
+  assert.ok(voidLock >= 0 && voidRead > voidLock,
+    'void must acquire the shared receipt lock before reading and mutating receipt state');
+});
