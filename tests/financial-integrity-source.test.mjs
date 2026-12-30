@@ -187,3 +187,31 @@ test('public remittance submission revalidates scalar student ownership in the t
   assert.ok(submit.includes('studentName: student.fullName'));
   assert.ok(submit.includes('registered student ${student.studentId}'));
 });
+
+test('mobile cashier preflight and final posting each revalidate live tab-payment authority', () => {
+  const mobileRoute = read('app/api/mobile/orgs/[org]/payments/route.ts');
+  assert.ok(mobileRoute.includes("requireMobileOfficer(req, slug, 'tab-payment')"));
+  const preflightStart = mobileRoute.indexOf('const preflight = await withFinancialTransaction(async tx =>');
+  const preflightEnd = mobileRoute.indexOf('const { student, setup, accountingDate, standardRate } = preflight;', preflightStart);
+  assert.ok(preflightStart >= 0 && preflightEnd > preflightStart, 'mobile fee/student preflight is transaction-bound');
+  const preflight = mobileRoute.slice(preflightStart, preflightEnd);
+  assert.ok(preflight.includes('tx.student.findFirst('));
+  assert.ok(preflight.includes('tx.collectionSetup.findFirst('));
+  assert.ok(preflight.includes('tx.paymentRequest.findUnique('));
+  assert.ok(preflight.includes("financialTenantContextForOfficer(org.id, officer, 'tab-payment')"));
+  assert.doesNotMatch(preflight, /\\bprisma\\s*\\./, 'preflight must not escape to root Prisma');
+
+  const core = cashierCore();
+  const postingStart = core.indexOf('const postOnce = async () => withFinancialTransaction(async (tx) =>');
+  const postingEnd = core.indexOf('}, { tenantContext: financialTenantContextForOfficer(org.id, officer, "tab-payment") });', postingStart);
+  assert.ok(postingStart >= 0 && postingEnd > postingStart, 'shared final posting transaction is present');
+  const posting = core.slice(postingStart, postingEnd);
+  assert.ok(posting.includes('tx.student.findFirst('));
+  assert.ok(posting.includes('tx.collectionSetup.findMany('));
+  assert.ok(posting.includes('tx.collection.create('));
+  assert.ok(posting.includes('tx.paymentRequest.create('));
+  assert.ok(posting.includes('lockReceiptNumber(tx, org.id, "REQ-" + requestId.toUpperCase())'));
+  assert.ok(posting.includes('assertOpenCollectionPeriod(tx, org.id, ay, term)'));
+  assert.doesNotMatch(posting, /\\bprisma\\s*\\./, 'final posting must not escape to root Prisma');
+  assert.ok(postingEnd > postingStart, 'final transaction is bound to the live officer and tab');
+});
