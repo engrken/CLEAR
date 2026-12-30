@@ -148,3 +148,11 @@ No tests, lint, type-check, build, workflow, CircleCI, Neon/Production database 
 - Non-decrypted environment metadata confirms Production entries for `BACKUP_ENCRYPTION_KEY` and `CRON_SECRET`. This proves key presence only; no values were retrieved, and key length/validity, rotation/recovery and successful encryption/decryption were not tested.
 - A Production `BLOB_READ_WRITE_TOKEN` entry is present; the metadata does not establish Blob access policy, least-privilege scope, retention or restore success.
 - No tests, backup, restore, environment edit, secret retrieval, database access, workflow, build or deployment was performed.
+
+
+## 2026-12-31 — MobileWebHandoff Production rollout hold restored
+
+- Read-only source comparison confirmed main's current handoff issuer/redeemer still performs root-Prisma mobile-session, tenant-user and ticket reads; the principal-scoped transaction implementation is in Draft PR #220.
+- The Vercel Production `MOBILE_WEB_HANDOFF_ENABLED` setting had been `true`. It has now been changed to `false` and read back successfully, matching the documented hold until PR #220 is merged and consolidated validation/security sign-off pass.
+- The change applies to future deployments only. The most recent Ready Production deployment still points to main commit `7c4ff46c649bd8dafc3cbc56ea63a39b0c049a61`, which predates PR #220; no deployment was created. The existing deployment may retain the previously captured true value until a separately approved Production release is made.
+- No MOBILE_WEB_HANDOFF_SECRET value was retrieved or changed. No database, migration, test, workflow, build or deployment was performed.
