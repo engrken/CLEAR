@@ -48,3 +48,8 @@ This note replaces the original checklist that marked already-merged work as pen
 3. Verify a replacement Global Super Admin before scheduling the bootstrap kill-switch Production change.
 4. Reconcile Vercel runtime/environment settings and confirm the effective deployment block through the available operational evidence.
 5. Establish a successful, documented backup-restore rehearsal before claiming recovery readiness.
+
+
+## 2026-12-31 — Production handoff rollout gate
+
+The Production Vercel `MOBILE_WEB_HANDOFF_ENABLED` variable was found set to `true` while the principal-scoped issue/redeem hardening remains in Draft PR #220. The Production variable has now been set to `false` and verified by metadata read-back. This is a future-deployment configuration only; the latest Ready Production deployment predates PR #220 and may retain its captured prior setting. Do not treat the live endpoint as confirmed disabled until a separately approved Production deployment applies the false value. PR #220 remains Draft pending the full authorization, migration, tenant isolation and device/browser acceptance review. No signing secret was read or changed, and no deployment was made.
