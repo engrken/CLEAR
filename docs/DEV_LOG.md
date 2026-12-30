@@ -111,3 +111,16 @@ No tests, lint, type-check, build, email dispatch, database, role/grant, migrati
 The manual failed-receipt retry now distinguishes an active SMTP lease from stale `Sending` state. Only Failed/Pending rows or Sending rows whose three-minute lease has expired are eligible; the reset condition also compares the exact previously observed `nextAttemptAt` along with status and attempts. This prevents an operator retry from requeueing a delivery while the worker is actively sending. The void path stays fail-closed while any Sending state is unresolved.
 
 The receipt race regression was extended to require post-commit SMTP dispatch in manual resend/retry and the background worker, plus deterministic sorted acquisition of base/suffix locks in receipt void. This keeps external provider I/O outside short financial/claim transactions and prevents inconsistent lock ordering.
+
+
+## 2026-12-30 — security-phase continuation checkpoint
+
+A read-only source review of the current Draft dependency stack reconfirmed these implemented boundaries:
+
+- Public `submitOnlineRemittance` resolves the canonical Student row with `tx.student.findFirst` inside the same `withFinancialTransaction` operation that checks the academic period/fee, de-duplicates the payment reference, inserts the pending proof and records the SystemLog. The existing source-contract regression explicitly guards this ordering and rejects a root-Prisma Student lookup.
+- The selected-organization Global Mobile dashboard, students, ledger, ledger-page and pending-remittance GET routes use `withGlobalMobileTenantContext` and the supplied transaction client. The helper revalidates the database-backed Global Super Admin, exact bearer session/generation and selected organization; source tests assert read-only handlers and no root-Prisma escape.
+- The officer mobile finance-review GET path independently checks the relevant live tab grant and performs its bounded, cursor-based financial reads through `withMobileOfficerContextTransaction`; its source tests require transaction-client queries and prohibit writes.
+
+These are source-level protections within the dependent Draft PR stack, not Production RLS proof. The full 73-route/26-Server-Action plus page-local action, raw-SQL, nested-write, callback and worker scan remains open. MobileWebHandoff remains deliberately disabled pending its separate tenant/global principal contract. The trusted context issuer, restricted runtime-role grants, Production RLS, external immutable audit archive and successful backup/restore rehearsal also remain release gates.
+
+No tests, lint, type-check, build, workflow, CircleCI, Neon/Production database query, backup restore, role/grant or migration, secret/environment update, merge, deployment, payment, receipt or email side effect was performed.
