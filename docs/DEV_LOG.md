@@ -85,3 +85,9 @@
 - Corrected the read-only posture summary so tenant-keyed views and materialized views remain visible as tenant-keyed relations but are not falsely reported as base tables missing row-level security or table policies. PostgreSQL RLS flags/policies apply to ordinary and partitioned tables; view security/invoker behavior is separately inventoried through relation kind/options.
 - Added a source-contract fixture containing tenant-keyed table, view and materialized view and assertions that only the table appears in missing-RLS/missing-policy results.
 - No live database query or posture collection was performed. The test was added but not run; Production RLS and runtime-role posture remain unverified.
+
+## 2026-12-30 — mobile cashier transaction parity review
+
+Added a source-contract regression for the native mobile cashier flow. The student/fee/idempotency preflight must use the officer-bound financial transaction and supplied Prisma client; the final shared payment posting must independently revalidate the same live `tab-payment` authority in its own Serializable transaction and recheck the student, fee setup, period, fund and receipt/idempotency constraints before writes. Receipt outbox work stays in the transaction; provider dispatch remains after commit.
+
+This closes a source-coverage gap for the split preflight/final-posting boundary, not a new Production authorization or financial behavior change. No tests, lint, type-check, build, workflow, Neon/Production query, financial posting, secret, database role/grant, migration or deployment was performed. Keep the #231 → #230 → #225 → #224 → #213 stack Draft and preserve dependency order.
