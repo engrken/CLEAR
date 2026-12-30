@@ -403,3 +403,11 @@ The regression now also requires:
 - receipt void obtains base and requested suffix advisory locks in deterministic sorted order.
 
 These assertions guard the intended no-network-I/O-inside-retried/locked-transaction boundary as well as the shared receipt lock protocol. They remain source contracts until the later consolidated validation is run.
+
+
+## 2026-12-30 follow-up — encrypted backup worker enumeration
+
+- `GET /api/cron/backup` no longer enumerates Organizations through root Prisma. After CRON_SECRET and backup encryption-key checks, it calls a fixed helper that installs `app.current_backup_worker=encrypted-backup-cron-v1` and reads only Organization IDs/subdomains.
+- The helper accepts neither a caller-controlled worker marker nor an arbitrary query callback. Tenant-owned rows and SystemLog writes remain in separate per-organization `withOrganizationContextTransaction` calls.
+- Added a source regression to the existing security test suite. No test/build/workflow or backup job was run.
+- The CRON_SECRET remains an invocation credential, not a database principal. The marker is only future RLS context plumbing; trusted context issuance, purpose-specific runtime-role grants/policies and isolated backup/restore rehearsal remain open.
