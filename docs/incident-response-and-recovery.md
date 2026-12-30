@@ -110,3 +110,8 @@ The encrypted backup cron's Organization discovery is now source-scoped through 
 ## 2026-12-31 manual backup audit behavior
 
 The authenticated manual encrypted backup endpoint now fails closed when its in-transaction `EXPORT_DATABASE_BACKUP` SystemLog write fails. It does not construct/return the encrypted snapshot unless the audit event commits with the tenant snapshot transaction. This does not replace the outstanding independent immutable archive or tested restore/recovery rehearsal. No backup or restore was executed.
+
+
+## 2026-12-31 MobileWebHandoff rollout containment note
+
+The Production `MOBILE_WEB_HANDOFF_ENABLED` Vercel setting is now `false` for future deployments. This restores the intended release hold while PR #220's officer/global-principal transaction hardening remains Draft. The newest Ready Production deployment predates PR #220; changing project environment metadata does not prove that an already-running deployment has reloaded the value. Do not claim the live endpoint is disabled until a separately approved deployment applies the false setting. No secret, database or deployment was modified in this containment step.
