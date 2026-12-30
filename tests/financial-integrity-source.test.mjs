@@ -231,7 +231,7 @@ test('receipt resend and retry serialize with voids and revalidate inside the sa
     'resend must lock, reload/validate the receipt and enqueue using one transaction client');
   assert.ok(resend.includes('receiptStatus(rows) !== "Valid"'));
   assert.ok(resend.includes('await tx.student.findFirst('));
-  assert.doesNotMatch(resend, /\\bprisma\\s*\\./);
+  assert.doesNotMatch(resend, /\bprisma\s*\./);
 
   const retry = history.slice(retryStart);
   const retryLock = retry.indexOf('await lockReceiptNumber(tx, organizationId, baseOr)');
@@ -241,7 +241,7 @@ test('receipt resend and retry serialize with voids and revalidate inside the sa
   assert.ok(retryLock >= 0 && retryRead > retryLock && retryCandidates > retryRead && retryReset > retryCandidates,
     'retry must lock and validate the receipt before resetting delivery rows in the same transaction');
   assert.ok(retry.includes('receiptStatus(rows) !== "Valid"'));
-  assert.doesNotMatch(retry, /\\bprisma\\s*\\./);
+  assert.doesNotMatch(retry, /\bprisma\s*\./);
 
   const voidBranch = voids.slice(voids.indexOf('if (category === "collections")'));
   const voidLock = voidBranch.indexOf('await lockReceiptNumber(tx, organization.id, lockKey)');
