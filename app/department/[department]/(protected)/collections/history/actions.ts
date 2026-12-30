@@ -128,18 +128,26 @@ export async function retryFailedCollectionsReceipt(
       throw new Error("Receipt identity or academic-period data is inconsistent. Contact an administrator.");
     }
 
+    const retryAt = new Date();
     const candidates = await tx.digitalReceiptDelivery.findMany({
-      where: { organizationId, referenceNo: baseOr,
+      where: {
+        organizationId,
+        referenceNo: baseOr,
         documentType: "Official Payment Receipt",
-        status: { in: ["Failed", "Pending", "Sending"] }, attempts: { gt: 0 } },
-      select: { id: true, eventKey: true, status: true, attempts: true },
+        attempts: { gt: 0 },
+        OR: [
+          { status: { in: ["Failed", "Pending"] } },
+          { status: "Sending", nextAttemptAt: { lte: retryAt } },
+        ],
+      },
+      select: { id: true, eventKey: true, status: true, attempts: true, nextAttemptAt: true },
       orderBy: { createdAt: "desc" },
     });
     const changed: typeof candidates = [];
     for (const item of candidates) {
       const update = await tx.digitalReceiptDelivery.updateMany({
         where: { id: item.id, organizationId,
-          status: item.status, attempts: item.attempts },
+          status: item.status, attempts: item.attempts, nextAttemptAt: item.nextAttemptAt },
         data: { status: "Pending", attempts: 0, nextAttemptAt: new Date(), lastError: null },
       });
       if (update.count === 1) changed.push(item);
