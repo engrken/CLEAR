@@ -61,6 +61,30 @@ export function withOrganizationContextTransaction<TResult>(
 }
 
 
+/**
+ * Enumerates only organization IDs and subdomains for the encrypted backup
+ * worker. The caller must validate CRON_SECRET before invoking this fixed-scope
+ * helper. It exposes no generic callback, input marker or tenant-owned data.
+ *
+ * The marker is future RLS policy plumbing, not proof of a trusted DB identity.
+ * The subsequent tenant snapshot must still use withOrganizationContextTransaction.
+ */
+export function listOrganizationsForBackupWorker(): Promise<Array<Pick<Organization, 'id' | 'subdomain'>>> {
+  const runTransaction = <T>(
+    callback: (transaction: Prisma.TransactionClient) => Promise<T>
+  ) => prisma.$transaction(callback, TENANT_TRANSACTION_OPTIONS);
+
+  return withTransactionLocalTenantContext(
+    runTransaction,
+    'encrypted-backup-cron-v1',
+    TENANT_CONTEXT_SETTING_NAMES.backupWorker,
+    transaction => transaction.organization.findMany({
+      select: { id: true, subdomain: true }
+    })
+  );
+}
+
+
 export class OrganizationPrincipalContextError extends Error {
   constructor() {
     super('The authenticated organization membership or permission is no longer valid.');
