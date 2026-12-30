@@ -112,14 +112,16 @@ export async function GET(req: Request) {
         }),
       ]);
 
+      // Backup export is a privileged data-exfiltration operation. Do not
+      // return the encrypted snapshot unless its audit event commits with it.
       await tx.systemLog.create({
         data: {
           organizationId: orgId,
-          user: cleanEmail || 'System Admin',
+          user: cleanEmail,
           action: 'EXPORT_DATABASE_BACKUP',
           details: `Exported full database backup for ${organization.name}`,
         },
-      }).catch(() => {});
+      });
 
       return {
         organization,
