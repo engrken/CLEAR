@@ -109,3 +109,5 @@ The void transaction, under the same lock, now refuses to change receipt allocat
 No tests, lint, type-check, build, email dispatch, database, role/grant, migration, workflow, merge or deployment was performed. Keep the feature Draft pending the consolidated validation gate.
 
 The manual failed-receipt retry now distinguishes an active SMTP lease from stale `Sending` state. Only Failed/Pending rows or Sending rows whose three-minute lease has expired are eligible; the reset condition also compares the exact previously observed `nextAttemptAt` along with status and attempts. This prevents an operator retry from requeueing a delivery while the worker is actively sending. The void path stays fail-closed while any Sending state is unresolved.
+
+The receipt race regression was extended to require post-commit SMTP dispatch in manual resend/retry and the background worker, plus deterministic sorted acquisition of base/suffix locks in receipt void. This keeps external provider I/O outside short financial/claim transactions and prevents inconsistent lock ordering.
