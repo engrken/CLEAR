@@ -2,8 +2,7 @@ import { formatManilaDateTime24 } from '@/lib/clear-timezone';
 // /app/api/cron/backup/route.ts
 
 import { NextResponse } from 'next/server';
-import { prisma } from '@/lib/prisma';
-import { withOrganizationContextTransaction } from '@/lib/tenant-context';
+import { listOrganizationsForBackupWorker, withOrganizationContextTransaction } from '@/lib/tenant-context';
 import { put } from '@vercel/blob';
 import crypto, { timingSafeEqual } from 'node:crypto';
 
@@ -30,7 +29,7 @@ export async function GET(req: Request) {
     if (key.length !== 32) {
       return NextResponse.json({ success: false, message: 'BACKUP_ENCRYPTION_KEY must be configured (32 bytes).' }, { status: 503 });
     }
-    const organizations = await prisma.organization.findMany({ select: { id: true, subdomain: true } });
+    const organizations = await listOrganizationsForBackupWorker();
     const results = [];
 
     for (const org of organizations) {
