@@ -241,6 +241,11 @@ test('receipt resend and retry serialize with voids and revalidate inside the sa
   assert.ok(retryLock >= 0 && retryRead > retryLock && retryCandidates > retryRead && retryReset > retryCandidates,
     'retry must lock and validate the receipt before resetting delivery rows in the same transaction');
   assert.ok(retry.includes('receiptStatus(rows) !== "Valid"'));
+  assert.ok(retry.includes('const retryAt = new Date()'));
+  assert.ok(retry.includes('{ status: "Sending", nextAttemptAt: { lte: retryAt } }'),
+    'an active SMTP lease must not be reset by a manual retry');
+  assert.ok(retry.includes('nextAttemptAt: item.nextAttemptAt'),
+    'delivery update must fence the exact lease observed by the transaction');
   assert.doesNotMatch(retry, /\bprisma\s*\./);
 
   const voidBranch = voids.slice(voids.indexOf('if (category === "collections")'));
