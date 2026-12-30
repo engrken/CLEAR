@@ -100,3 +100,8 @@ The web production build and database-backed CI workflows now target Node 24, ma
 - Vercel project metadata reports Node.js 24.x. CLEAR vercel.json declares regions: [sin1], overriding the project dashboard iad1 default for matching functions; verify actual function regions from a READY release rather than this source setting alone.
 - A backup/restore, object-storage, signing-key recovery and application rollback drill has not been completed. Treat recovery readiness as unproven until a synthetic restore rehearsal and reconciliation are recorded.
 - No Production database/Neon operation, RLS activation, role/grant change, secret mutation, deployment, test, build, GitHub Actions, CircleCI or EAS workflow was performed for this update.
+
+
+## 2026-12-30 backup enumeration hardening note
+
+The encrypted backup cron's Organization discovery is now source-scoped through a fixed worker transaction marker and selects only IDs/subdomains after CRON_SECRET and encryption-key validation. The marker is not a trusted database identity, and the per-tenant snapshot still relies on the existing organization transaction context. No backup job or restore rehearsal was performed. Recovery readiness remains unproven until the encrypted database backup, object storage, key recovery and application rollback are exercised using synthetic data.
