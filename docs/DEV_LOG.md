@@ -124,3 +124,11 @@ A read-only source review of the current Draft dependency stack reconfirmed thes
 These are source-level protections within the dependent Draft PR stack, not Production RLS proof. The full 73-route/26-Server-Action plus page-local action, raw-SQL, nested-write, callback and worker scan remains open. MobileWebHandoff remains deliberately disabled pending its separate tenant/global principal contract. The trusted context issuer, restricted runtime-role grants, Production RLS, external immutable audit archive and successful backup/restore rehearsal also remain release gates.
 
 No tests, lint, type-check, build, workflow, CircleCI, Neon/Production database query, backup restore, role/grant or migration, secret/environment update, merge, deployment, payment, receipt or email side effect was performed.
+
+
+## 2026-12-30 — encrypted backup worker enumeration context
+
+- Replaced the backup cron's root-Prisma Organization scan with `listOrganizationsForBackupWorker`, a fixed-scope transaction that installs `app.current_backup_worker=encrypted-backup-cron-v1` and selects only `Organization.id` and `Organization.subdomain`.
+- The helper accepts no caller-supplied tenant or marker and exposes no generic callback; the route invokes it only after constant-time CRON_SECRET validation and BACKUP_ENCRYPTION_KEY validation. Per-organization snapshots and SystemLog writes remain inside their existing `withOrganizationContextTransaction` transactions.
+- Added a source regression in the existing `test:security` suite to enforce auth/key ordering, fixed marker use, minimal columns and no root-Prisma access from the cron route.
+- This is transaction-context plumbing for a future worker policy, not a trusted PostgreSQL principal or proof of Production RLS. No backup was executed, no Blob object was created, and no restore, database, role/grant, migration, secret, workflow, build, test, deployment or paid-service operation was performed. The isolated backup-restore rehearsal remains open.
