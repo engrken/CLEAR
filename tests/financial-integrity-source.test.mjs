@@ -249,3 +249,28 @@ test('receipt resend and retry serialize with voids and revalidate inside the sa
   assert.ok(voidLock >= 0 && voidRead > voidLock,
     'void must acquire the shared receipt lock before reading and mutating receipt state');
 });
+
+test('official receipt dispatch shares the receipt lock and void blocks active SMTP claims', () => {
+  const dispatcher = read('lib/digital-receipts.ts');
+  const voids = read('app/department/[department]/(protected)/void/actions.ts');
+  assert.ok(dispatcher.includes('import { lockReceiptNumber } from "@/lib/receipt-number"'));
+  const dueType = dispatcher.slice(dispatcher.indexOf('type DueReceiptCandidate ='), dispatcher.indexOf('type ReceiptClaim ='));
+  assert.ok(dueType.includes('documentType: string'));
+  assert.ok(dueType.includes('referenceNo: string'));
+  const claimStart = dispatcher.indexOf('const claim = await withOrganizationContextTransaction(');
+  const claimEnd = dispatcher.indexOf('if (claim.kind === "lost")', claimStart);
+  assert.ok(claimStart >= 0 && claimEnd > claimStart);
+  const claim = dispatcher.slice(claimStart, claimEnd);
+  const lock = claim.indexOf('await lockReceiptNumber(tx, candidate.organizationId, current.referenceNo)');
+  const reread = claim.indexOf('const latest = await tx.digitalReceiptDelivery.findFirst(');
+  const pendingReceiptCheck = claim.indexOf('const receiptLines = await tx.collection.findMany(');
+  const smtpReturn = claim.indexOf('kind: "send"');
+  assert.ok(lock >= 0 && reread > lock && pendingReceiptCheck > reread && smtpReturn > pendingReceiptCheck,
+    'dispatcher must lock/reload receipt state before claiming SMTP delivery');
+  const voidBranch = voids.slice(voids.indexOf('if (category === "collections")'));
+  const inFlight = voidBranch.indexOf('const inFlightReceiptEmail = await tx.digitalReceiptDelivery.findFirst(');
+  const voidUpdate = voidBranch.indexOf('const updated = await tx.collection.updateMany(');
+  assert.ok(inFlight >= 0 && voidUpdate > inFlight,
+    'void must reject an active SMTP claim before changing receipt allocations');
+  assert.ok(voidBranch.slice(inFlight, voidUpdate).includes('status: "Sending"'));
+});
