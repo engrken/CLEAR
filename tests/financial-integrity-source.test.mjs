@@ -312,3 +312,22 @@ test('receipt delivery provider I/O stays post-commit and void lock order is det
   assert.doesNotMatch(dispatcher.slice(claimStart, claimEnd), /sendEmail\(/,
     'no SMTP provider call may occur inside the transaction callback');
 });
+
+
+test('manual encrypted backup export fails closed if its tenant audit write fails', () => {
+  const route = read('app/api/backup/route.ts');
+  const transactionStart = route.indexOf('const backupData = await withFinancialContextTransaction(async tx => {');
+  const auditStart = route.indexOf('await tx.systemLog.create({', transactionStart);
+  const transactionEnd = route.indexOf('}, financialTenantContextForOfficer(orgId, access, \'tab-overview\')', transactionStart);
+  assert.ok(transactionStart >= 0 && auditStart > transactionStart && transactionEnd > auditStart,
+    'the backup audit event must be written inside the authorized tenant snapshot transaction');
+  const auditWrite = route.slice(auditStart, transactionEnd);
+  assert.ok(auditWrite.includes("action: 'EXPORT_DATABASE_BACKUP'"));
+  assert.ok(auditWrite.includes('user: cleanEmail'));
+  assert.doesNotMatch(auditWrite, /\.catch\s*\(/,
+    'backup export must not suppress an audit persistence failure');
+  assert.ok(route.includes('const encrypted = encryptClearBackup(backupPayload, orgId)'),
+    'the snapshot is encrypted before it is returned to the caller');
+  assert.ok(route.indexOf('const encrypted = encryptClearBackup') > transactionEnd,
+    'the response payload must not be prepared until the audited snapshot transaction commits');
+});
