@@ -30,3 +30,11 @@ A signed-in officer, tenant Administrator, or Global Administrator selects **Swi
 - [ ] Set MOBILE_WEB_HANDOFF_SECRET (random >=32-character secret) and MOBILE_WEB_HANDOFF_ENABLED=true **only after** verification, with production deployment controls.
 
 **Safety:** The rollout flag is off by default. Never put the signing secret in Expo, a client bundle, logs, or a GitHub workflow output. No existing OTP login behavior should change while disabled. A passing static contract test is not evidence that the browser cookie exchange works end to end.
+
+
+## 2026-12-31 Production rollout hold
+
+- The Production `MOBILE_WEB_HANDOFF_ENABLED` environment setting is verified as `false`.
+- The separate principal-scoped issue/redeem implementation is tracked in Draft PR #220. Keep the feature disabled until the complete tenant/global principal changes are merged and the consolidated migration, security and mobile/browser validation gates pass.
+- The latest Ready Production deployment predates PR #220. Environment changes apply to future deployments; no deployment was created for this setting change. Do not claim the currently running Production endpoint is disabled until an approved deployment applies the false setting.
+- No signing secret was retrieved or changed.
