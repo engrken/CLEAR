@@ -411,3 +411,8 @@ These assertions guard the intended no-network-I/O-inside-retried/locked-transac
 - The helper accepts neither a caller-controlled worker marker nor an arbitrary query callback. Tenant-owned rows and SystemLog writes remain in separate per-organization `withOrganizationContextTransaction` calls.
 - Added a source regression to the existing security test suite. No test/build/workflow or backup job was run.
 - The CRON_SECRET remains an invocation credential, not a database principal. The marker is only future RLS context plumbing; trusted context issuance, purpose-specific runtime-role grants/policies and isolated backup/restore rehearsal remain open.
+
+
+## 2026-12-31 follow-up — manual backup export audit integrity
+
+The authenticated manual `GET /api/backup` path no longer suppresses an `EXPORT_DATABASE_BACKUP` SystemLog persistence error. The audit insert now remains inside the authorized `withFinancialContextTransaction` snapshot transaction; a failure aborts the transaction and prevents the encrypted backup response from being constructed. The actor is the verified session email, without a generic system-admin fallback. A source-contract regression was added to `tests/financial-integrity-source.test.mjs`; it has not been run. This improves application audit fail-closed behavior but does not provide an independent immutable archive or Production RLS/role enforcement.
