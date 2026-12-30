@@ -105,3 +105,8 @@ The web production build and database-backed CI workflows now target Node 24, ma
 ## 2026-12-30 backup enumeration hardening note
 
 The encrypted backup cron's Organization discovery is now source-scoped through a fixed worker transaction marker and selects only IDs/subdomains after CRON_SECRET and encryption-key validation. The marker is not a trusted database identity, and the per-tenant snapshot still relies on the existing organization transaction context. No backup job or restore rehearsal was performed. Recovery readiness remains unproven until the encrypted database backup, object storage, key recovery and application rollback are exercised using synthetic data.
+
+
+## 2026-12-31 manual backup audit behavior
+
+The authenticated manual encrypted backup endpoint now fails closed when its in-transaction `EXPORT_DATABASE_BACKUP` SystemLog write fails. It does not construct/return the encrypted snapshot unless the audit event commits with the tenant snapshot transaction. This does not replace the outstanding independent immutable archive or tested restore/recovery rehearsal. No backup or restore was executed.
