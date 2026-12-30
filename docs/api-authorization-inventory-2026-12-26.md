@@ -384,3 +384,11 @@ A follow-up review of the Collections History email actions found a time-of-chec
 The fix uses the existing organization-scoped receipt advisory lock in both resend and retry. Each action now acquires the same base-OR lock used by receipt voiding, reloads and validates the exact receipt inside the lock-bearing transaction, and enqueues or resets delivery records before that transaction commits. The void action also acquires the base/requested suffix locks in deterministic sorted order before reading receipt state. Provider dispatch remains after commit.
 
 Added a source-contract regression that checks lock-before-read and validation/write ordering for resend, retry and void. This is still source-only: the regression has not been executed. The full finance authorization inventory and Production restricted-role tests remain open. No payment, receipt, email, database, migration, role/grant, workflow, build, or deployment was run or changed.
+
+### 2026-12-30 follow-up — coordinate queued receipt delivery with voiding
+
+The durable receipt dispatcher now participates in the same organization-scoped base-OR advisory lock as manual resend/retry and receipt voiding. It reloads the delivery row after obtaining the lock, then checks that the underlying receipt remains active before changing the delivery state to `Sending`. If voiding has already committed, the worker cancels the delivery before SMTP.
+
+The void action checks for an in-flight `Sending` delivery while it holds the receipt lock and refuses to reverse the receipt until that SMTP attempt has completed. This avoids holding a PostgreSQL transaction open across external email I/O while preventing a void from racing past an active delivery claim. The outbox/SMTP boundary remains at-least-once; a crash after provider acceptance but before marking `Sent` can still cause a duplicate on recovery and remains an operational limitation, not an exactly-once guarantee.
+
+A source regression now covers dispatcher lock/re-read order and the void in-flight gate. No test was executed, no email was sent, and no Production resource or workflow was touched.
