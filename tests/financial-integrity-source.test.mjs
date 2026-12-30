@@ -199,7 +199,7 @@ test('mobile cashier preflight and final posting each revalidate live tab-paymen
   assert.ok(preflight.includes('tx.collectionSetup.findFirst('));
   assert.ok(preflight.includes('tx.paymentRequest.findUnique('));
   assert.ok(preflight.includes("financialTenantContextForOfficer(org.id, officer, 'tab-payment')"));
-  assert.doesNotMatch(preflight, /\\bprisma\\s*\\./, 'preflight must not escape to root Prisma');
+  assert.doesNotMatch(preflight, /\bprisma\s*\./, 'preflight must not escape to root Prisma');
 
   const core = cashierCore();
   const postingStart = core.indexOf('const postOnce = async () => withFinancialTransaction(async (tx) =>');
@@ -212,6 +212,6 @@ test('mobile cashier preflight and final posting each revalidate live tab-paymen
   assert.ok(posting.includes('tx.paymentRequest.create('));
   assert.ok(posting.includes('lockReceiptNumber(tx, org.id, "REQ-" + requestId.toUpperCase())'));
   assert.ok(posting.includes('assertOpenCollectionPeriod(tx, org.id, ay, term)'));
-  assert.doesNotMatch(posting, /\\bprisma\\s*\\./, 'final posting must not escape to root Prisma');
+  assert.doesNotMatch(posting, /\bprisma\s*\./, 'final posting must not escape to root Prisma');
   assert.ok(postingEnd > postingStart, 'final transaction is bound to the live officer and tab');
 });
