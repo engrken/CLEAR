@@ -95,7 +95,13 @@ Before any Production RLS migration, complete a checked-in matrix for every mode
 
 Do not guess policies for indirect child tables. Add a direct tenant key and composite foreign key where it produces a clearer, enforceable ownership relation; otherwise document and prove the exact parent-derived ownership path.
 
-## 6. Release gates
+## 6. Table-level policy matrix
+
+The current source-level, per-model selector and policy-intent matrix is maintained in [`docs/tenant-rls-policy-matrix-2026-12-31.md`](tenant-rls-policy-matrix-2026-12-31.md). It separates direct organization-keyed models from purpose-bound/root/platform-control models and identifies special cases such as `PaymentRequest`, `OfficerPagePresence`, `MobileSession` and nullable-tenant `MobileWebHandoff`.
+
+The matrix is a candidate policy design, not executable DDL or evidence that every FK/query path has been audited. Its unresolved gates—trusted context, exact runtime grants, implicit join tables, raw SQL/call-site coverage and restricted-role tests—remain mandatory.
+
+## 7. Release gates
 
 1. Finish the source-level model, route, Server Action, job and raw-SQL inventory.
 2. Resolve the trusted-context mechanism and the role-ownership/grant model.
