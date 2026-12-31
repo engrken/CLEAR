@@ -1,3 +1,10 @@
+## 2026-12-31 — CLEAR composite tenant foreign-key ownership guard
+
+- Audited the current Prisma `@relation(fields:, references:)` declarations on direct-organization models. Eight cross-model tenant-owned relations carry `organizationId` on both the child FK and parent referenced key.
+- Added a schema regression that verifies those eight relations retain the organization discriminator and that each parent declares the exact referenced composite unique key.
+- Documented the eight relationships in the RLS matrix. This is not proof of Production physical FK state; migration/catalog parity and raw-SQL review remain required.
+- No tests/build/Actions, database/Neon operation, migration, role/grant change, secret access, deployment or merge was performed.
+
 ## 2026-12-31 — CLEAR Prisma relation-array inventory guards hidden join tables
 
 - Extended the schema-to-RLS guard to enumerate all current Prisma relation-array navigation fields and require their opposite scalar relation declaration.
