@@ -84,3 +84,22 @@ The current Prisma schema contains 34 relation-array navigation fields. Each has
 A source regression now pins the 34 relation-array count, requires an explicit opposite field, and fails if a future schema change adds an implicit many-to-many pair without a reviewed physical join-table policy.
 
 This is only a Prisma-schema conclusion. It does not prove that the deployed database has no legacy, manually created, raw-SQL-managed, migration-only or otherwise unmodeled join tables. A read-only physical catalog inventory remains a required separate release gate; no Production database was accessed for this pass.
+
+## 7. Composite tenant foreign-key inventory
+
+The current Prisma schema declares eight relations from one organization-keyed model to another organization-keyed parent using an explicit composite FK that includes `organizationId` on both sides:
+
+| Child model | Parent model | Local FK fields | Parent referenced key |
+|---|---|---|---|
+| `Enrollment` | `Student` | `organizationId, studentId` | `organizationId, id` |
+| `Collection` | `Student` | `organizationId, studentId` | `organizationId, id` |
+| `ExpenseItem` | `Audit` | `organizationId, auditId` | `organizationId, auditId` |
+| `OfficerPagePresence` | `TenantUser` | `organizationId, tenantUserId` | `organizationId, id` |
+| `MobileSession` | `TenantUser` | `organizationId, tenantUserId` | `organizationId, id` |
+| `ArrearPaymentLink` | `Collection` | `organizationId, receiptId` | `organizationId, id` |
+| `PenaltySettlementEvent` | `Penalty` | `organizationId, penaltyRecordId` | `organizationId, id` |
+| `PenaltySettlementEvent` | `Collection` | `organizationId, receiptId` | `organizationId, id` |
+
+A source regression now requires the exact local/parent organization key and verifies that the parent declares the matching composite unique selector. The eight-relation count is pinned so new or removed organization-owned parent relationships trigger a deliberate policy/ownership review.
+
+This proves only the current Prisma schema declaration. It does not confirm that every historical SQL migration created the physical FK correctly, that Production constraints have not drifted, or that raw SQL bypasses the relation. A read-only migration/catalog comparison is still required before RLS rollout.
