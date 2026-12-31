@@ -1,3 +1,10 @@
+## 2026-12-31 — MobileWebHandoff issuance request bodies bounded
+
+- Added a shared 4 KiB maximum JSON body size for officer and Global Admin browser-handoff issuance endpoints, instead of inheriting the mobile API parser's general 64 KiB default.
+- Both endpoints now pass the same constant to the streaming UTF-8 body reader. Destination allowlists, principal verification, transaction locks, per-session issuance throttling, ticket consumption and no-store API responses are unchanged.
+- Added a source regression requiring both handlers to use the shared limit.
+- No tests, builds, Actions, database operations, migrations, environment changes, mobile release, or deployment were performed.
+
 # CLEAR development log
 
 ## 2026-12-29 — Global Admin audit archive and role-separation design
