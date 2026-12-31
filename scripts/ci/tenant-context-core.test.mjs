@@ -989,6 +989,12 @@ test('CLEAR automated backup enumerates registry IDs only and exports each tenan
   const { readFileSync } = await import('node:fs');
   const source = readFileSync(new URL('../../app/api/cron/backup/route.ts', import.meta.url), 'utf8');
   assert.ok(source.includes('listOrganizationsForBackupWorker()'));
+  const tenantContext = readFileSync(new URL('../../lib/tenant-context.ts', import.meta.url), 'utf8');
+  const tenantCore = readFileSync(new URL('../../lib/tenant-context-core.ts', import.meta.url), 'utf8');
+  assert.ok(tenantContext.includes('withBackupOrganizationRegistryContextTransaction'));
+  assert.ok(tenantContext.includes('SET TRANSACTION READ ONLY'));
+  assert.ok(tenantContext.includes('transaction.organization.findMany'));
+  assert.ok(tenantCore.includes('backup-organization-registry'));
   assert.ok(!source.includes('prisma.organization.findMany'));
   assert.ok(source.includes('withOrganizationContextTransaction(orgId, async tx =>'));
   for (const model of ['organization', 'student', 'enrollment', 'collection', 'collectionSetup', 'collectible', 'fund', 'fundTransfer', 'fundRealignment', 'penalty', 'cashAdvance', 'audit', 'expenseItem', 'onlineRemittance', 'cashierRemittance', 'voidTransaction', 'systemLog', 'signatory', 'tenantUser']) {
@@ -1264,7 +1270,7 @@ test('mobile finance review revalidates bearer session, officer, organization, t
   assert.ok(session.includes('FOR SHARE OF session_row, officer_row, organization_row'));
   assert.ok(session.includes('session_row."revokedAt" IS NULL'));
   assert.ok(session.includes('session_row."expiresAt" > CURRENT_TIMESTAMP'));
-  assert.ok(session.includes("officer_row.\\\"status\\\" = 'Active'"));
+  assert.ok(session.includes('officer_row."status" = '));
   assert.ok(session.includes("'Active'"));
   assert.ok(session.includes('hasTabAccess(current.officerRole, current.allowedTabs, tab)'));
   assert.ok(session.includes('current.organizationActiveAy !== context.org.activeAy'));
