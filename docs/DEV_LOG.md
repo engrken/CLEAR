@@ -1,7 +1,14 @@
+## 2026-12-31 — CLEAR table-level RLS matrix and relation inventory correction
+
+- Added `docs/tenant-rls-policy-matrix-2026-12-31.md` with individual classifications for all 39 current Prisma models, candidate tenant/capability selectors, SELECT/USING and write/WITH CHECK intent, special ownership cases, and pre-release verification gates.
+- Corrected the rollout design's relation inventory: the schema has three direct-`organizationId` models without a conventional `Organization` relation (`PaymentRequest`, `OfficerPagePresence`, `MobileWebHandoff`). `MobileSession` does have an `Organization` relation and a composite `TenantUser` relation.
+- Updated the RLS inventory regression to assert the three relationless models and explicitly protect both `MobileSession` relations, preventing this documentation error from recurring silently.
+- No test, build, workflow, database/Neon operation, migration, role/grant change, secret access, deployment or merge was performed. The matrix remains a design artifact and Production RLS remains unconfigured.
+
 ## 2026-12-31 — CLEAR RLS model inventory now fails closed on schema drift
 
 - Added `scripts/ci/tenant-db-rls-model-inventory.test.mjs` to compare Prisma model declarations directly with the checked-in RLS design's direct-`organizationId` and purpose-bound/global classifications.
-- The guard asserts the current snapshot of 39 models, 28 direct-tenant-key models and 11 purpose-bound/non-direct models; every model must appear exactly once. It separately preserves the four organization-keyed models without a conventional Organization relation.
+- The guard asserts the current snapshot of 39 models, 28 direct-tenant-key models and 11 purpose-bound/non-direct models; every model must appear exactly once. It separately distinguishes the three relationless organization-keyed models from MobileSession, which has direct Organization and composite TenantUser relations.
 - Wired the regression into `npm run test:security`, so the existing build/security test path will detect unreviewed schema additions/removals or model reclassification.
 - This is a source inventory guard only. It does not produce RLS policies or verify Production catalog/grant state. No test/build/Actions, database operation, migration, secret access, deployment or merge was performed.
 
