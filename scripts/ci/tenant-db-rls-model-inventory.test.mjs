@@ -72,8 +72,17 @@ test("table-level RLS policy matrix covers every Prisma model exactly once", () 
   const schema = read("prisma/schema.prisma");
   const matrix = read("docs/tenant-rls-policy-matrix-2026-12-31.md");
   const models = readPrismaModels(schema);
-  const rows = [...matrix.matchAll(/^\| `([A-Z][A-Za-z0-9_]*)` \|([^\n]*)/gm)]
+  const directSection = matrix.match(/## 2\. Direct organization-keyed models \(28\)([\s\S]*?)(?=\n## 3\.)/);
+  const purposeSection = matrix.match(/## 3\. Purpose-bound, root and platform-control models \(11\)([\s\S]*?)(?=\n## 4\.)/);
+  assert.ok(directSection && purposeSection,
+    "Both model-classification matrix sections must remain explicit.");
+  const parseRows = section => [...section.matchAll(/^\| `([A-Z][A-Za-z0-9_]*)` \|([^\n]*)/gm)]
     .map(([, name, remainder]) => ({ name, remainder }));
+  const directRows = parseRows(directSection[1]);
+  const purposeRows = parseRows(purposeSection[1]);
+  const rows = [...directRows, ...purposeRows];
+  assert.equal(directRows.length, 28, "Every direct organizationId model must have one row.");
+  assert.equal(purposeRows.length, 11, "Every purpose-bound/root model must have one row.");
   assert.equal(rows.length, models.length, "Every Prisma model must have one RLS matrix row.");
   assert.equal(new Set(rows.map(row => row.name)).size, rows.length, "RLS matrix model rows must be unique.");
   assert.deepEqual(rows.map(row => row.name).sort(), models.map(model => model.name).sort(),
