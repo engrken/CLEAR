@@ -515,7 +515,8 @@ test('native mobile payment preflight uses verified organization transaction con
   const { readFileSync } = await import('node:fs');
   const route = readFileSync(new URL('../../app/api/mobile/orgs/[org]/payments/route.ts', import.meta.url), 'utf8');
   const core = readFileSync(new URL('../../lib/financial/authorized-payment.ts', import.meta.url), 'utf8');
-  assert.ok(route.includes('withOrganizationContextTransaction(org.id'));
+  assert.ok(route.includes('withFinancialTransaction(async tx =>'));
+  assert.ok(route.includes("tenantContext: financialTenantContextForOfficer(org.id, officer, 'tab-payment')"));
   assert.ok(route.includes('tx.student.findFirst'));
   assert.ok(route.includes('tx.collectionSetup.findFirst'));
   assert.ok(route.includes('tx.paymentRequest.findUnique'));
@@ -556,7 +557,8 @@ test('mobile remittance detail remains limited to the current active accounting 
 test('web student payment preview uses the permission-guard organization and context transaction', async () => {
   const { readFileSync } = await import('node:fs');
   const source = readFileSync(new URL('../../app/department/[department]/(protected)/collections/actions.ts', import.meta.url), 'utf8');
-  assert.ok(source.includes('withOrganizationContextTransaction(organizationId'));
+  assert.ok(source.includes('withFinancialTransaction(async tx =>'));
+  assert.ok(source.includes('financialTenantContextForOfficer(organizationId, officer, "tab-payment")'));
   assert.ok(source.includes('tx.student.findFirst'));
   assert.ok(source.includes('tx.collection.findMany'));
   assert.ok(!source.includes('prisma.student'));
@@ -599,9 +601,9 @@ test('mobile officer status and manage actions revalidate the administrator tab 
   const { readFileSync } = await import('node:fs');
   const status = readFileSync(new URL('../../app/api/mobile/orgs/[org]/users/route.ts', import.meta.url), 'utf8');
   const manage = readFileSync(new URL('../../app/api/mobile/orgs/[org]/users/manage/route.ts', import.meta.url), 'utf8');
-  assert.ok(status.includes('withOrganizationContextTransaction(org.id'));
-  assert.ok(status.includes('withOrganizationPrincipalContextInTransaction(transaction'));
-  assert.ok(manage.includes('withOrganizationPrincipalContextInTransaction(transaction'));
+  assert.ok(status.includes('withOrganizationPrincipalContextTransaction({'));
+  assert.ok(status.includes('withOrganizationPrincipalContextInTransaction(transaction,'));
+  assert.ok(manage.includes('withOrganizationPrincipalContextInTransaction(transaction,'));
   assert.ok(status.includes("requiredTab:'tab-users'"));
   assert.ok(manage.includes("requiredTab:'tab-users'"));
   assert.ok(!status.includes('prisma.tenantUser'));
@@ -986,7 +988,8 @@ test('CLEAR web tenant permission guard revalidates active membership in organiz
 test('CLEAR automated backup enumerates registry IDs only and exports each tenant inside context', async () => {
   const { readFileSync } = await import('node:fs');
   const source = readFileSync(new URL('../../app/api/cron/backup/route.ts', import.meta.url), 'utf8');
-  assert.ok(source.includes('prisma.organization.findMany({ select: { id: true, subdomain: true } })'));
+  assert.ok(source.includes('listOrganizationsForBackupWorker()'));
+  assert.ok(!source.includes('prisma.organization.findMany'));
   assert.ok(source.includes('withOrganizationContextTransaction(orgId, async tx =>'));
   for (const model of ['organization', 'student', 'enrollment', 'collection', 'collectionSetup', 'collectible', 'fund', 'fundTransfer', 'fundRealignment', 'penalty', 'cashAdvance', 'audit', 'expenseItem', 'onlineRemittance', 'cashierRemittance', 'voidTransaction', 'systemLog', 'signatory', 'tenantUser']) {
     assert.ok(source.includes('tx.' + model + '.'));
@@ -1101,8 +1104,8 @@ test('CLEAR global-admin control-plane read pages and mobile overview use verifi
   assert.ok(maintenanceService.includes('client.maintenancePolicy.findMany'));
   assert.ok(maintenanceService.includes('client.maintenanceNotice.findMany'));
 
-  assert.ok(mobileOverview.includes('requireGlobalMobileAdmin(req)'));
-  assert.ok(mobileOverview.includes('withGlobalAdminContextTransaction(principal'));
+  assert.ok(mobileOverview.includes('withGlobalMobileAdminReadContext(req, async (_identity, tx) =>'));
+  assert.ok(!mobileOverview.includes('requireGlobalMobileAdmin(req)'));
   assert.ok(!mobileOverview.includes('prisma.'));
   assert.ok(mobileOverview.includes('tx.organization.findMany'));
   assert.ok(mobileOverview.includes('tx.globalSuperAdmin.groupBy'));
@@ -1220,7 +1223,7 @@ test('CLEAR Global Mobile maintenance and cross-tenant read APIs use explicit gl
   assert.ok(maintenance.includes('tx.maintenanceNotice.create'));
   assert.ok(maintenance.includes('tx.maintenanceAudit.create'));
   assert.ok(!maintenance.includes('prisma.'));
-  assert.ok(overview.includes('withGlobalAdminContextTransaction(principal'));
+  assert.ok(overview.includes('withGlobalMobileAdminReadContext(req, async (_identity, tx) =>'));
   assert.ok(overview.includes('tx.organization.findMany'));
   assert.ok(!overview.includes('prisma.'));
   assert.ok(remittances.includes('withGlobalMobileTenantContext(req, slug'));
@@ -1261,7 +1264,8 @@ test('mobile finance review revalidates bearer session, officer, organization, t
   assert.ok(session.includes('FOR SHARE OF session_row, officer_row, organization_row'));
   assert.ok(session.includes('session_row."revokedAt" IS NULL'));
   assert.ok(session.includes('session_row."expiresAt" > CURRENT_TIMESTAMP'));
-  assert.ok(session.includes('officer_row."status" = \'Active\''));
+  assert.ok(session.includes('officer_row."status" = $4'));
+  assert.ok(session.includes("'Active'"));
   assert.ok(session.includes('hasTabAccess(current.officerRole, current.allowedTabs, tab)'));
   assert.ok(session.includes('current.organizationActiveAy !== context.org.activeAy'));
   assert.ok(session.includes('current.organizationActiveTerm !== context.org.activeTerm'));
