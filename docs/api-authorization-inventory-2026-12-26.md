@@ -438,3 +438,7 @@ The Draft follow-up stacked on PR #232 now replaces the prior unqualified handof
 ### Handoff issue timestamp and lock ordering — 2026-12-31
 
 Both officer and Global Admin issue paths now capture their operation timestamp only after taking the exact source-session advisory lock. This keeps the expiry predicate and ticket revocation/create timestamps aligned with the serialized issue operation. The underlying session checks remain authoritative and use transaction-scoped row locks/database time. Source regression is added; it remains unexecuted pending consolidated validation.
+
+### Handoff bootstrap read contract — 2026-12-31
+
+The two root Prisma reads in the handoff service remain explicitly narrow bootstrap operations: ticket hash to candidate ticket/principal metadata, and GlobalMobileSession ID to candidate global identity/session-version metadata. Neither lookup consumes a ticket or authorizes a principal. The matching officer/global transaction must re-read and lock current authority and ticket state before the conditional one-row consume. A source regression now protects these minimal projections and rejects secret/bearer fields. RLS is not enabled by this change; purpose-specific SELECT policies/grants remain a prerequisite.
