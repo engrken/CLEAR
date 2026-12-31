@@ -1,3 +1,9 @@
+## 2026-12-31 — CLEAR incident runbook reconciled to current security PR stack
+
+- Added a dated current-cycle checkpoint to the incident/recovery runbook identifying #231 → #232 → #233 dependency order, stale child bases, the earlier automatic workflow failures and the fact that source corrections have not been validated.
+- Reaffirmed that Production RLS, role separation, independent immutable audit archive and full synthetic restore/recovery rehearsal remain incomplete release gates.
+- Committed documentation only with CI skip. No live database, secret, deployment, workflow dispatch/rerun, test or merge was performed.
+
 ## 2026-12-31 — CLEAR RLS model inventory parser simplified and corrected
 
 - Replaced two duplicated classification checks that used over-escaped regular expressions with one direct section parser based on the authoritative RLS matrix headings and table rows.
