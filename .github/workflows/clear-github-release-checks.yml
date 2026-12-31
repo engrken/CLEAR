@@ -64,6 +64,8 @@ jobs:
         run: node --test tests/ci-global-admin-audit-append-only.test.mjs
       - name: Build production Next.js application against disposable PostgreSQL
         run: npm run build
+      - name: Run consolidated security source guards
+        run: npm run test:security
       - name: Run source regression acceptance tests
         run: node scripts/ci/run-clear-acceptance.mjs
       - name: Test automatic Google Play release guards
