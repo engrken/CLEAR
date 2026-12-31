@@ -312,3 +312,11 @@ test('officer and global handoff issuance share a strict 4 KiB request-body limi
   assert.match(officer, /readJson<\{ webPath\?: string \}>\(req, WEB_HANDOFF_REQUEST_BODY_LIMIT\)/);
   assert.match(global, /readJson<\{ destination\?: string \}>\(req, WEB_HANDOFF_REQUEST_BODY_LIMIT\)/);
 });
+
+test('disabled Global Admin handoff exits before authentication and body parsing', () => {
+  const route = source('app/api/mobile/global/auth/web-handoff/route.ts');
+  const gate = route.indexOf('if (!isWebHandoffEnabled())');
+  const auth = route.indexOf('requireGlobalMobileAdmin(req)');
+  const body = route.indexOf('readJson<');
+  assert.ok(gate >= 0 && auth > gate && body > gate);
+});
