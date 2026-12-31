@@ -16,7 +16,7 @@ The other 11 models are purpose-bound, identity or platform-control records rath
 - `PublicOrganizationRegistration` is pre-tenant provisioning state and must use its exact email, registration ID and one-use challenge contexts.
 - `GlobalSuperAdmin`, `GlobalAdminAudit`, `GlobalAdminBootstrapRevocation`, `GlobalMobileSession`, `MaintenancePolicy`, `MaintenanceNotice` and `MaintenanceAudit` are platform control-plane records with dedicated global-principal or maintenance-purpose access.
 
-Four organization-keyed models do not expose an ordinary Prisma `Organization` relation field in the current schema: `PaymentRequest`, `OfficerPagePresence`, `MobileSession` and `MobileWebHandoff`. Their organization ownership must be proven through their concrete foreign keys, composite constraints and raw SQL—not inferred from a relation helper. This list is a model-source classification, not a completed per-query or production-catalog audit.
+Three organization-keyed models do not expose an ordinary Prisma `Organization` relation field in the current schema: `PaymentRequest`, `OfficerPagePresence` and `MobileWebHandoff`. `MobileSession` does have an `Organization` relation and a composite `TenantUser` relation keyed by `[organizationId, tenantUserId]`; both ownership paths still require constraint and query review. The three relationless models require their organization ownership to be proven through concrete constraints and their raw-SQL/application access paths—not inferred from a relation helper. This is a model-source classification, not a completed per-query or production-catalog audit.
 
 ## 2. RLS policy classes
 
