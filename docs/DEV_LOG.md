@@ -1,3 +1,9 @@
+## 2026-12-31 — CLEAR RLS inventory regression cleanup
+
+- Removed the obsolete model-name parser helper after consolidating the classification check into direct table-row parsing.
+- The current regression retains schema-to-matrix parity, model-count and special relation guards, plus the independent exact-one-row-per-model assertion.
+- Source-only cleanup; no test execution or workflow was performed.
+
 ## 2026-12-31 — CLEAR incident runbook reconciled to current security PR stack
 
 - Added a dated current-cycle checkpoint to the incident/recovery runbook identifying #231 → #232 → #233 dependency order, stale child bases, the earlier automatic workflow failures and the fact that source corrections have not been validated.
