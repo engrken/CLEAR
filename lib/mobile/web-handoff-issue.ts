@@ -80,7 +80,6 @@ export async function issueWebHandoff(input: OfficerHandoffInput | GlobalHandoff
   if (!key || key.length < 32) throw new Error('Web handoff signing key is not configured.');
 
   const { ticketHash, expiresAt, ticket } = createWebHandoffTicket(key);
-  const now = new Date();
 
   if (input.kind === 'OFFICER') {
     const { context, destination, requiredTab } = input;
@@ -102,6 +101,7 @@ export async function issueWebHandoff(input: OfficerHandoffInput | GlobalHandoff
         'SELECT pg_advisory_xact_lock(hashtextextended($1, 0))',
         'web-handoff:officer:' + context.session.id
       );
+      const now = new Date();
       const recentIssueCount = await tx.mobileWebHandoff.count({
         where: {
           principalType: 'officer',
@@ -171,6 +171,7 @@ export async function issueWebHandoff(input: OfficerHandoffInput | GlobalHandoff
         'SELECT pg_advisory_xact_lock(hashtextextended($1, 0))',
         'web-handoff:global:' + input.sessionId
       );
+      const now = new Date();
       const recentIssueCount = await tx.mobileWebHandoff.count({
         where: {
           principalType: 'global',
