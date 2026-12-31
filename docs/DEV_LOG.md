@@ -1,3 +1,4 @@
+
 ## 2026-12-31 — RLS matrix regression scopes model rows to the two classification tables
 
 - Tightened the model-row parser to read only Sections 2 and 3 of the RLS matrix (28 direct-tenant models and 11 purpose-bound/root models), rather than scanning every table in the document.

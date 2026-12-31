@@ -442,3 +442,10 @@ Both officer and Global Admin issue paths now capture their operation timestamp 
 ### Handoff bootstrap read contract — 2026-12-31
 
 The two root Prisma reads in the handoff service remain explicitly narrow bootstrap operations: ticket hash to candidate ticket/principal metadata, and GlobalMobileSession ID to candidate global identity/session-version metadata. Neither lookup consumes a ticket or authorizes a principal. The matching officer/global transaction must re-read and lock current authority and ticket state before the conditional one-row consume. A source regression now protects these minimal projections and rejects secret/bearer fields. RLS is not enabled by this change; purpose-specific SELECT policies/grants remain a prerequisite.
+
+
+## Public remittance roster lookup now shares the tenant transaction (2026-12-29)
+
+The public online-remittance submission path now resolves the submitted student identifier through the supplied Prisma transaction client, selecting only the internal ID, student number and full name. That lookup, term/fee checks, duplicate-reference check, pending-remittance insert and audit write execute inside the same serializable \`withFinancialTransaction\` operation. The helper installs the transaction-local organization context first and revalidates the active Organization on that same transaction under the narrow \`public\` authority. A roster mismatch is rejected before a remittance row is created.
+
+This closes the earlier pre-transaction roster-read gap and removes the time-of-check/time-of-use window between student existence validation and proof insertion. The source-contract regression asserts transaction ordering, the absence of a root Prisma Student lookup, and the public tenant-context marker. The code and regression are on the draft cross-tenant branch; no test has been run and no Production database change has been made.

@@ -1,3 +1,4 @@
+
 # CLEAR GitHub Actions and database automation security review
 
 **Initial review:** 2026-12-26  

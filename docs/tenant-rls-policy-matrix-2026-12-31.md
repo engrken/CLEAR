@@ -1,3 +1,4 @@
+
 # CLEAR tenant RLS policy matrix — source design
 
 **Snapshot:** `security/clear-rls-audit-ops-design-20261228`  
