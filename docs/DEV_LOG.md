@@ -1,3 +1,10 @@
+## 2026-12-31 — CLEAR composite tenant FK migration parity guard
+
+- Compared the eight composite tenant relations in Prisma schema with `prisma/migrations/20261223000100_tenant_composite_foreign_keys/migration.sql`.
+- Added a regression that asserts the migration runs cross-organization mismatch preflight queries before replacing legacy single-column foreign keys, then installs each exact composite local/reference key and commits.
+- Added the migration filename and its source-verification boundary to the RLS matrix. No live catalog, Production DB, Neon, migration execution or grants were accessed or changed; deployed physical constraint parity remains pending.
+- No tests/build/Actions, deployment or merge was performed.
+
 ## 2026-12-31 — CLEAR composite tenant foreign-key ownership guard
 
 - Audited the current Prisma `@relation(fields:, references:)` declarations on direct-organization models. Eight cross-model tenant-owned relations carry `organizationId` on both the child FK and parent referenced key.
