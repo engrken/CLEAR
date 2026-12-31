@@ -165,3 +165,11 @@ No tests, lint, type-check, build, workflow, CircleCI, Neon/Production database 
 - The remaining root Prisma lookups are explicitly credential-bootstrap reads (ticket hash to minimal branch metadata and GlobalMobileSession metadata); each candidate is re-read and authorized inside its principal transaction before consumption. These bootstrap SELECTs still need narrowly scoped RLS policies/grants before a Production RLS rollout.
 - Added the handoff regression file to the mobile-role suite and GitHub release-check workflow, plus a contract ensuring the mobile officer verifier can reuse the existing tenant transaction. The checks are deliberately not run yet; the standing plan is one consolidated GitHub Actions-only validation after development changes finish. CircleCI is not used.
 - Recorded the existing Production feature-flag read-back as `false`, but the Ready deployment may predate it. Keep handoff disabled; no Production deployment, database operation, migration, secret access, environment change or mobile release was part of this source integration.
+
+## 2026-12-31 — MobileWebHandoff issuance throttle and audit
+
+- Added a five-issuance / 60-second budget per exact source mobile session. The query uses the existing `MobileWebHandoff(principalType, principalId, createdAt)` index and runs after the per-session transaction advisory lock, so simultaneous issue requests cannot each observe the same unused budget.
+- The throttle executes in the same officer/global-principal transaction that revalidates the source session and writes the ticket; it uses the existing table and requires no schema migration or new database resource.
+- Added tenant `SystemLog` events for successful officer issue and redemption, plus append-only `GlobalAdminAudit` events for successful Global Admin issue and redemption. Each audit insert is in the same transaction as the corresponding ticket create/consume operation.
+- Audit entries include only the ticket row ID, source session ID and fixed destination. No one-time ticket, mobile bearer, OTP or signing key is written. Audit failure aborts the ticket transaction.
+- Added source-contract checks for both principal branches, the advisory-lock ordering, the bounded issue count, and audit-after-consume ordering. These tests remain unexecuted by the deferred consolidated-validation policy.
