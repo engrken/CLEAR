@@ -277,3 +277,29 @@ test('handoff issue expiry timestamps are captured only after each source-sessio
   assert.ok(officerLock >= 0 && officerNow > officerLock && officerExpiry > officerNow);
   assert.ok(globalLock > officerLock && globalNow > globalLock && globalExpiry > globalNow);
 });
+
+test('handoff root bootstrap reads expose only candidate identifiers and are revalidated before consume', () => {
+  const store = source('lib/mobile/web-handoff-store.ts');
+  const redeem = source('lib/mobile/web-handoff-redeem.ts');
+  const ticketBootstrap = store.slice(
+    store.indexOf('export async function findWebHandoffTicketBootstrap'),
+    store.indexOf('export async function findGlobalHandoffSessionBootstrap')
+  );
+  const globalBootstrap = store.slice(store.indexOf('export async function findGlobalHandoffSessionBootstrap'));
+  assert.match(ticketBootstrap, /where: \\{ ticketHash \\}/);
+  assert.match(ticketBootstrap, /select: \\{/);
+  for (const field of ['id:', 'ticketHash:', 'principalType:', 'principalId:', 'organizationId:', 'mobileSessionId:', 'destination:', 'expiresAt:']) {
+    assert.ok(ticketBootstrap.includes(field), 'ticket bootstrap must return ' + field);
+  }
+  assert.doesNotMatch(ticketBootstrap, /consumedAt:|revokedAt:|bearer|token:/i);
+  assert.match(globalBootstrap, /where: \\{ id: sessionId \\}/);
+  assert.match(globalBootstrap, /select: \\{/);
+  for (const field of ['id:', 'adminEmail:', 'globalAdminId:', 'globalAdminVersion:', 'revokedAt:', 'expiresAt:']) {
+    assert.ok(globalBootstrap.includes(field), 'global session bootstrap must return ' + field);
+  }
+  assert.doesNotMatch(globalBootstrap, /secret|tokenHash|ticketHash/i);
+  assert.match(redeem, /withOrganizationContextTransaction/);
+  assert.match(redeem, /withGlobalAdminContextTransaction/);
+  assert.match(redeem, /withMobileOfficerContextInTransaction/);
+  assert.match(redeem, /consumedAt: null/);
+});
