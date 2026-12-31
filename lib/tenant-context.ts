@@ -161,11 +161,11 @@ export function withDigitalReceiptQueueContextTransaction<TResult>(
  * encrypted backup worker. The transaction is read-only and the callback is
  * intentionally limited to the Organization.findMany delegate.
  */
-type BackupOrganizationRegistryTransaction = Pick<Prisma.TransactionClient, "$queryRawUnsafe"> & {
+type BackupOrganizationRegistryTransaction = {
   readonly organization: Pick<Prisma.TransactionClient["organization"], "findMany">;
 };
 
-export function withBackupOrganizationRegistryContextTransaction<TResult>(
+function withBackupOrganizationRegistryContextTransaction<TResult>(
   operation: (transaction: BackupOrganizationRegistryTransaction) => Promise<TResult>
 ): Promise<TResult> {
   const runTransaction = <T>(
