@@ -1264,7 +1264,7 @@ test('mobile finance review revalidates bearer session, officer, organization, t
   assert.ok(session.includes('FOR SHARE OF session_row, officer_row, organization_row'));
   assert.ok(session.includes('session_row."revokedAt" IS NULL'));
   assert.ok(session.includes('session_row."expiresAt" > CURRENT_TIMESTAMP'));
-  assert.ok(session.includes('officer_row."status" = $4'));
+  assert.ok(session.includes("officer_row.\\\"status\\\" = 'Active'"));
   assert.ok(session.includes("'Active'"));
   assert.ok(session.includes('hasTabAccess(current.officerRole, current.allowedTabs, tab)'));
   assert.ok(session.includes('current.organizationActiveAy !== context.org.activeAy'));
