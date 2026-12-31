@@ -1,3 +1,9 @@
+## 2026-12-31 — CLEAR RLS model inventory parser simplified and corrected
+
+- Replaced two duplicated classification checks that used over-escaped regular expressions with one direct section parser based on the authoritative RLS matrix headings and table rows.
+- The consolidated regression still compares all 39 Prisma models against the 28 direct-organization and 11 purpose-bound classifications, and retains explicit guards for the three relationless organization-keyed models plus MobileSession's Organization and composite TenantUser relations.
+- Committed source-only with CI skip. The test was not run; consolidated validation remains deferred. No Neon/Production database, migration, role/grant, secret, deployment or merge was performed.
+
 
 ## 2026-12-31 — RLS matrix regression scopes model rows to the two classification tables
 
