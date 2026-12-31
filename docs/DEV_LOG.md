@@ -1,3 +1,13 @@
+## 2026-12-31 — CLEAR backup worker capability and tenant transaction type corrections
+
+- Fixed generic inference at the Global Admin identity-registry transaction boundary by preserving `Prisma.TransactionClient`, so scoped callbacks retain their generated Prisma delegates instead of being narrowed to the raw-query-only helper shape.
+- Replaced the scheduled backup trigger's root-Prisma organization enumeration with `listOrganizationsForBackupWorker()`. It returns only organization IDs/subdomains from a dedicated read-only transaction with a transaction-local `backup-organization-registry` marker; tenant data export remains inside each organization's ordinary tenant transaction and provider uploads remain outside the DB transaction.
+- The worker marker is not an authenticated database identity and cannot by itself contain arbitrary SQL issued with shared application credentials. Production RLS remains blocked until a dedicated least-privilege backup DB role, narrowly scoped read-only/column grants, and live runtime-role/catalog verification are designed and proven. No production role, grant, policy or database change was made.
+- Repaired source contracts for the malformed retired-CircleCI assertion and the mobile officer active-status SQL literal; added backup-worker assertions for the read-only transaction, minimal Organization lookup and fixed worker scope. RLS matrix section 8 records the required role/grant follow-up.
+- Historical automatic GitHub Actions incident: intermediate commits earlier in this cycle omitted the CI-skip marker, so Actions started without an explicit request on the older PR #231 head `f62873c5bf999f2f9486191a9ff36a0af4eed875`. That run reported failures in Android v1.5 Security Contract, CLEAR Manila Time, CLEAR Release Checks, Student Clearance Runtime Security and Authenticated Financial Concurrency; Dependency Security, Receipt Sequence and Prisma Migration Rehearsal reported success, and Android Preview API Smoke was skipped. The source/test corrections above were reconciled with the old logs; they have not been validated by a new run.
+- Current review head at this note: `acaa88e08a696efda11209987a4be37f86090b28`, PR #231 remains Draft and mergeable. No workflow run is associated with this head.
+- No tests, lint, typecheck, build, workflow dispatch/rerun, CircleCI, CLEAR Neon/Production DB, migration, environment/secret modification, deployment or merge was run. Validation remains deferred.
+
 ## 2026-12-31 — CLEAR RLS special-relation parser correction
 
 - Corrected the focused special-relation test's section matcher and newline splitting so it follows the same Markdown section grammar as the canonical model-coverage test.
