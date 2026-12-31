@@ -427,3 +427,10 @@ The Draft follow-up stacked on PR #232 now replaces the prior unqualified handof
 - Officer permission is checked again at redemption time, so a previously issued ticket cannot bypass a later tab-permission change.
 - The only root-Prisma reads retained by the handoff service are documented credential-bootstrap lookups. RLS rollout must explicitly restrict them to exact token-hash/session identity rows; they are not a general session/ticket read surface.
 - Static source contracts and a release-check step are added but remain unexecuted. These changes do not enable Production RLS, change database roles/grants, or certify the browser cookie exchange or Android device flow. The feature remains held pending consolidated CI and manual acceptance.
+
+### Handoff abuse and audit controls — 2026-12-31
+
+- Each officer/global issue path takes its source-session advisory lock, counts only that principal and session's ticket rows created within the prior 60 seconds, and rejects the sixth issue with HTTP 429. Count and ticket create run within the same principal transaction. No separate throttle table or migration is introduced.
+- Successful issue and redemption are recorded in tenant `SystemLog` or `GlobalAdminAudit`, respectively, in the same transaction as ticket creation/consumption. Any audit-write failure rolls back the ticket operation.
+- Audit data is deliberately limited to opaque ticket-row ID, source-session ID and fixed destination; it excludes raw ticket, bearer, OTP and signing-key material.
+- These controls are source-implemented but still require the later isolated-PostgreSQL concurrency and audit regression run. They do not eliminate the need for purpose-specific bootstrap SELECT policies/grants before Production RLS is enabled.
