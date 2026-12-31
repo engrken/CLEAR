@@ -1,3 +1,10 @@
+## 2026-12-31 — CLEAR RLS model inventory now fails closed on schema drift
+
+- Added `scripts/ci/tenant-db-rls-model-inventory.test.mjs` to compare Prisma model declarations directly with the checked-in RLS design's direct-`organizationId` and purpose-bound/global classifications.
+- The guard asserts the current snapshot of 39 models, 28 direct-tenant-key models and 11 purpose-bound/non-direct models; every model must appear exactly once. It separately preserves the four organization-keyed models without a conventional Organization relation.
+- Wired the regression into `npm run test:security`, so the existing build/security test path will detect unreviewed schema additions/removals or model reclassification.
+- This is a source inventory guard only. It does not produce RLS policies or verify Production catalog/grant state. No test/build/Actions, database operation, migration, secret access, deployment or merge was performed.
+
 # CLEAR development log
 
 ## 2026-12-29 — Global Admin audit archive and role-separation design
