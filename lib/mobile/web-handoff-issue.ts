@@ -108,7 +108,7 @@ export async function issueWebHandoff(input: OfficerHandoffInput | GlobalHandoff
           principalId: context.officer.id,
           organizationId: context.org.id,
           mobileSessionId: context.session.id,
-          createdAt: { gt: new Date(now.getTime() - HANDOFF_ISSUE_WINDOW_MS) }
+          createdAt: { gt: new Date(Date.now() - HANDOFF_ISSUE_WINDOW_MS) }
         }
       });
       if (recentIssueCount >= HANDOFF_ISSUE_WINDOW_LIMIT) {
@@ -177,7 +177,7 @@ export async function issueWebHandoff(input: OfficerHandoffInput | GlobalHandoff
           principalId: input.principal.id,
           organizationId: null,
           mobileSessionId: input.sessionId,
-          createdAt: { gt: new Date(now.getTime() - HANDOFF_ISSUE_WINDOW_MS) }
+          createdAt: { gt: new Date(Date.now() - HANDOFF_ISSUE_WINDOW_MS) }
         }
       });
       if (recentIssueCount >= HANDOFF_ISSUE_WINDOW_LIMIT) {
