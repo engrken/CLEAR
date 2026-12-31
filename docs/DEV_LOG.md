@@ -173,3 +173,9 @@ No tests, lint, type-check, build, workflow, CircleCI, Neon/Production database 
 - Added tenant `SystemLog` events for successful officer issue and redemption, plus append-only `GlobalAdminAudit` events for successful Global Admin issue and redemption. Each audit insert is in the same transaction as the corresponding ticket create/consume operation.
 - Audit entries include only the ticket row ID, source session ID and fixed destination. No one-time ticket, mobile bearer, OTP or signing key is written. Audit failure aborts the ticket transaction.
 - Added source-contract checks for both principal branches, the advisory-lock ordering, the bounded issue count, and audit-after-consume ordering. These tests remain unexecuted by the deferred consolidated-validation policy.
+
+## 2026-12-31 — MobileWebHandoff post-lock timestamp hardening
+
+- Moved the officer and Global Admin handoff issue timestamp capture inside their respective per-session advisory-lock callbacks. The session expiry check, revocation timestamp and ticket issuance now use a fresh timestamp taken after serialization rather than a value captured before waiting for the lock.
+- Added a source regression asserting each branch captures its timestamp after acquiring the corresponding advisory lock and before its expiry predicate.
+- This is a narrow source-level consistency hardening; the existing in-transaction session validators still use database-side expiry checks. No test, typecheck, lint, build, GitHub Actions, database access, deployment, secret or environment change was performed.
