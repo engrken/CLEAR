@@ -6,7 +6,7 @@
 
 ## 1. How to read this matrix
 
-This is a per-model classification and candidate policy plan, not an executable migration. The 39 Prisma models divide into 28 with a direct `organizationId` field and 11 purpose-bound, root or platform-control models. The source regression `scripts/ci/tenant-db-rls-model-inventory.test.mjs` compares these lists with the live Prisma schema text and fails when the model inventory drifts.
+This is a per-model classification and candidate policy plan, not an executable migration. The 39 Prisma models divide into 28 with a direct `organizationId` field and 11 purpose-bound, root or platform-control models. The source regression `scripts/ci/tenant-db-rls-model-inventory.test.mjs` compares these lists with the live Prisma schema text, checks the special Organization/TenantUser relation cases, and asserts that this matrix has exactly one row for every schema model.
 
 For the 28 direct-key models, the initial candidate row predicate is exact organization equality:
 
