@@ -84,3 +84,36 @@ test("table-level RLS policy matrix covers every Prisma model exactly once", () 
       model.name + " must state its direct organizationId tenant selector.");
   }
 });
+
+test("Prisma schema has no implicit many-to-many join relations without an RLS review", () => {
+  const schema = read("prisma/schema.prisma");
+  const modelBlocks = [...schema.matchAll(/^model\s+([A-Za-z_][A-Za-z0-9_]*)\s*\{([\s\S]*?)^\}/gm)];
+  const modelBodies = new Map(modelBlocks.map(([, name, body]) => [name, body]));
+  const relationArrays = [];
+
+  for (const [modelName, body] of modelBodies) {
+    for (const line of body.split("\n")) {
+      const match = line.trim().match(/^(\w+)\s+(\w+)\[\](?:\s+@relation\((.*)\))?$/);
+      if (!match || !modelBodies.has(match[2])) continue;
+      const [, field, targetName, annotation] = match;
+      const reverseFields = modelBodies.get(targetName).split("\n")
+        .map(candidate => candidate.trim())
+        .filter(candidate => new RegExp("^\\w+\\s+" + modelName + "(?:\\?|\\[\\])?(?:\\s|$)").test(candidate));
+      const reverseArrays = reverseFields.filter(candidate =>
+        new RegExp("^\\w+\\s+" + modelName + "\\[\\]").test(candidate));
+      relationArrays.push({ modelName, field, targetName, annotation: annotation || null, reverseFields, reverseArrays });
+    }
+  }
+
+  assert.equal(relationArrays.length, 34,
+    "A new or removed Prisma relation-array field requires a database ownership/RLS review.");
+  const implicitManyToMany = relationArrays.filter(relation => relation.reverseArrays.length > 0);
+  assert.deepEqual(implicitManyToMany, [],
+    "Implicit many-to-many relations create hidden join tables; add their physical join-table policy before changing this assertion.");
+  for (const relation of relationArrays) {
+    assert.ok(relation.reverseFields.length > 0,
+      relation.modelName + "." + relation.field + " must have an explicit opposite model field.");
+    assert.match(relation.reverseFields[0], /@relation\(/,
+      relation.modelName + "." + relation.field + " must remain backed by an explicit relation declaration.");
+  }
+});
