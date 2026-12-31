@@ -25,48 +25,54 @@ function parseDocumentedModelNames(block, label) {
   return names.sort();
 }
 
-test("Production RLS design classifies every current Prisma model exactly once", () => {
+test("Production RLS matrix classifies every current Prisma model exactly once", () => {
   const schema = read("prisma/schema.prisma");
-  const design = read("docs/production-rls-and-runtime-role-rollout-2026-12-28.md");
+  const matrix = read("docs/tenant-rls-policy-matrix-2026-12-31.md");
   const models = readPrismaModels(schema);
   const direct = models.filter(model => model.hasDirectOrganizationId).map(model => model.name).sort();
   const nonDirect = models.filter(model => !model.hasDirectOrganizationId).map(model => model.name).sort();
 
-  const directSection = design.match(/source scan found 28 with a direct `organizationId` field:\s*\n\n`([^`]+)`/);
-  assert.ok(directSection, "RLS design must retain the explicit direct-tenant-key model list.");
-  const documentedDirect = parseDocumentedModelNames(directSection[1], "Direct organizationId model list");
-
-  const nonDirectSection = design.match(/The other 11 models[\s\S]*?(?=\n\nThree organization-keyed)/);
-  assert.ok(nonDirectSection, "RLS design must retain the explicit purpose-bound/global model list.");
-  const documentedNonDirect = parseDocumentedModelNames(nonDirectSection[0], "Non-direct organizationId model list");
+  const directSection = matrix.match(/## 2\\. Direct organization-keyed models \\(28\\)([\\s\\S]*?)(?=\\n## 3\\.)/);
+  const purposeSection = matrix.match(/## 3\\. Purpose-bound, root and platform-control models \\(11\\)([\\s\\S]*?)(?=\\n## 4\\.)/);
+  assert.ok(directSection && purposeSection, "RLS matrix must retain both authoritative model classification sections.");
+  const parseRows = section => [...section.matchAll(/^\\| \`([A-Z][A-Za-z0-9_]*)\\` \\|/gm)].map(([, name]) => name).sort();
+  const documentedDirect = parseRows(directSection[1]);
+  const documentedNonDirect = parseRows(purposeSection[1]);
 
   assert.equal(models.length, 39, "A schema model addition/removal requires an RLS classification review.");
   assert.equal(direct.length, 28, "Direct organizationId model count must match the reviewed inventory.");
   assert.equal(nonDirect.length, 11, "All remaining models must receive a purpose-bound classification.");
-  assert.deepEqual(documentedDirect, direct, "The documented direct-tenant list must exactly match Prisma schema fields.");
-  assert.deepEqual(documentedNonDirect, nonDirect, "Every non-direct model must be explicitly classified in the RLS design.");
+  assert.equal(documentedDirect.length, 28, "RLS matrix must list each direct-tenant model exactly once.");
+  assert.equal(documentedNonDirect.length, 11, "RLS matrix must list each purpose-bound model exactly once.");
+  assert.deepEqual(documentedDirect, direct, "The RLS matrix direct-tenant list must exactly match Prisma schema fields.");
+  assert.deepEqual(documentedNonDirect, nonDirect, "Every non-direct model must be explicitly classified in the RLS matrix.");
   assert.deepEqual([...documentedDirect, ...documentedNonDirect].sort(), models.map(model => model.name).sort(),
     "No Prisma model may be omitted from or multiply assigned in the RLS classification.");
 });
 
-test("RLS design distinguishes relationless organization-keyed models from MobileSession relations", () => {
+test("RLS matrix distinguishes relationless organization-keyed models from MobileSession relations", () => {
   const schema = read("prisma/schema.prisma");
-  const design = read("docs/production-rls-and-runtime-role-rollout-2026-12-28.md");
+  const matrix = read("docs/tenant-rls-policy-matrix-2026-12-31.md");
   const models = readPrismaModels(schema);
   const direct = new Set(models.filter(model => model.hasDirectOrganizationId).map(model => model.name));
   const byName = new Map(models.map(model => [model.name, model]));
-  const relationless = design.match(/Three organization-keyed models[^:]*:\s*`([^`]+)`/);
-  assert.ok(relationless, "The three relationless organization-keyed models must stay explicitly identified.");
-  const names = parseDocumentedModelNames(relationless[1], "Relationless organization-keyed model list");
-  assert.deepEqual(names, ["MobileWebHandoff", "OfficerPagePresence", "PaymentRequest"].sort());
-  for (const name of names) {
+  const directSection = matrix.match(/## 2\\. Direct organization-keyed models \\(28\\)([\\s\\S]*?)(?=\\n## 3\\.)/);
+  assert.ok(directSection, "RLS matrix must retain the direct tenant model table.");
+  const rows = new Map([...directSection[1].matchAll(/^\\| \`([A-Z][A-Za-z0-9_]*)\\` \\|([^\\n]*)/gm)]
+    .map(([, name, remainder]) => [name, remainder]));
+  const relationlessNames = ["MobileWebHandoff", "OfficerPagePresence", "PaymentRequest"].sort();
+  for (const name of relationlessNames) {
     assert.ok(direct.has(name), name + " must retain its direct organizationId field.");
     assert.equal(byName.get(name)?.hasOrganizationRelation, false, name + " must remain explicitly relationless.");
+    assert.match(rows.get(name) || "", /No ordinary Organization relation exists/,
+      name + " must be called out in the RLS matrix.");
   }
   assert.equal(byName.get("MobileSession")?.hasOrganizationRelation, true,
     "MobileSession has a direct Organization relation and must not be mislabeled relationless.");
   assert.equal(byName.get("MobileSession")?.hasCompositeTenantUserRelation, true,
     "MobileSession must retain its composite organization/TenantUser ownership relation.");
+  assert.match(rows.get("MobileSession") || "", /Has an Organization relation and a composite TenantUser relation/,
+    "The matrix must distinguish MobileSession from the three relationless models.");
 });
 
 test("table-level RLS policy matrix covers every Prisma model exactly once", () => {

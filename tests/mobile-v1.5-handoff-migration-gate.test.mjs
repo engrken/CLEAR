@@ -31,9 +31,12 @@ test('production migration workflow is manual and isolated from APK packaging', 
   assert.match(workflow, /production-db-migrations/);
   assert.match(workflow, /secrets\.CLEAR_PRODUCTION_DATABASE_URL/);
   assert.match(workflow, /approved_main_sha/);
-  for (const context of ['ci/circleci: web', 'ci/circleci: mobile', 'ci/circleci: financial-security', 'ci/circleci: student-auth-security']) {
-    assert.ok(workflow.includes(context), 'Missing required CI context ' + context);
+  for (const checkName of ['clear-web', 'clear-mobile', 'authenticated-actions', 'audit', 'migrate', 'sequence']) {
+    assert.ok(workflow.includes("'" + checkName + "'"), 'Missing required GitHub Actions check ' + checkName);
   }
+  assert.match(workflow, /check\\.head_sha === process\\.env\\.GITHUB_SHA/);
+  assert.match(workflow, /check\\.app\\?\\.id === 15368/);
+  assert.doesNotMatch(workflow, /ci\\/circleci/);
   assert.doesNotMatch(workflow, /Vercel production release is not confirmed/);
   assert.match(workflow, /preflight|Preflight/);
   assert.match(workflow, /node scripts\/ci\/verify-handoff-production-migration\.mjs pre/);
