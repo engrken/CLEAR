@@ -179,3 +179,9 @@ No tests, lint, type-check, build, workflow, CircleCI, Neon/Production database 
 - Moved the officer and Global Admin handoff issue timestamp capture inside their respective per-session advisory-lock callbacks. The session expiry check, revocation timestamp and ticket issuance now use a fresh timestamp taken after serialization rather than a value captured before waiting for the lock.
 - Added a source regression asserting each branch captures its timestamp after acquiring the corresponding advisory lock and before its expiry predicate.
 - This is a narrow source-level consistency hardening; the existing in-transaction session validators still use database-side expiry checks. No test, typecheck, lint, build, GitHub Actions, database access, deployment, secret or environment change was performed.
+
+## 2026-12-31 — MobileWebHandoff bootstrap-read contract
+
+- Added a source regression that checks the two root Prisma bootstrap lookups return only the minimum ticket/session identity metadata needed to select the correct principal transaction.
+- The ticket-hash lookup is explicitly non-consuming; ticket status, source officer session, tenant membership, current tab permission, and one-row consumption are revalidated inside the officer transaction. Global session and ticket are revalidated under the global-principal transaction before consumption.
+- The test also guards against accidentally adding bearer/token/secret fields to bootstrap projections. Validation remains deferred; this is a source contract, not proof of RLS enforcement.
