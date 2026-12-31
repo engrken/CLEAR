@@ -117,3 +117,36 @@ test("Prisma schema has no implicit many-to-many join relations without an RLS r
       relation.modelName + "." + relation.field + " must remain backed by an explicit relation declaration.");
   }
 });
+
+test("tenant-owned Prisma relations preserve composite organization ownership keys", () => {
+  const schema = read("prisma/schema.prisma");
+  const modelBlocks = [...schema.matchAll(/^model\s+([A-Za-z_][A-Za-z0-9_]*)\s*\{([\s\S]*?)^\}/gm)];
+  const models = new Map(modelBlocks.map(([, name, body]) => [name, body]));
+  const directTenantKey = body =>
+    /^\s*organizationId\s+[A-Za-z_][A-Za-z0-9_]*\??(?:\s|$)/m.test(body);
+  const tenantRelations = [];
+
+  for (const [modelName, body] of models) {
+    if (!directTenantKey(body)) continue;
+    for (const line of body.split("\n").map(value => value.trim())) {
+      const relation = line.match(/^\w+\s+(\w+)\??\s+@relation\(fields:\s*\[([^\]]+)\],\s*references:\s*\[([^\]]+)\]/);
+      if (!relation) continue;
+      const [, targetName, rawFields, rawReferences] = relation;
+      const targetBody = models.get(targetName);
+      if (!targetBody || targetName === "Organization" || !directTenantKey(targetBody)) continue;
+      const fields = rawFields.split(",").map(value => value.trim());
+      const references = rawReferences.split(",").map(value => value.trim());
+      assert.ok(fields.includes("organizationId"),
+        modelName + " -> " + targetName + " must carry organizationId in its local FK.");
+      assert.ok(references.includes("organizationId"),
+        modelName + " -> " + targetName + " must reference the parent's organizationId.");
+      const uniqueSelector = "@@unique([" + references.join(", ") + "])";
+      assert.ok(targetBody.split("\n").some(value => value.trim() === uniqueSelector),
+        targetName + " must expose the exact composite unique key " + uniqueSelector + ".");
+      tenantRelations.push({ modelName, targetName, fields, references });
+    }
+  }
+
+  assert.equal(tenantRelations.length, 8,
+    "Any addition/removal of a tenant-owned relation requires an explicit composite-FK review.");
+});
