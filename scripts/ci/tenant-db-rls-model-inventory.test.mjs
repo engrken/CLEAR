@@ -150,3 +150,38 @@ test("tenant-owned Prisma relations preserve composite organization ownership ke
   assert.equal(tenantRelations.length, 8,
     "Any addition/removal of a tenant-owned relation requires an explicit composite-FK review.");
 });
+
+test("tenant composite foreign-key schema is represented by the checked-in SQL migration", () => {
+  const migration = read("prisma/migrations/20261223000100_tenant_composite_foreign_keys/migration.sql");
+  const preflight = migration.indexOf("DO $$");
+  const firstDdl = migration.indexOf('ALTER TABLE "Enrollment" DROP CONSTRAINT');
+  assert.ok(preflight >= 0 && firstDdl > preflight,
+    "Cross-organization mismatch preflight must run before replacing foreign keys.");
+  const constraints = [
+    ['Enrollment', 'Enrollment_studentId_fkey', 'Enrollment_organizationId_studentId_fkey',
+      '("organizationId", "studentId") REFERENCES "Student"("organizationId", id)'],
+    ['Collection', 'Collection_studentId_fkey', 'Collection_organizationId_studentId_fkey',
+      '("organizationId", "studentId") REFERENCES "Student"("organizationId", id)'],
+    ['ExpenseItem', 'ExpenseItem_auditId_fkey', 'ExpenseItem_organizationId_auditId_fkey',
+      '("organizationId", "auditId") REFERENCES "Audit"("organizationId", "auditId")'],
+    ['MobileSession', 'MobileSession_tenantUserId_fkey', 'MobileSession_organizationId_tenantUserId_fkey',
+      '("organizationId", "tenantUserId") REFERENCES "TenantUser"("organizationId", id)'],
+    ['OfficerPagePresence', 'OfficerPagePresence_tenantUserId_fkey', 'OfficerPagePresence_organizationId_tenantUserId_fkey',
+      '("organizationId", "tenantUserId") REFERENCES "TenantUser"("organizationId", id)'],
+    ['ArrearPaymentLink', 'ArrearPaymentLink_receiptId_fkey', 'ArrearPaymentLink_organizationId_receiptId_fkey',
+      '("organizationId", "receiptId") REFERENCES "Collection"("organizationId", id)'],
+    ['PenaltySettlementEvent', 'PenaltySettlementEvent_penaltyRecordId_fkey', 'PenaltySettlementEvent_organizationId_penaltyRecordId_fkey',
+      '("organizationId", "penaltyRecordId") REFERENCES "Penalty"("organizationId", id)'],
+    ['PenaltySettlementEvent', 'PenaltySettlementEvent_receiptId_fkey', 'PenaltySettlementEvent_organizationId_receiptId_fkey',
+      '("organizationId", "receiptId") REFERENCES "Collection"("organizationId", id)']
+  ];
+  for (const [table, previous, replacement, foreignKey] of constraints) {
+    assert.ok(migration.includes('ALTER TABLE "' + table + '" DROP CONSTRAINT "' + previous + '"'),
+      table + " must explicitly remove the previous single-column FK " + previous + ".");
+    assert.ok(migration.includes('ALTER TABLE "' + table + '" ADD CONSTRAINT "' + replacement + '" FOREIGN KEY ' + foreignKey),
+      table + " must install composite tenant FK " + replacement + ".");
+  }
+  assert.match(migration, /IF EXISTS \(SELECT 1 FROM "Enrollment" e JOIN "Student" s[\s\S]*Enrollment student/);
+  assert.match(migration, /IF EXISTS \(SELECT 1 FROM "ExpenseItem" e JOIN "Audit" a[\s\S]*ExpenseItem audit/);
+  assert.match(migration, /COMMIT;\s*$/);
+});
