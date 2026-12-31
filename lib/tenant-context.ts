@@ -6,6 +6,7 @@ import {
   TENANT_CONTEXT_SETTING_NAMES,
   withTransactionLocalTenantContext,
   withTransactionLocalDigitalReceiptQueueContext,
+  withTransactionLocalBackupOrganizationRegistryContext,
   withTransactionLocalGlobalAdminContext,
   withTransactionLocalGlobalAdminOtpContext,
   withTransactionLocalGlobalAdminIdentityRegistryContext,
@@ -152,6 +153,41 @@ export function withDigitalReceiptQueueContextTransaction<TResult>(
   ) => prisma.$transaction(callback, TENANT_TRANSACTION_OPTIONS);
 
   return withTransactionLocalDigitalReceiptQueueContext(runTransaction, operation);
+}
+
+
+/**
+ * Enumerates only organization registry identifiers needed by the scheduled
+ * encrypted backup worker. The transaction is read-only and the callback is
+ * intentionally limited to the Organization.findMany delegate.
+ */
+type BackupOrganizationRegistryTransaction = Pick<Prisma.TransactionClient, "$queryRawUnsafe"> & {
+  readonly organization: Pick<Prisma.TransactionClient["organization"], "findMany">;
+};
+
+export function withBackupOrganizationRegistryContextTransaction<TResult>(
+  operation: (transaction: BackupOrganizationRegistryTransaction) => Promise<TResult>
+): Promise<TResult> {
+  const runTransaction = <T>(
+    callback: (transaction: Prisma.TransactionClient) => Promise<T>
+  ) => prisma.$transaction(async transaction => {
+    await transaction.$executeRawUnsafe("SET TRANSACTION READ ONLY");
+    return callback(transaction);
+  }, TENANT_TRANSACTION_OPTIONS);
+
+  return withTransactionLocalBackupOrganizationRegistryContext<Prisma.TransactionClient, TResult>(
+    runTransaction,
+    transaction => operation(transaction as BackupOrganizationRegistryTransaction)
+  );
+}
+
+export function listOrganizationsForBackupWorker(): Promise<Array<{ id: string; subdomain: string }>> {
+  return withBackupOrganizationRegistryContextTransaction(transaction =>
+    transaction.organization.findMany({
+      select: { id: true, subdomain: true },
+      orderBy: { id: "asc" }
+    })
+  );
 }
 
 
@@ -580,7 +616,7 @@ export function withGlobalAdminIdentityRegistryContextTransaction<TResult>(
     callback: (transaction: Prisma.TransactionClient) => Promise<T>
   ) => prisma.$transaction(callback, TENANT_TRANSACTION_OPTIONS);
 
-  return withTransactionLocalGlobalAdminIdentityRegistryContext(
+  return withTransactionLocalGlobalAdminIdentityRegistryContext<Prisma.TransactionClient, TResult>(
     runTransaction,
     emails,
     operation
