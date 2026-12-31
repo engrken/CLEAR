@@ -115,3 +115,9 @@ Source review now distinguishes the current application worker paths:
 - Manual backup/restore uses authenticated administrator/Global Admin authority and the financial transaction context; restore additionally enforces exact same-origin, a streamed 12 MiB cap plus bounded multipart overhead, AES-GCM authentication and per-row tenant/parent checks before upsert.
 
 The backup cron bearer is an invocation capability, not a PostgreSQL principal. The generic organization transaction helper installs a transaction-local GUC but does not authenticate a worker identity. Therefore the production role plan still needs explicit purpose-bound worker, backup, restore/maintenance, migration and audit roles (where feasible), exact grants, worker-specific table policy exceptions, and a trusted context issuer. Do not treat the current source wrappers as proof that Production RLS can safely trust arbitrary runtime SQL. No policy, role, grant, database, backup, Blob object, secret or deployment was changed.
+
+## 2026-12-31 — schema-to-RLS model inventory guard
+
+A source regression now parses the Prisma model declarations and compares them with the explicit direct-`organizationId` and purpose-bound/global model lists above. It fails when a model is added, removed, duplicated, omitted or moved between classifications without a corresponding RLS design update. It also pins the four organization-keyed models whose schema does not expose a conventional Organization relation.
+
+The regression is included in `npm run test:security`. It is source-only coverage: it does not inspect a live database, establish actual foreign-key ownership, generate policies, or authorize an RLS rollout. The 39-model count and 28/11 classification remain the current feature-branch snapshot and must be deliberately revised when the Prisma schema changes.
