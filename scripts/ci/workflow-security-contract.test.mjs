@@ -63,7 +63,7 @@ test('no workflow grants contents:write and the security validator is manual/rea
   assert.match(source, /persist-credentials:\s*false/);
   assert.doesNotMatch(events, /^\s*(push|pull_request|schedule|workflow_run):/m);
   assert.doesNotMatch(source, /git push|contents:\s*write/);
-  assert.match(source, /npm install --package-lock-only[\s\S]*git diff --exit-code -- package-lock\.json/);
+  assert.match(source, /npm install --package-lock-only[\s\S]*git diff --(?:quiet|exit-code) -- package-lock\.json/);
 });
 
 test('workflows that consume secrets or queue EAS builds are manual-only', () => {
