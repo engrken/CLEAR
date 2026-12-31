@@ -22,21 +22,23 @@ test("special tenant relation classifications match the Prisma schema and RLS ma
   const schema = read("prisma/schema.prisma");
   const matrix = read("docs/tenant-rls-policy-matrix-2026-12-31.md");
   const models = readPrismaModels(schema);
-  const directSection = matrix.match(/## 2\\. Direct organization-keyed models \\(28\\)([\\s\\S]*?)(?=\\n## 3\\.)/);
+  const directSection = matrix.match(/## 2\. Direct organization-keyed models \(28\)([\s\S]*?)(?=\n## 3\.)/);
   assert.ok(directSection, "The direct organization-keyed matrix section must exist.");
 
   const byName = new Map(models.map(model => [model.name, model]));
+  const rowFor = name => directSection[1].split("\n")
+    .find(line => line.startsWith("| " + String.fromCharCode(96) + name + String.fromCharCode(96) + " |"));
+
   for (const name of ["MobileWebHandoff", "OfficerPagePresence", "PaymentRequest"]) {
     assert.equal(byName.get(name)?.hasOrganizationRelation, false, name + " must remain explicitly relationless.");
-    const row = directSection[1].split("\\n").find(line => line.startsWith("| \`" + name + "\` |"));
-    assert.match(row || "", /No ordinary Organization relation exists/);
+    assert.match(rowFor(name) || "", /No ordinary Organization relation exists/);
   }
 
   assert.equal(byName.get("MobileSession")?.hasOrganizationRelation, true);
   assert.equal(byName.get("MobileSession")?.hasCompositeTenantUserRelation, true);
-  const mobileSessionRow = directSection[1].split("\\n").find(line => line.startsWith("| \`MobileSession\` |"));
-  assert.match(mobileSessionRow || "", /Has an Organization relation and a composite TenantUser relation/);
+  assert.match(rowFor("MobileSession") || "", /Has an Organization relation and a composite TenantUser relation/);
 });
+
 test("table-level RLS policy matrix covers every Prisma model exactly once", () => {
   const schema = read("prisma/schema.prisma");
   const matrix = read("docs/tenant-rls-policy-matrix-2026-12-31.md");
