@@ -303,3 +303,12 @@ test('handoff root bootstrap reads expose only candidate identifiers and are rev
   assert.match(redeem, /withMobileOfficerContextInTransaction/);
   assert.match(redeem, /consumedAt: null/);
 });
+
+test('officer and global handoff issuance share a strict 4 KiB request-body limit', () => {
+  const policy = source('lib/mobile/web-handoff-issue.ts');
+  const officer = source('app/api/mobile/orgs/[org]/auth/web-handoff/route.ts');
+  const global = source('app/api/mobile/global/auth/web-handoff/route.ts');
+  assert.match(policy, /WEB_HANDOFF_REQUEST_BODY_LIMIT = 4 \* 1024/);
+  assert.match(officer, /readJson<\{ webPath\?: string \}>\(req, WEB_HANDOFF_REQUEST_BODY_LIMIT\)/);
+  assert.match(global, /readJson<\{ destination\?: string \}>\(req, WEB_HANDOFF_REQUEST_BODY_LIMIT\)/);
+});
