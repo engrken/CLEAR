@@ -45,3 +45,5 @@ A signed-in officer, tenant Administrator, or Global Administrator selects **Swi
 - Audit details contain the ticket record ID, source session ID and fixed destination only. They do not contain the one-time ticket, mobile bearer token, or signing secret.
 - Audit-write failure aborts the corresponding transaction; the ticket is not silently issued or consumed without its success event.
 - These controls are source changes pending consolidated tests. The feature remains disabled in Production; the recorded environment read-back alone does not establish the currently running deployment's captured setting.
+
+- Officer and Global Administrator issuance requests are streamed and capped at 4 KiB before their fixed destination allowlists are evaluated. The shared route limit is intentionally below the generic mobile JSON parser default because the only accepted input is one short fixed-path string.
