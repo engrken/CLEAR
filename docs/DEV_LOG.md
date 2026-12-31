@@ -1,3 +1,66 @@
+## 2026-12-31 — RLS matrix regression scopes model rows to the two classification tables
+
+- Tightened the model-row parser to read only Sections 2 and 3 of the RLS matrix (28 direct-tenant models and 11 purpose-bound/root models), rather than scanning every table in the document.
+- This prevents the later composite-FK evidence table from duplicating model rows and ensures the exact 39-model comparison measures only the authoritative classification tables.
+- Validation remains deferred; the corrected source regression has not been executed.
+
+## 2026-12-31 — CLEAR release validation explicitly runs security source suite
+
+- Confirmed the general acceptance runner auto-discovers only `tests/*.test.mjs`; it does not discover source guards placed under `scripts/ci/`.
+- Added a dedicated `npm run test:security` step to `.github/workflows/clear-github-release-checks.yml` before the standalone acceptance runner. This makes the schema-to-RLS inventory, relation-array, composite-tenant-FK and migration-parity guards part of the deferred GitHub release validation.
+- The workflow edit is committed with `[skip ci]`; no Actions run was triggered. Testing remains deferred until the source work and dependent PR restack are complete.
+
+## 2026-12-31 — CLEAR security PR chain requires ordered restack from parent
+
+Latest GitHub compare/PR metadata after the RLS matrix commits shows the full dependency chain needs reconciliation before merge:
+
+- PR #231 (`security/clear-rls-audit-ops-design-20261228`) is 89 commits ahead and 2 commits behind its cross-tenant regression parent. GitHub reports `mergeable_state=dirty`; overlapping files include `lib/tenant-context.ts`, `lib/tenant-context-core.ts`, `package.json`, security tests, authorization/RLS docs and `DEV_LOG.md`.
+- PR #232 (`security/clear-receipt-delivery-void-locks-20261230`) is 35 commits ahead and 21 commits behind the latest #231 head. GitHub reports `mergeable_state=dirty`; overlap includes tenant-context helpers, financial tests, receipt actions and docs.
+- PR #233 (`security/clear-handoff-current-stack-20261231`) is 38 commits ahead and 0 behind its currently recorded #232 base, but that base is the older #232 head and does not include the latest #231 changes.
+
+Do not merge or independently retarget these PRs. Restack in order from the cross-tenant parent through #231, #232, then #233, resolving shared helper/test/doc changes together and preserving all security behavior. No force update, Git ref rewrite, merge, test/Actions run, deployment, database access or migration was performed.
+
+## 2026-12-31 — CLEAR composite tenant FK migration parity guard
+
+- Compared the eight composite tenant relations in Prisma schema with `prisma/migrations/20261223000100_tenant_composite_foreign_keys/migration.sql`.
+- Added a regression that asserts the migration runs cross-organization mismatch preflight queries before replacing legacy single-column foreign keys, then installs each exact composite local/reference key and commits.
+- Added the migration filename and its source-verification boundary to the RLS matrix. No live catalog, Production DB, Neon, migration execution or grants were accessed or changed; deployed physical constraint parity remains pending.
+- No tests/build/Actions, deployment or merge was performed.
+
+## 2026-12-31 — CLEAR composite tenant foreign-key ownership guard
+
+- Audited the current Prisma `@relation(fields:, references:)` declarations on direct-organization models. Eight cross-model tenant-owned relations carry `organizationId` on both the child FK and parent referenced key.
+- Added a schema regression that verifies those eight relations retain the organization discriminator and that each parent declares the exact referenced composite unique key.
+- Documented the eight relationships in the RLS matrix. This is not proof of Production physical FK state; migration/catalog parity and raw-SQL review remain required.
+- No tests/build/Actions, database/Neon operation, migration, role/grant change, secret access, deployment or merge was performed.
+
+## 2026-12-31 — CLEAR Prisma relation-array inventory guards hidden join tables
+
+- Extended the schema-to-RLS guard to enumerate all current Prisma relation-array navigation fields and require their opposite scalar relation declaration.
+- The current schema snapshot has 34 relation-array fields and no implicit many-to-many array-to-array pairs. The regression now fails if a future Prisma schema change introduces a hidden implicit join table without a separate policy review.
+- Documented the finding and its boundary in the table-level RLS policy matrix. This does not rule out legacy/manual/migration-only physical join tables; a read-only database catalog inventory remains outstanding and was not performed.
+- No tests/build/Actions, database/Neon operation, migration, role/grant change, secret access, deployment or merge was performed.
+
+## 2026-12-31 — CLEAR downstream security PR restack required
+
+- After advancing PR #231 with the RLS inventory/matrix commits, compared its current branch against dependent PR #232. The comparison reports #232 as 35 commits ahead and 9 commits behind the current #231 branch, with overlapping changes to the tenant-context helpers, RLS design, authorization inventory, incident runbook, DEV_LOG and security tests. GitHub currently reports PR #232 as `mergeable_state=dirty`.
+- PR #233 is still based on #232's existing head and therefore does not yet contain the latest RLS matrix work from #231.
+- Do not merge #232 or #233 until the dependent branch is safely restacked and overlapping files are reconciled. No force update, PR retargeting, merge, deployment or validation workflow was attempted.
+
+## 2026-12-31 — CLEAR table-level RLS matrix and relation inventory correction
+
+- Added `docs/tenant-rls-policy-matrix-2026-12-31.md` with individual classifications for all 39 current Prisma models, candidate tenant/capability selectors, SELECT/USING and write/WITH CHECK intent, special ownership cases, and pre-release verification gates.
+- Corrected the rollout design's relation inventory: the schema has three direct-`organizationId` models without a conventional `Organization` relation (`PaymentRequest`, `OfficerPagePresence`, `MobileWebHandoff`). `MobileSession` does have an `Organization` relation and a composite `TenantUser` relation.
+- Updated the RLS inventory regression to assert the three relationless models and explicitly protect both `MobileSession` relations, preventing this documentation error from recurring silently.
+- No test, build, workflow, database/Neon operation, migration, role/grant change, secret access, deployment or merge was performed. The matrix remains a design artifact and Production RLS remains unconfigured.
+
+## 2026-12-31 — CLEAR RLS model inventory now fails closed on schema drift
+
+- Added `scripts/ci/tenant-db-rls-model-inventory.test.mjs` to compare Prisma model declarations directly with the checked-in RLS design's direct-`organizationId` and purpose-bound/global classifications.
+- The guard asserts the current snapshot of 39 models, 28 direct-tenant-key models and 11 purpose-bound/non-direct models; every model must appear exactly once. It separately distinguishes the three relationless organization-keyed models from MobileSession, which has direct Organization and composite TenantUser relations.
+- Wired the regression into `npm run test:security`, so the existing build/security test path will detect unreviewed schema additions/removals or model reclassification.
+- This is a source inventory guard only. It does not produce RLS policies or verify Production catalog/grant state. No test/build/Actions, database operation, migration, secret access, deployment or merge was performed.
+
 # CLEAR development log
 
 ## 2026-12-29 — Global Admin audit archive and role-separation design

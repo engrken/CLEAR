@@ -16,7 +16,7 @@ The other 11 models are purpose-bound, identity or platform-control records rath
 - `PublicOrganizationRegistration` is pre-tenant provisioning state and must use its exact email, registration ID and one-use challenge contexts.
 - `GlobalSuperAdmin`, `GlobalAdminAudit`, `GlobalAdminBootstrapRevocation`, `GlobalMobileSession`, `MaintenancePolicy`, `MaintenanceNotice` and `MaintenanceAudit` are platform control-plane records with dedicated global-principal or maintenance-purpose access.
 
-Four organization-keyed models do not expose an ordinary Prisma `Organization` relation field in the current schema: `PaymentRequest`, `OfficerPagePresence`, `MobileSession` and `MobileWebHandoff`. Their organization ownership must be proven through their concrete foreign keys, composite constraints and raw SQL—not inferred from a relation helper. This list is a model-source classification, not a completed per-query or production-catalog audit.
+Three organization-keyed models do not expose an ordinary Prisma `Organization` relation field in the current schema: `PaymentRequest`, `OfficerPagePresence` and `MobileWebHandoff`. `MobileSession` does have an `Organization` relation and a composite `TenantUser` relation keyed by `[organizationId, tenantUserId]`; both ownership paths still require constraint and query review. The three relationless models require their organization ownership to be proven through concrete constraints and their raw-SQL/application access paths—not inferred from a relation helper. This is a model-source classification, not a completed per-query or production-catalog audit.
 
 ## 2. RLS policy classes
 
@@ -95,7 +95,13 @@ Before any Production RLS migration, complete a checked-in matrix for every mode
 
 Do not guess policies for indirect child tables. Add a direct tenant key and composite foreign key where it produces a clearer, enforceable ownership relation; otherwise document and prove the exact parent-derived ownership path.
 
-## 6. Release gates
+## 6. Table-level policy matrix
+
+The current source-level, per-model selector and policy-intent matrix is maintained in [`docs/tenant-rls-policy-matrix-2026-12-31.md`](tenant-rls-policy-matrix-2026-12-31.md). It separates direct organization-keyed models from purpose-bound/root/platform-control models and identifies special cases such as `PaymentRequest`, `OfficerPagePresence`, `MobileSession` and nullable-tenant `MobileWebHandoff`.
+
+The matrix is a candidate policy design, not executable DDL or evidence that every FK/query path has been audited. Its unresolved gates—trusted context, exact runtime grants, implicit join tables, raw SQL/call-site coverage and restricted-role tests—remain mandatory.
+
+## 7. Release gates
 
 1. Finish the source-level model, route, Server Action, job and raw-SQL inventory.
 2. Resolve the trusted-context mechanism and the role-ownership/grant model.
@@ -122,3 +128,9 @@ The backup cron bearer is an invocation capability, not a PostgreSQL principal. 
 The encrypted backup cron's cross-tenant Organization discovery now uses the fixed `app.current_backup_worker=encrypted-backup-cron-v1` context. The helper is intentionally non-generic: after the route verifies CRON_SECRET and the backup encryption key, it returns only Organization IDs and subdomains. Tenant-owned snapshots still run separately through `withOrganizationContextTransaction`.
 
 This reduces root-Prisma escape paths and gives a future RLS policy a purpose-specific marker. It does not authenticate the scheduled worker to PostgreSQL: application code can still set the GUC. Before Production enforcement, grant only the minimum Organization columns to an appropriately restricted backup role, design a trusted context issuer, and prove the path under the exact non-owner/non-BYPASSRLS role. The backup route was not invoked and no backup/restore or Production setting was changed.
+
+## 2026-12-31 — schema-to-RLS model inventory guard
+
+A source regression now parses the Prisma model declarations and compares them with the explicit direct-`organizationId` and purpose-bound/global model lists above. It fails when a model is added, removed, duplicated, omitted or moved between classifications without a corresponding RLS design update. It also pins the four organization-keyed models whose schema does not expose a conventional Organization relation.
+
+The regression is included in `npm run test:security`. It is source-only coverage: it does not inspect a live database, establish actual foreign-key ownership, generate policies, or authorize an RLS rollout. The 39-model count and 28/11 classification remain the current feature-branch snapshot and must be deliberately revised when the Prisma schema changes.
