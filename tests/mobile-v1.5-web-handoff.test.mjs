@@ -286,14 +286,14 @@ test('handoff root bootstrap reads expose only candidate identifiers and are rev
     store.indexOf('export async function findGlobalHandoffSessionBootstrap')
   );
   const globalBootstrap = store.slice(store.indexOf('export async function findGlobalHandoffSessionBootstrap'));
-  assert.match(ticketBootstrap, /where: \\{ ticketHash \\}/);
-  assert.match(ticketBootstrap, /select: \\{/);
+  assert.ok(ticketBootstrap.includes('where: { ticketHash }'));
+  assert.ok(ticketBootstrap.includes('select: {'));
   for (const field of ['id:', 'ticketHash:', 'principalType:', 'principalId:', 'organizationId:', 'mobileSessionId:', 'destination:', 'expiresAt:']) {
     assert.ok(ticketBootstrap.includes(field), 'ticket bootstrap must return ' + field);
   }
   assert.doesNotMatch(ticketBootstrap, /consumedAt:|revokedAt:|bearer|token:/i);
-  assert.match(globalBootstrap, /where: \\{ id: sessionId \\}/);
-  assert.match(globalBootstrap, /select: \\{/);
+  assert.ok(globalBootstrap.includes('where: { id: sessionId }'));
+  assert.ok(globalBootstrap.includes('select: {'));
   for (const field of ['id:', 'adminEmail:', 'globalAdminId:', 'globalAdminVersion:', 'revokedAt:', 'expiresAt:']) {
     assert.ok(globalBootstrap.includes(field), 'global session bootstrap must return ' + field);
   }
