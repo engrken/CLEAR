@@ -80,6 +80,21 @@ test('mobile finance transaction revalidates session, officer, organization and 
   assert.match(transaction, /return operation\(transaction\)/);
 });
 
+test('mobile officer authorization can reuse the active tenant transaction for handoff redemption', () => {
+  const source = read('lib/mobile/session.ts');
+  const guardStart = source.indexOf('export function withMobileOfficerContextInTransaction');
+  const wrapperStart = source.indexOf('export function withMobileOfficerContextTransaction');
+  const wrapperEnd = source.indexOf('type MobileOfficerResolution', wrapperStart);
+  assert.ok(guardStart > -1 && wrapperStart > guardStart && wrapperEnd > wrapperStart,
+    'both the in-transaction verifier and its transaction-opening wrapper must exist');
+  const guard = source.slice(guardStart, wrapperStart);
+  const wrapper = source.slice(wrapperStart, wrapperEnd);
+  assert.match(guard, /withTransactionLocalTenantContext/);
+  assert.match(guard, /FOR SHARE OF session_row, officer_row, organization_row/);
+  assert.match(guard, /return operation\(contextualTransaction\)/);
+  assert.match(wrapper, /withMobileOfficerContextInTransaction\(transaction, context, requiredTabs, operation\)/);
+});
+
 test('native financial records screen blocks ungranted modes and never submits financial writes', () => {
   const screen = read('mobile/src/app/(officer)/finance-review.tsx');
   const menu = read('mobile/src/app/(officer)/more.tsx');
