@@ -1,3 +1,9 @@
+## 2026-12-31 — Global handoff disabled-gate ordering
+
+- Moved the Global Admin rollout-flag check ahead of source-session authentication and JSON parsing, matching the officer route's fail-closed ordering.
+- When handoff is disabled, the endpoint now returns unavailable without performing the Global Admin database/principal lookup or parsing the body.
+- Added a source regression that asserts the rollout gate precedes both authentication and body parsing. No tests or deployments were run.
+
 ## 2026-12-31 — MobileWebHandoff issuance request bodies bounded
 
 - Added a shared 4 KiB maximum JSON body size for officer and Global Admin browser-handoff issuance endpoints, instead of inheriting the mobile API parser's general 64 KiB default.
