@@ -1,3 +1,9 @@
+## 2026-12-31 — CLEAR downstream security PR restack required
+
+- After advancing PR #231 with the RLS inventory/matrix commits, compared its current branch against dependent PR #232. The comparison reports #232 as 35 commits ahead and 9 commits behind the current #231 branch, with overlapping changes to the tenant-context helpers, RLS design, authorization inventory, incident runbook, DEV_LOG and security tests. GitHub currently reports PR #232 as `mergeable_state=dirty`.
+- PR #233 is still based on #232's existing head and therefore does not yet contain the latest RLS matrix work from #231.
+- Do not merge #232 or #233 until the dependent branch is safely restacked and overlapping files are reconciled. No force update, PR retargeting, merge, deployment or validation workflow was attempted.
+
 ## 2026-12-31 — CLEAR table-level RLS matrix and relation inventory correction
 
 - Added `docs/tenant-rls-policy-matrix-2026-12-31.md` with individual classifications for all 39 current Prisma models, candidate tenant/capability selectors, SELECT/USING and write/WITH CHECK intent, special ownership cases, and pre-release verification gates.
