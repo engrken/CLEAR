@@ -18,13 +18,6 @@ function readPrismaModels(schema) {
   return models;
 }
 
-function parseDocumentedModelNames(block, label) {
-  const names = [...block.matchAll(/`([A-Z][A-Za-z0-9_]*)`/g)].map(([, name]) => name);
-  assert.ok(names.length > 0, label + " must contain an explicit model list.");
-  assert.equal(new Set(names).size, names.length, label + " must not list a model more than once.");
-  return names.sort();
-}
-
 test("RLS matrix classification and special tenant relations match the Prisma schema", () => {
   const schema = read("prisma/schema.prisma");
   const matrix = read("docs/tenant-rls-policy-matrix-2026-12-31.md");
