@@ -67,3 +67,20 @@ test("RLS design distinguishes relationless organization-keyed models from Mobil
   assert.equal(byName.get("MobileSession")?.hasCompositeTenantUserRelation, true,
     "MobileSession must retain its composite organization/TenantUser ownership relation.");
 });
+
+test("table-level RLS policy matrix covers every Prisma model exactly once", () => {
+  const schema = read("prisma/schema.prisma");
+  const matrix = read("docs/tenant-rls-policy-matrix-2026-12-31.md");
+  const models = readPrismaModels(schema);
+  const rows = [...matrix.matchAll(/^\| `([A-Z][A-Za-z0-9_]*)` \|([^\n]*)/gm)]
+    .map(([, name, remainder]) => ({ name, remainder }));
+  assert.equal(rows.length, models.length, "Every Prisma model must have one RLS matrix row.");
+  assert.equal(new Set(rows.map(row => row.name)).size, rows.length, "RLS matrix model rows must be unique.");
+  assert.deepEqual(rows.map(row => row.name).sort(), models.map(model => model.name).sort(),
+    "RLS matrix must not omit or invent a Prisma model.");
+  const matrixByName = new Map(rows.map(row => [row.name, row.remainder]));
+  for (const model of models.filter(candidate => candidate.hasDirectOrganizationId)) {
+    assert.match(matrixByName.get(model.name), /organizationId/,
+      model.name + " must state its direct organizationId tenant selector.");
+  }
+});
