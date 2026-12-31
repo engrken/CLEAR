@@ -1,3 +1,9 @@
+## 2026-12-31 — CLEAR RLS special-relation parser correction
+
+- Corrected the focused special-relation test's section matcher and newline splitting so it follows the same Markdown section grammar as the canonical model-coverage test.
+- Replaced duplicated matrix-row parsing with one small row lookup while preserving the three relationless-model checks and MobileSession composite relation check.
+- No tests, lint, typecheck, build, workflow, database/Neon, deployment or merge was run.
+
 ## 2026-12-31 — CLEAR RLS model-inventory regression deduplicated
 
 - Removed duplicated model-count/classification assertions from the special-relation test; the dedicated table-level test remains the single authoritative check for all 39 Prisma models and exact matrix coverage.
