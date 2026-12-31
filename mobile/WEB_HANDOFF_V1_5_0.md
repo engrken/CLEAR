@@ -37,3 +37,11 @@ A signed-in officer, tenant Administrator, or Global Administrator selects **Swi
 - The principal-scoped issue/redeem implementation is being reconciled into the current Draft security stack. Keep the feature disabled until the complete stack passes consolidated CI, security review, and browser/mobile acceptance.
 - Do not infer that the running deployment is disabled from the environment read-back alone. No deployment is part of this development branch.
 - The signing secret was not retrieved or changed.
+
+## 2026-12-31 security controls added in the current Draft stack
+
+- Handoff issuance is limited to five tickets per source mobile session in a rolling 60-second window. The check runs after acquiring the source-session advisory lock and before revoking or creating tickets, so concurrent requests share one budget.
+- Successful officer issue/redeem events are written to tenant `SystemLog` in the same organization transaction. Global Administrator issue/redeem events are written to `GlobalAdminAudit` in the same global-principal transaction.
+- Audit details contain the ticket record ID, source session ID and fixed destination only. They do not contain the one-time ticket, mobile bearer token, or signing secret.
+- Audit-write failure aborts the corresponding transaction; the ticket is not silently issued or consumed without its success event.
+- These controls are source changes pending consolidated tests. The feature remains disabled in Production; the recorded environment read-back alone does not establish the currently running deployment's captured setting.
