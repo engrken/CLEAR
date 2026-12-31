@@ -434,3 +434,7 @@ The Draft follow-up stacked on PR #232 now replaces the prior unqualified handof
 - Successful issue and redemption are recorded in tenant `SystemLog` or `GlobalAdminAudit`, respectively, in the same transaction as ticket creation/consumption. Any audit-write failure rolls back the ticket operation.
 - Audit data is deliberately limited to opaque ticket-row ID, source-session ID and fixed destination; it excludes raw ticket, bearer, OTP and signing-key material.
 - These controls are source-implemented but still require the later isolated-PostgreSQL concurrency and audit regression run. They do not eliminate the need for purpose-specific bootstrap SELECT policies/grants before Production RLS is enabled.
+
+### Handoff issue timestamp and lock ordering — 2026-12-31
+
+Both officer and Global Admin issue paths now capture their operation timestamp only after taking the exact source-session advisory lock. This keeps the expiry predicate and ticket revocation/create timestamps aligned with the serialized issue operation. The underlying session checks remain authoritative and use transaction-scoped row locks/database time. Source regression is added; it remains unexecuted pending consolidated validation.
