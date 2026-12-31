@@ -264,3 +264,16 @@ test('successful handoff redemption records audit after one-row ticket consumpti
   assert.match(redeem, /MOBILE_WEB_HANDOFF_REDEEMED/);
   assert.ok(redeem.includes('consumed.count !== 1'));
 });
+
+test('handoff issue expiry timestamps are captured only after each source-session lock', () => {
+  const issuer = source('lib/mobile/web-handoff-issue.ts');
+  assert.equal(issuer.split('const now = new Date();').length - 1, 2);
+  const officerLock = issuer.indexOf("'web-handoff:officer:' + context.session.id");
+  const officerNow = issuer.indexOf('const now = new Date();', officerLock);
+  const officerExpiry = issuer.indexOf('expiresAt: { gt: now }', officerLock);
+  const globalLock = issuer.indexOf("'web-handoff:global:' + input.sessionId");
+  const globalNow = issuer.indexOf('const now = new Date();', globalLock);
+  const globalExpiry = issuer.indexOf('expiresAt: { gt: now }', globalLock);
+  assert.ok(officerLock >= 0 && officerNow > officerLock && officerExpiry > officerNow);
+  assert.ok(globalLock > officerLock && globalNow > globalLock && globalExpiry > globalNow);
+});
