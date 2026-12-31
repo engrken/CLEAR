@@ -1,3 +1,9 @@
+## 2026-12-31 — CLEAR release validation explicitly runs security source suite
+
+- Confirmed the general acceptance runner auto-discovers only `tests/*.test.mjs`; it does not discover source guards placed under `scripts/ci/`.
+- Added a dedicated `npm run test:security` step to `.github/workflows/clear-github-release-checks.yml` before the standalone acceptance runner. This makes the schema-to-RLS inventory, relation-array, composite-tenant-FK and migration-parity guards part of the deferred GitHub release validation.
+- The workflow edit is committed with `[skip ci]`; no Actions run was triggered. Testing remains deferred until the source work and dependent PR restack are complete.
+
 ## 2026-12-31 — CLEAR security PR chain requires ordered restack from parent
 
 Latest GitHub compare/PR metadata after the RLS matrix commits shows the full dependency chain needs reconciliation before merge:
