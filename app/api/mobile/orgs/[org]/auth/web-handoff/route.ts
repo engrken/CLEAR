@@ -4,7 +4,8 @@ import {
   issueWebHandoff,
   isWebHandoffEnabled,
   OFFICER_WEB_PATHS,
-  requiredTabForOfficerHandoffPath
+  requiredTabForOfficerHandoffPath,
+  WEB_HANDOFF_REQUEST_BODY_LIMIT
 } from '@/lib/mobile/web-handoff-issue';
 
 type Ctx = { params: Promise<{ org: string }> };
@@ -14,7 +15,7 @@ export const POST = handler(async (req, { params }: Ctx) => {
     throw new ApiFailure(503, 'unavailable', 'Secure browser sign-in is not yet enabled.');
   }
 
-  const body = await readJson<{ webPath?: string }>(req);
+  const body = await readJson<{ webPath?: string }>(req, WEB_HANDOFF_REQUEST_BODY_LIMIT);
   const webPath = body.webPath ?? '';
   if (typeof webPath !== 'string' || (webPath !== '' && !OFFICER_WEB_PATHS.has(webPath))) {
     throw new ApiFailure(400, 'invalid', 'Unrecognized secure web module.');
