@@ -1,0 +1,59 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+
+const read = path => readFileSync(new URL("../../" + path, import.meta.url), "utf8");
+
+function readPrismaModels(schema) {
+  const models = [...schema.matchAll(/^model\s+([A-Za-z_][A-Za-z0-9_]*)\s*\{([\s\S]*?)^\}/gm)]
+    .map(([, name, body]) => ({
+      name,
+      hasDirectOrganizationId: /^\s*organizationId\s+[A-Za-z_][A-Za-z0-9_]*\??(?:\s|$)/m.test(body)
+    }));
+  assert.ok(models.length > 0, "Prisma schema must contain model declarations.");
+  assert.equal(new Set(models.map(model => model.name)).size, models.length, "Prisma model names must be unique.");
+  return models;
+}
+
+function parseDocumentedModelNames(block, label) {
+  const names = [...block.matchAll(/`([A-Z][A-Za-z0-9_]*)`/g)].map(([, name]) => name);
+  assert.ok(names.length > 0, label + " must contain an explicit model list.");
+  assert.equal(new Set(names).size, names.length, label + " must not list a model more than once.");
+  return names.sort();
+}
+
+test("Production RLS design classifies every current Prisma model exactly once", () => {
+  const schema = read("prisma/schema.prisma");
+  const design = read("docs/production-rls-and-runtime-role-rollout-2026-12-28.md");
+  const models = readPrismaModels(schema);
+  const direct = models.filter(model => model.hasDirectOrganizationId).map(model => model.name).sort();
+  const nonDirect = models.filter(model => !model.hasDirectOrganizationId).map(model => model.name).sort();
+
+  const directSection = design.match(/source scan found 28 with a direct `organizationId` field:\s*\n\n`([^`]+)`/);
+  assert.ok(directSection, "RLS design must retain the explicit direct-tenant-key model list.");
+  const documentedDirect = parseDocumentedModelNames(directSection[1], "Direct organizationId model list");
+
+  const nonDirectSection = design.match(/The other 11 models[\s\S]*?(?=\n\nFour organization-keyed)/);
+  assert.ok(nonDirectSection, "RLS design must retain the explicit purpose-bound/global model list.");
+  const documentedNonDirect = parseDocumentedModelNames(nonDirectSection[0], "Non-direct organizationId model list");
+
+  assert.equal(models.length, 39, "A schema model addition/removal requires an RLS classification review.");
+  assert.equal(direct.length, 28, "Direct organizationId model count must match the reviewed inventory.");
+  assert.equal(nonDirect.length, 11, "All remaining models must receive a purpose-bound classification.");
+  assert.deepEqual(documentedDirect, direct, "The documented direct-tenant list must exactly match Prisma schema fields.");
+  assert.deepEqual(documentedNonDirect, nonDirect, "Every non-direct model must be explicitly classified in the RLS design.");
+  assert.deepEqual([...documentedDirect, ...documentedNonDirect].sort(), models.map(model => model.name).sort(),
+    "No Prisma model may be omitted from or multiply assigned in the RLS classification.");
+});
+
+test("RLS design explicitly flags organization-keyed models without a normal Organization relation", () => {
+  const schema = read("prisma/schema.prisma");
+  const design = read("docs/production-rls-and-runtime-role-rollout-2026-12-28.md");
+  const models = readPrismaModels(schema);
+  const direct = new Set(models.filter(model => model.hasDirectOrganizationId).map(model => model.name));
+  const relationless = design.match(/Four organization-keyed models[^:]*:\s*`([^`]+)`/);
+  assert.ok(relationless, "The four relationless organization-keyed models must stay explicitly identified.");
+  const names = parseDocumentedModelNames(relationless[1], "Relationless organization-keyed model list");
+  assert.deepEqual(names, ["MobileSession", "MobileWebHandoff", "OfficerPagePresence", "PaymentRequest"].sort());
+  for (const name of names) assert.ok(direct.has(name), name + " must retain its direct organizationId field.");
+});
