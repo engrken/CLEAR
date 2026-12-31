@@ -168,6 +168,46 @@ export async function withTransactionLocalDigitalReceiptQueueContext<
 
 
 /**
+ * Purpose-bound read-only worker capability for backup organization discovery.
+ * The callback is invoked only by the wrapper with a read-only Prisma transaction
+ * and may use the organization delegate's minimal id/subdomain projection.
+ * Production RLS must pair this scope with a dedicated runtime role and
+ * column-limited SELECT grants; a transaction-local marker alone is not trust.
+ */
+export async function withTransactionLocalBackupOrganizationRegistryContext<
+  Tx extends TenantContextTransaction,
+  TResult
+>(
+  runTransaction: TenantContextTransactionRunner<Tx>,
+  operation: (transaction: Tx) => Promise<TResult>
+): Promise<TResult> {
+  const settingName = "app.current_worker_scope";
+  const workerScope = "backup-organization-registry";
+
+  return runTransaction(async transaction => {
+    const configuredRows = await transaction.$queryRawUnsafe<Array<{ worker_scope: string }>>(
+      "SELECT set_config($1, $2, true) AS worker_scope",
+      settingName,
+      workerScope
+    );
+    if (configuredRows[0]?.worker_scope !== workerScope) {
+      throw new Error("PostgreSQL did not confirm the backup organization registry worker scope.");
+    }
+
+    const verificationRows = await transaction.$queryRawUnsafe<Array<{ worker_scope: string | null }>>(
+      "SELECT current_setting($1, true) AS worker_scope",
+      settingName
+    );
+    if (verificationRows[0]?.worker_scope !== workerScope) {
+      throw new Error("PostgreSQL did not retain the backup organization registry worker scope.");
+    }
+
+    return operation(transaction);
+  });
+}
+
+
+/**
  * Global Super Admin control-plane context. This is distinct from tenant and
  * worker contexts: it identifies one verified global principal but does not
  * select or imply membership in any Organization. The application wrapper
