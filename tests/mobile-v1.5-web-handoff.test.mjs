@@ -239,3 +239,28 @@ test('MobileWebHandoff requires explicit enablement on the Production main deplo
   const redeem = source('lib/mobile/web-handoff-redeem.ts');
   assert.match(redeem, /if \(!isWebHandoffEnabled\(\)\) return null/);
 });
+
+test('handoff issuance is serialized and rate-limited per source session with tenant/global audit', () => {
+  const issuer = source('lib/mobile/web-handoff-issue.ts');
+  assert.match(issuer, /HANDOFF_ISSUE_WINDOW_MS = 60_000/);
+  assert.match(issuer, /HANDOFF_ISSUE_WINDOW_LIMIT = 5/);
+  assert.equal((issuer.match(/tx\\.mobileWebHandoff\\.count\\(/g) || []).length, 2);
+  assert.equal((issuer.match(/pg_advisory_xact_lock\\(hashtextextended/g) || []).length, 2);
+  assert.match(issuer, /recentIssueCount >= HANDOFF_ISSUE_WINDOW_LIMIT/);
+  assert.match(issuer, /tx\\.systemLog\\.create/);
+  assert.match(issuer, /tx\\.globalAdminAudit\\.create/);
+  assert.match(issuer, /MOBILE_WEB_HANDOFF_ISSUED/);
+  assert.doesNotMatch(issuer, /details: [^\\n]*MOBILE_WEB_HANDOFF_SECRET/);
+});
+
+test('successful handoff redemption records audit after one-row ticket consumption in the same transaction', () => {
+  const redeem = source('lib/mobile/web-handoff-redeem.ts');
+  const officerConsume = redeem.indexOf('const consumed = await scopedTx.mobileWebHandoff.updateMany');
+  const officerAudit = redeem.indexOf('scopedTx.systemLog.create', officerConsume);
+  const globalConsume = redeem.indexOf('const consumed = await tx.mobileWebHandoff.updateMany');
+  const globalAudit = redeem.indexOf('tx.globalAdminAudit.create', globalConsume);
+  assert.ok(officerConsume >= 0 && officerAudit > officerConsume);
+  assert.ok(globalConsume >= 0 && globalAudit > globalConsume);
+  assert.match(redeem, /MOBILE_WEB_HANDOFF_REDEEMED/);
+  assert.match(redeem, /consumed\\.count !== 1/);
+});
