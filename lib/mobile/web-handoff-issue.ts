@@ -1,9 +1,12 @@
 import 'server-only';
+import { ApiFailure } from '@/lib/mobile/http';
 import { withMobileOfficerContextTransaction, type MobileOfficerContext } from '@/lib/mobile/session';
 import { withGlobalAdminContextTransaction, type GlobalAdminTransactionPrincipal } from '@/lib/tenant-context';
 import { createWebHandoffTicket } from '@/lib/mobile/web-handoff-ticket.mjs';
 
 const WEB_ORIGIN = 'https://clearsys.vercel.app';
+const HANDOFF_ISSUE_WINDOW_MS = 60_000;
+const HANDOFF_ISSUE_WINDOW_LIMIT = 5;
 export const GLOBAL_WEB_PATHS = new Set(['/dashboard/provisions', '/dashboard/provisions/maintenance']);
 
 export const OFFICER_WEB_PATHS = new Set([
@@ -99,6 +102,18 @@ export async function issueWebHandoff(input: OfficerHandoffInput | GlobalHandoff
         'SELECT pg_advisory_xact_lock(hashtextextended($1, 0))',
         'web-handoff:officer:' + context.session.id
       );
+      const recentIssueCount = await tx.mobileWebHandoff.count({
+        where: {
+          principalType: 'officer',
+          principalId: context.officer.id,
+          organizationId: context.org.id,
+          mobileSessionId: context.session.id,
+          createdAt: { gt: new Date(now.getTime() - HANDOFF_ISSUE_WINDOW_MS) }
+        }
+      });
+      if (recentIssueCount >= HANDOFF_ISSUE_WINDOW_LIMIT) {
+        throw new ApiFailure(429, 'rate_limited', 'Secure browser sign-in requests are temporarily limited. Try again shortly.');
+      }
       const currentSession = await tx.mobileSession.findFirst({
         where: {
           id: context.session.id,
@@ -122,7 +137,7 @@ export async function issueWebHandoff(input: OfficerHandoffInput | GlobalHandoff
         },
         data: { revokedAt: now }
       });
-      await tx.mobileWebHandoff.create({
+      const created = await tx.mobileWebHandoff.create({
         data: {
           ticketHash,
           expiresAt,
@@ -131,6 +146,14 @@ export async function issueWebHandoff(input: OfficerHandoffInput | GlobalHandoff
           organizationId: context.org.id,
           mobileSessionId: context.session.id,
           destination
+        }
+      });
+      await tx.systemLog.create({
+        data: {
+          organizationId: context.org.id,
+          user: context.officer.email,
+          action: 'MOBILE_WEB_HANDOFF_ISSUED',
+          details: `ticketId=${created.id}; mobileSessionId=${context.session.id}; destination=${destination}`
         }
       });
     });
@@ -148,6 +171,18 @@ export async function issueWebHandoff(input: OfficerHandoffInput | GlobalHandoff
         'SELECT pg_advisory_xact_lock(hashtextextended($1, 0))',
         'web-handoff:global:' + input.sessionId
       );
+      const recentIssueCount = await tx.mobileWebHandoff.count({
+        where: {
+          principalType: 'global',
+          principalId: input.principal.id,
+          organizationId: null,
+          mobileSessionId: input.sessionId,
+          createdAt: { gt: new Date(now.getTime() - HANDOFF_ISSUE_WINDOW_MS) }
+        }
+      });
+      if (recentIssueCount >= HANDOFF_ISSUE_WINDOW_LIMIT) {
+        throw new ApiFailure(429, 'rate_limited', 'Secure browser sign-in requests are temporarily limited. Try again shortly.');
+      }
       const lockedSession = await tx.$queryRaw<Array<{ id: string }>>`
         SELECT "id"
         FROM "GlobalMobileSession"
@@ -185,7 +220,7 @@ export async function issueWebHandoff(input: OfficerHandoffInput | GlobalHandoff
         },
         data: { revokedAt: now }
       });
-      await tx.mobileWebHandoff.create({
+      const created = await tx.mobileWebHandoff.create({
         data: {
           ticketHash,
           expiresAt,
@@ -194,6 +229,14 @@ export async function issueWebHandoff(input: OfficerHandoffInput | GlobalHandoff
           organizationId: null,
           mobileSessionId: input.sessionId,
           destination: input.destination
+        }
+      });
+      await tx.globalAdminAudit.create({
+        data: {
+          actorEmail: input.principal.email,
+          targetEmail: input.principal.email,
+          action: 'MOBILE_WEB_HANDOFF_ISSUED',
+          details: `ticketId=${created.id}; globalMobileSessionId=${input.sessionId}; destination=${input.destination}`
         }
       });
     });
