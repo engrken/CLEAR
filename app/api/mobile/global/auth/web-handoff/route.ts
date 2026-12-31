@@ -3,10 +3,10 @@ import { requireGlobalMobileAdmin } from '@/lib/mobile/global-session';
 import { GLOBAL_WEB_PATHS, issueWebHandoff, isWebHandoffEnabled, WEB_HANDOFF_REQUEST_BODY_LIMIT } from '@/lib/mobile/web-handoff-issue';
 
 export const POST = handler(async (req) => {
-  const { identity, session } = await requireGlobalMobileAdmin(req);
   if (!isWebHandoffEnabled()) {
     throw new ApiFailure(503, 'unavailable', 'Secure browser sign-in is not yet enabled.');
   }
+  const { identity, session } = await requireGlobalMobileAdmin(req);
 
   const body = await readJson<{ destination?: string }>(req, WEB_HANDOFF_REQUEST_BODY_LIMIT);
   const destination = body.destination ?? '/dashboard/provisions';
