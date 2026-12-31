@@ -1,3 +1,9 @@
+## 2026-12-31 — CLEAR RLS model-inventory regression deduplicated
+
+- Removed duplicated model-count/classification assertions from the special-relation test; the dedicated table-level test remains the single authoritative check for all 39 Prisma models and exact matrix coverage.
+- Kept focused assertions for the three direct-tenant models without an ordinary Organization relation and for MobileSession's Organization plus composite TenantUser relationships.
+- This is a test-source cleanup only. No tests, lint, typecheck, build, workflow, database/Neon, secret, deployment or merge was run.
+
 ## 2026-12-31 — CLEAR RLS inventory regression cleanup
 
 - Removed the obsolete model-name parser helper after consolidating the classification check into direct table-row parsing.
