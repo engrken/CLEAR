@@ -100,6 +100,8 @@ The current Prisma schema declares eight relations from one organization-keyed m
 | `PenaltySettlementEvent` | `Penalty` | `organizationId, penaltyRecordId` | `organizationId, id` |
 | `PenaltySettlementEvent` | `Collection` | `organizationId, receiptId` | `organizationId, id` |
 
+The corresponding checked-in migration is `prisma/migrations/20261223000100_tenant_composite_foreign_keys/migration.sql`. Its source performs organization-mismatch preflight queries before dropping the previous single-column constraints and adding the eight composite constraints listed above. A source regression now checks those exact old/new constraint names and key columns plus the preflight-before-DDL order. This is migration-file parity evidence only; the deployed database catalog still requires separate read-only verification.
+
 A source regression now requires the exact local/parent organization key and verifies that the parent declares the matching composite unique selector. The eight-relation count is pinned so new or removed organization-owned parent relationships trigger a deliberate policy/ownership review.
 
 This proves only the current Prisma schema declaration. It does not confirm that every historical SQL migration created the physical FK correctly, that Production constraints have not drifted, or that raw SQL bypasses the relation. A read-only migration/catalog comparison is still required before RLS rollout.
