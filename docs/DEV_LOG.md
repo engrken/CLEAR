@@ -1,3 +1,11 @@
+## 2026-12-31 — CLEAR security PR chain restacked in dependency order
+
+- Restacked PR #231 onto the latest cross-tenant regression parent using a two-parent merge commit `c58a41ada6bd5b4f31ccf43a418f7ceed1fa5106`. Its parents preserve the prior RLS branch head `d47e3bb3287a857396a48b66a68e6f05200feb9a` and incorporate the advanced cross-tenant parent `cdcae4c390affa8c40f6da05fd79587d9ea993a4`.
+- Restacked PR #232 onto the corrected #231 head with merge commit `48764316b39d7e5cdde159fb41afecbccb0f7bc7`; all 13 receipt/void patch files applied to the RLS tree without an unresolved hunk.
+- Restacked PR #233 onto the corrected #232 head with merge commit `a5578fb32a5b18d6855063737bc670d144840b08`; all 13 handoff patch files applied to the receipt/void tree without an unresolved hunk.
+- Final GitHub metadata: #231, #232 and #233 are all still Draft and all report `mergeable=true`. The dependency compares are #231 ahead 95 / behind 0, #232 ahead 37 / behind 0, and #233 ahead 40 / behind 0.
+- No PR was merged, marked ready, retargeted or closed. No database/Neon operation, migration, environment/secret change, Vercel deployment or paid resource was used. Runtime validation remains deferred.
+
 
 ## 2026-12-31 — RLS matrix regression scopes model rows to the two classification tables
 
