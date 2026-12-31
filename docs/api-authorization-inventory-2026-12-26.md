@@ -373,3 +373,10 @@ Reviewed `POST /api/mobile/orgs/[org]/payments` against the shared financial pos
 - Added a source-contract regression requiring both preflight and final posting to use the transaction client, exact `tab-payment` authority and no root-Prisma escape.
 
 The preflight and posting transactions are intentionally separate: the former resolves server-side UI/accounting details, while the latter independently reloads and validates the authoritative student, fee, balance, funds and officer state before committing. This is not a live database proof; the test has not been run. RLS/restricted runtime-role enforcement, a trusted context issuer and two-organization negative testing remain release gates. No Production database, role/grant, migration, payment, workflow, build, deployment or paid service was used or changed.
+
+
+## Public remittance roster lookup now shares the tenant transaction (2026-12-29)
+
+The public online-remittance submission path now resolves the submitted student identifier through the supplied Prisma transaction client, selecting only the internal ID, student number and full name. That lookup, term/fee checks, duplicate-reference check, pending-remittance insert and audit write execute inside the same serializable \`withFinancialTransaction\` operation. The helper installs the transaction-local organization context first and revalidates the active Organization on that same transaction under the narrow \`public\` authority. A roster mismatch is rejected before a remittance row is created.
+
+This closes the earlier pre-transaction roster-read gap and removes the time-of-check/time-of-use window between student existence validation and proof insertion. The source-contract regression asserts transaction ordering, the absence of a root Prisma Student lookup, and the public tenant-context marker. The code and regression are on the draft cross-tenant branch; no test has been run and no Production database change has been made.
