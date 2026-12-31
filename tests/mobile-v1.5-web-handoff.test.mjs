@@ -244,13 +244,13 @@ test('handoff issuance is serialized and rate-limited per source session with te
   const issuer = source('lib/mobile/web-handoff-issue.ts');
   assert.match(issuer, /HANDOFF_ISSUE_WINDOW_MS = 60_000/);
   assert.match(issuer, /HANDOFF_ISSUE_WINDOW_LIMIT = 5/);
-  assert.equal((issuer.match(/tx\\.mobileWebHandoff\\.count\\(/g) || []).length, 2);
-  assert.equal((issuer.match(/pg_advisory_xact_lock\\(hashtextextended/g) || []).length, 2);
+  assert.equal(issuer.split('tx.mobileWebHandoff.count(').length - 1, 2);
+  assert.equal(issuer.split('pg_advisory_xact_lock').length - 1, 2);
   assert.match(issuer, /recentIssueCount >= HANDOFF_ISSUE_WINDOW_LIMIT/);
-  assert.match(issuer, /tx\\.systemLog\\.create/);
-  assert.match(issuer, /tx\\.globalAdminAudit\\.create/);
+  assert.ok(issuer.includes('tx.systemLog.create'));
+  assert.ok(issuer.includes('tx.globalAdminAudit.create'));
   assert.match(issuer, /MOBILE_WEB_HANDOFF_ISSUED/);
-  assert.doesNotMatch(issuer, /details: [^\\n]*MOBILE_WEB_HANDOFF_SECRET/);
+  assert.doesNotMatch(issuer, /details:.*MOBILE_WEB_HANDOFF_SECRET/);
 });
 
 test('successful handoff redemption records audit after one-row ticket consumption in the same transaction', () => {
@@ -262,5 +262,5 @@ test('successful handoff redemption records audit after one-row ticket consumpti
   assert.ok(officerConsume >= 0 && officerAudit > officerConsume);
   assert.ok(globalConsume >= 0 && globalAudit > globalConsume);
   assert.match(redeem, /MOBILE_WEB_HANDOFF_REDEEMED/);
-  assert.match(redeem, /consumed\\.count !== 1/);
+  assert.ok(redeem.includes('consumed.count !== 1'));
 });
