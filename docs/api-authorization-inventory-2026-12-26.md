@@ -416,3 +416,10 @@ These assertions guard the intended no-network-I/O-inside-retried/locked-transac
 ## 2026-12-31 follow-up — manual backup export audit integrity
 
 The authenticated manual `GET /api/backup` path no longer suppresses an `EXPORT_DATABASE_BACKUP` SystemLog persistence error. The audit insert now remains inside the authorized `withFinancialContextTransaction` snapshot transaction; a failure aborts the transaction and prevents the encrypted backup response from being constructed. The actor is the verified session email, without a generic system-admin fallback. A source-contract regression was added to `tests/financial-integrity-source.test.mjs`; it has not been run. This improves application audit fail-closed behavior but does not provide an independent immutable archive or Production RLS/role enforcement.
+
+
+## Public remittance roster lookup now shares the tenant transaction (2026-12-29)
+
+The public online-remittance submission path now resolves the submitted student identifier through the supplied Prisma transaction client, selecting only the internal ID, student number and full name. That lookup, term/fee checks, duplicate-reference check, pending-remittance insert and audit write execute inside the same serializable \`withFinancialTransaction\` operation. The helper installs the transaction-local organization context first and revalidates the active Organization on that same transaction under the narrow \`public\` authority. A roster mismatch is rejected before a remittance row is created.
+
+This closes the earlier pre-transaction roster-read gap and removes the time-of-check/time-of-use window between student existence validation and proof insertion. The source-contract regression asserts transaction ordering, the absence of a root Prisma Student lookup, and the public tenant-context marker. The code and regression are on the draft cross-tenant branch; no test has been run and no Production database change has been made.

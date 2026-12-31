@@ -1,3 +1,4 @@
+
 # CLEAR Global Admin audit archival and role-separation design
 
 **Date:** 2026-12-29  
