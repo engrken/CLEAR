@@ -5,6 +5,7 @@ import { withGlobalAdminContextTransaction, type GlobalAdminTransactionPrincipal
 import { createWebHandoffTicket } from '@/lib/mobile/web-handoff-ticket.mjs';
 
 const WEB_ORIGIN = 'https://clearsys.vercel.app';
+export const WEB_HANDOFF_REQUEST_BODY_LIMIT = 4 * 1024;
 const HANDOFF_ISSUE_WINDOW_MS = 60_000;
 const HANDOFF_ISSUE_WINDOW_LIMIT = 5;
 export const GLOBAL_WEB_PATHS = new Set(['/dashboard/provisions', '/dashboard/provisions/maintenance']);
