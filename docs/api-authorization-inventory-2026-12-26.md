@@ -416,3 +416,14 @@ These assertions guard the intended no-network-I/O-inside-retried/locked-transac
 ## 2026-12-31 follow-up — manual backup export audit integrity
 
 The authenticated manual `GET /api/backup` path no longer suppresses an `EXPORT_DATABASE_BACKUP` SystemLog persistence error. The audit insert now remains inside the authorized `withFinancialContextTransaction` snapshot transaction; a failure aborts the transaction and prevents the encrypted backup response from being constructed. The actor is the verified session email, without a generic system-admin fallback. A source-contract regression was added to `tests/financial-integrity-source.test.mjs`; it has not been run. This improves application audit fail-closed behavior but does not provide an independent immutable archive or Production RLS/role enforcement.
+
+## 2026-12-31 — MobileWebHandoff principal and session transaction boundary
+
+The Draft follow-up stacked on PR #232 now replaces the prior unqualified handoff issue/redeem flow:
+
+- Officer issuance maps each fixed destination to its exact `tab-*` permission, revalidates the source `MobileSession`, `TenantUser` and `Organization` under the same organization transaction, and serializes concurrent ticket issue for one session.
+- Global issuance and redemption keep the current Global Super Admin principal/session version and exact `GlobalMobileSession` inside one locked global-principal transaction.
+- Redemption performs its minimal ticket-hash bootstrap lookup first, then re-reads and consumes the exact ticket using a conditional one-row update in the matching officer or global transaction. A ticket cannot be consumed twice; expired, revoked, wrong-tenant, wrong-destination and stale-session cases fail closed.
+- Officer permission is checked again at redemption time, so a previously issued ticket cannot bypass a later tab-permission change.
+- The only root-Prisma reads retained by the handoff service are documented credential-bootstrap lookups. RLS rollout must explicitly restrict them to exact token-hash/session identity rows; they are not a general session/ticket read surface.
+- Static source contracts and a release-check step are added but remain unexecuted. These changes do not enable Production RLS, change database roles/grants, or certify the browser cookie exchange or Android device flow. The feature remains held pending consolidated CI and manual acceptance.
