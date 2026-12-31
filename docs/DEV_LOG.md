@@ -1,3 +1,13 @@
+## 2026-12-31 — CLEAR security PR chain requires ordered restack from parent
+
+Latest GitHub compare/PR metadata after the RLS matrix commits shows the full dependency chain needs reconciliation before merge:
+
+- PR #231 (`security/clear-rls-audit-ops-design-20261228`) is 89 commits ahead and 2 commits behind its cross-tenant regression parent. GitHub reports `mergeable_state=dirty`; overlapping files include `lib/tenant-context.ts`, `lib/tenant-context-core.ts`, `package.json`, security tests, authorization/RLS docs and `DEV_LOG.md`.
+- PR #232 (`security/clear-receipt-delivery-void-locks-20261230`) is 35 commits ahead and 21 commits behind the latest #231 head. GitHub reports `mergeable_state=dirty`; overlap includes tenant-context helpers, financial tests, receipt actions and docs.
+- PR #233 (`security/clear-handoff-current-stack-20261231`) is 38 commits ahead and 0 behind its currently recorded #232 base, but that base is the older #232 head and does not include the latest #231 changes.
+
+Do not merge or independently retarget these PRs. Restack in order from the cross-tenant parent through #231, #232, then #233, resolving shared helper/test/doc changes together and preserving all security behavior. No force update, Git ref rewrite, merge, test/Actions run, deployment, database access or migration was performed.
+
 ## 2026-12-31 — CLEAR composite tenant FK migration parity guard
 
 - Compared the eight composite tenant relations in Prisma schema with `prisma/migrations/20261223000100_tenant_composite_foreign_keys/migration.sql`.
