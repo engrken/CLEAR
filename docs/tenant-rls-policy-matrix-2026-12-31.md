@@ -76,3 +76,11 @@ For the 28 direct-key models, the initial candidate row predicate is exact organ
 ## 5. Deliberately unresolved
 
 This matrix does not yet prove every model's actual relationship graph, every raw SQL caller, every implicit join table, or the Production database's effective role/privilege posture. It does not generate RLS DDL. Those are required review items, not assumed-safe omissions. Keep Production RLS disabled until the trusted-context design, full route/action/job inventory, least-privilege grants and restricted-role tests are complete.
+
+## 6. Prisma relation-array and hidden join-table inventory
+
+The current Prisma schema contains 34 relation-array navigation fields. Each has an opposite scalar relation field on its target model; the schema scan found **zero implicit many-to-many array-to-array relation pairs**. Therefore this snapshot does not describe any Prisma-generated implicit many-to-many join tables that would need a separate per-join-table policy in addition to the model matrix.
+
+A source regression now pins the 34 relation-array count, requires an explicit opposite field, and fails if a future schema change adds an implicit many-to-many pair without a reviewed physical join-table policy.
+
+This is only a Prisma-schema conclusion. It does not prove that the deployed database has no legacy, manually created, raw-SQL-managed, migration-only or otherwise unmodeled join tables. A read-only physical catalog inventory remains a required separate release gate; no Production database was accessed for this pass.
