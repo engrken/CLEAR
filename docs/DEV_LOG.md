@@ -1,3 +1,10 @@
+## 2026-12-31 — CLEAR Prisma relation-array inventory guards hidden join tables
+
+- Extended the schema-to-RLS guard to enumerate all current Prisma relation-array navigation fields and require their opposite scalar relation declaration.
+- The current schema snapshot has 34 relation-array fields and no implicit many-to-many array-to-array pairs. The regression now fails if a future Prisma schema change introduces a hidden implicit join table without a separate policy review.
+- Documented the finding and its boundary in the table-level RLS policy matrix. This does not rule out legacy/manual/migration-only physical join tables; a read-only database catalog inventory remains outstanding and was not performed.
+- No tests/build/Actions, database/Neon operation, migration, role/grant change, secret access, deployment or merge was performed.
+
 ## 2026-12-31 — CLEAR downstream security PR restack required
 
 - After advancing PR #231 with the RLS inventory/matrix commits, compared its current branch against dependent PR #232. The comparison reports #232 as 35 commits ahead and 9 commits behind the current #231 branch, with overlapping changes to the tenant-context helpers, RLS design, authorization inventory, incident runbook, DEV_LOG and security tests. GitHub currently reports PR #232 as `mergeable_state=dirty`.
