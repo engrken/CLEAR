@@ -116,6 +116,14 @@ export async function redeemWebHandoff(ticket: string) {
             data: { consumedAt: new Date() }
           });
           if (consumed.count !== 1) return null;
+          await scopedTx.systemLog.create({
+            data: {
+              organizationId: organization.id,
+              user: user.email,
+              action: 'MOBILE_WEB_HANDOFF_REDEEMED',
+              details: `ticketId=${bootstrap.id}; mobileSessionId=${bootstrap.mobileSessionId}; destination=${bootstrap.destination}`
+            }
+          });
 
           return {
             id: user.id,
@@ -250,6 +258,15 @@ export async function redeemWebHandoff(ticket: string) {
           version: admin.sessionVersion
         };
       }
+
+      await tx.globalAdminAudit.create({
+        data: {
+          actorEmail: identity.email,
+          targetEmail: identity.email,
+          action: 'MOBILE_WEB_HANDOFF_REDEEMED',
+          details: `ticketId=${bootstrap.id}; globalMobileSessionId=${bootstrap.mobileSessionId}; destination=${bootstrap.destination}`
+        }
+      });
 
       return {
         id: identity.id,
