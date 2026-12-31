@@ -100,3 +100,13 @@ The web production build and database-backed CI workflows now target Node 24, ma
 - Vercel project metadata reports Node.js 24.x. CLEAR vercel.json declares regions: [sin1], overriding the project dashboard iad1 default for matching functions; verify actual function regions from a READY release rather than this source setting alone.
 - A backup/restore, object-storage, signing-key recovery and application rollback drill has not been completed. Treat recovery readiness as unproven until a synthetic restore rehearsal and reconciliation are recorded.
 - No Production database/Neon operation, RLS activation, role/grant change, secret mutation, deployment, test, build, GitHub Actions, CircleCI or EAS workflow was performed for this update.
+
+
+## 2026-12-31 — current security-stack and validation status
+
+- The current source-only security stack is CLEAR PR #231 (RLS/audit design), followed by #232 (receipt delivery/void locking) and #233 (principal-bound MobileWebHandoff). All remain Draft; no PR has been merged or deployed.
+- PR #231 now contains the consolidated RLS inventory parser correction. PR #232 is still based on an earlier #231 head and GitHub reports it non-mergeable; PR #233 is based on an older #232 head. Restack #232 and then #233 in dependency order before release review. Do not independently retarget or merge either child PR.
+- Earlier automatic pull-request workflows ran during the original CLEAR restack and exposed source-contract failures. The affected source assertions and workflow pinning were corrected on #231; no subsequent consolidated validation has been run. Do not interpret the corrections as passing test evidence.
+- The 39-model RLS matrix remains design-only. No Production RLS policies, FORCE RLS settings, runtime/migration/audit role grants, or independent immutable archive have been deployed or provisioned.
+- A synthetic end-to-end restore/reconciliation rehearsal, object-storage restore, signing-key recovery and application rollback remain outstanding. Recovery readiness is still unproven.
+- No live Neon operation, Production query, migration, secret/environment change, deployment, workflow dispatch or rerun was performed for this checkpoint.
