@@ -20,7 +20,7 @@ export default function Footer({ buildId = '' }: { buildId?: string }) {
   return (
     <footer className="app-footer py-3 text-center border-top border-secondary mt-auto">
       <div className="text-light small fw-semibold">
-        &copy; 2026 <b>C</b>entralized <b>L</b>iquidation of <b>E</b>xpenses & <b>A</b>udit <b>R</b>ecords   |  <Link href="/updates" className="text-light text-decoration-none" title="View CLEAR release notes">v{packageJson.version}{buildId ? ` · build ${buildId}` : ''}</Link>
+        &copy; 2027 <b>C</b>entralized <b>L</b>iquidation of <b>E</b>xpenses & <b>A</b>udit <b>R</b>ecords   |  <Link href="/updates" className="text-light text-decoration-none" title="View CLEAR release notes">v{packageJson.version}{buildId ? ` · build ${buildId}` : ''}</Link>
       </div>
       <div className="text-accent small" style={{ fontSize: '0.75rem' }}>
         All rights reserved • Designed & Developed by <a href="https://www.facebook.com/engrkenmark" target="_blank" rel="noopener noreferrer" className="clear-footer-link text-info text-decoration-none">Engr. Bulquerin</a>
