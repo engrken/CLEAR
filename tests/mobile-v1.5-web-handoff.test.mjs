@@ -320,3 +320,15 @@ test('disabled Global Admin handoff exits before authentication and body parsing
   const body = route.indexOf('readJson<');
   assert.ok(gate >= 0 && auth > gate && body > gate);
 });
+
+
+test('browser redemption allowlist stays in parity with server-issued officer module destinations', () => {
+  const issuer = source('lib/mobile/web-handoff-issue.ts');
+  const page = source('app/auth/mobile-handoff/page.tsx');
+  const serverBlock = issuer.match(/export const OFFICER_WEB_PATHS = new Set\\(\\[([\\s\\S]*?)\\]\\);/);
+  const browserBlock = page.match(/const ALLOWED_WEB_MODULE_PATHS = new Set\\(\\[([\\s\\S]*?)\\]\\);/);
+  assert.ok(serverBlock, 'server officer module allowlist must be discoverable');
+  assert.ok(browserBlock, 'browser officer module allowlist must be discoverable');
+  const parsePaths = (block) => [...block[1].matchAll(/['"]([^'"]+)['"]/g)].map(match => match[1]).sort();
+  assert.deepEqual(parsePaths(browserBlock), parsePaths(serverBlock));
+});
