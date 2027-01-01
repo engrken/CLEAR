@@ -74,11 +74,12 @@ test('mobile finance transaction revalidates session, officer, organization and 
   assert.match(transaction, /withMobileOfficerContextInTransaction\(transaction, context, requiredTabs, operation\)/);
   assert.match(transaction, /FOR SHARE OF session_row, officer_row, organization_row/);
   assert.match(transaction, /session_row\."revokedAt" IS NULL/);
-  assert.match(transaction, /officer_row\."status" = 'Active'/);
+  assert.match(transaction, /officer_row\."status" = \$4/);
+  assert.match(transaction, /context\.org\.id,\s*'Active'/);
   assert.match(transaction, /current\.organizationSubdomain !== context\.org\.subdomain/);
   assert.match(transaction, /current\.organizationActiveAy !== context\.org\.activeAy/);
   assert.match(transaction, /required\.some\(tab => hasTabAccess\(current\.officerRole, current\.allowedTabs, tab\)\)/);
-  assert.match(transaction, /return operation\(transaction\)/);
+  assert.match(transaction, /return operation\(contextualTransaction\)/);
 });
 
 test('mobile officer authorization can reuse the active tenant transaction for handoff redemption', () => {
