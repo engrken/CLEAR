@@ -111,3 +111,15 @@ This proves only the current Prisma schema declaration. It does not confirm that
 The scheduled encrypted backup trigger authenticates its fixed CRON_SECRET before requesting a minimal organization registry projection. The current source uses listOrganizationsForBackupWorker(), which opens a dedicated transaction, sets the fixed backup-organization-registry worker marker, and starts the transaction in read-only mode. Its exposed callback type contains only $queryRawUnsafe and Organization.findMany; the shipped lookup selects only Organization.id and Organization.subdomain, ordered by ID. Each organization is then reloaded and exported in its own ordinary organization-context transaction. Provider upload and delivery work remain outside the tenant database transaction.
 
 The transaction-local marker is not a cryptographic identity and is not sufficient by itself against arbitrary SQL running under shared credentials. Before production RLS, define a dedicated backup worker DB role with explicit read-only access to only the required organization registry columns, no tenant business-table enumeration privileges, and no policy bypass/ownership capability. Verify the real runtime role and effective grants using read-only catalog inspection; do not infer deployed role posture from this source helper. Backup key, Blob access and retention remain separate provider-side controls and are not modified by this source change.
+
+## 2027-01-01 — Live Neon runtime-role posture verification
+
+Read-only catalog inspection of the active Neon default branch (`neondb`) confirmed:
+
+- 39 public tables; **0 tables with RLS enabled**; **0 public RLS policies**.
+- The login role `clear_runtime` exists and is neither superuser nor BYPASSRLS, and cannot create databases or roles.
+- Effective role-grant inspection reports SELECT on 38 public tables and INSERT/UPDATE/DELETE on 38 public tables.
+- A read-only query executed as `clear_runtime` confirmed access to representative organization, student, audit and collection tables.
+- The latest applied Prisma migration recorded in the database is `20261223000100_tenant_composite_foreign_keys`.
+
+This confirms that tenant isolation still depends on application authorization and transaction-bound query discipline. The runtime role is not a superuser, but its broad table grants are not a least-privilege RLS rollout. No policy, grant, role, migration, row data, or Production configuration was changed. The RLS trust model must be completed before enabling policies: a caller able to execute arbitrary SQL as the shared runtime role can set a custom GUC, so GUC-only policies are not a defense against a compromised SQL execution path.
