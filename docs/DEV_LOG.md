@@ -270,3 +270,9 @@ No tests, lint, type-check, build, workflow, CircleCI, Neon/Production database 
 - Added a source regression that checks the two root Prisma bootstrap lookups return only the minimum ticket/session identity metadata needed to select the correct principal transaction.
 - The ticket-hash lookup is explicitly non-consuming; ticket status, source officer session, tenant membership, current tab permission, and one-row consumption are revalidated inside the officer transaction. Global session and ticket are revalidated under the global-principal transaction before consumption.
 - The test also guards against accidentally adding bearer/token/secret fields to bootstrap projections. Validation remains deferred; this is a source contract, not proof of RLS enforcement.
+
+## 2027-01-01 — CLEAR MobileWebHandoff browser module allowlist parity
+
+- Corrected the browser exchange page allowlist to include the server-approved `/arrears-reconciliation` and `/cashier-remittance` destinations. These modules were already permitted by the issuance route and mapped to their required tabs, but the browser page previously fell back to the department landing page.
+- Added a source regression that compares the browser destination allowlist with the server issuance allowlist, preventing future path drift.
+- Source-only change on the existing MobileWebHandoff Draft PR. No tests/workflows, database, mobile build, merge or deployment was run.
