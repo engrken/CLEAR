@@ -276,3 +276,9 @@ No tests, lint, type-check, build, workflow, CircleCI, Neon/Production database 
 - Corrected the browser exchange page allowlist to include the server-approved `/arrears-reconciliation` and `/cashier-remittance` destinations. These modules were already permitted by the issuance route and mapped to their required tabs, but the browser page previously fell back to the department landing page.
 - Added a source regression that compares the browser destination allowlist with the server issuance allowlist, preventing future path drift.
 - Source-only change on the existing MobileWebHandoff Draft PR. No tests/workflows, database, mobile build, merge or deployment was run.
+
+
+## 2027-01-01 — MobileWebHandoff allowlist regression syntax correction
+
+- Corrected the JavaScript regular-expression escaping in the new server/browser allowlist parity test.
+- Executed a local Node assertion confirming both regexes parse and match the two source declaration shapes. The full CLEAR test suite and CI remain pending for the consolidated validation pass.
