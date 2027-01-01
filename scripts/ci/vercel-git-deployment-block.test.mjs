@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync, readdirSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync } from "node:fs";
 import path from "node:path";
 
 const root = path.resolve(import.meta.dirname, "../..");
@@ -23,7 +23,11 @@ test("repository CI does not bypass the Vercel Git deployment block", () => {
   const workflowFiles = readdirSync(workflowDirectory, { withFileTypes: true })
     .filter(entry => entry.isFile() && /\.(?:yml|yaml)$/i.test(entry.name))
     .map(entry => readFileSync(path.join(workflowDirectory, entry.name), "utf8"));
-  const circleCi = read(".circleci/config.yml");
+  const circleCiPath = path.join(root, ".circleci", "config.yml");
+  // .circleci/ is intentionally excluded from the Vercel deployment payload.
+  const circleCi = existsSync(circleCiPath)
+    ? readFileSync(circleCiPath, "utf8")
+    : "";
   const automation = [...workflowFiles, circleCi].join("\n");
 
   assert.doesNotMatch(
