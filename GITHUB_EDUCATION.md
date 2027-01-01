@@ -13,7 +13,7 @@ npm ci --no-audit --no-fund
 npm run dev
 ```
 
-Available checks: npm run test:time, npm run test:finance and npm run lint. Read .circleci/config.yml for isolated integration checks. The root install generates Prisma Client but does not migrate a database. Mobile dependencies are installed separately in mobile/.
+Available checks are documented in package.json and the repository's GitHub Actions workflows. Integration checks use explicitly isolated, disposable PostgreSQL services. The root install generates Prisma Client but does not migrate a database. Mobile dependencies are installed separately in mobile/.
 
 Forwarded ports must remain private. Configure only development credentials through Codespaces secrets or an ignored local environment file. Keep production credentials out of the Codespace. This setup has been structurally reviewed; an actual container launch and application runtime check are still pending.
 

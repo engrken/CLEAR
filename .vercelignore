@@ -1,11 +1,10 @@
 # CLEAR web-only deployment payload. Keep prisma/, app/, lib/, public/,
 # Next.js config, package manifests and any runtime/server imports intact.
-# Android remains built by its separate Expo/CircleCI pipeline.
+# Android remains a separate, manually approved Expo release.
 /mobile/
 /docs/
 /tests/
 /.github/
-/.circleci/
 /.clear-placeholder-backup/
 /*.xlsx
 /*.zip

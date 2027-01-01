@@ -1,9 +1,9 @@
 name: CLEAR Android v1.6.0 Google Play Internal Testing release
 run_name: CLEAR Android v1.6.0 Internal release
 
-# CircleCI dispatches this workflow only after the exact main tag has passed
-# web, mobile, financial-security and student-auth-security gates and an
-# EAS remote-version check against the last confirmed Play version floor.
+# Manual-only release workflow. Keep unavailable during the current security
+# development cycle. Re-enable only after consolidated GitHub Actions validation
+# and a separately approved release handoff; never trigger on push or tag.
 on:
   workflow_dispatch:
     inputs:

@@ -21,7 +21,7 @@ Recommended sequence:
 6. Disable immediately by removing `CLEAR_AI_ENABLED` or setting it to `false`, followed by a deployment/rollout of that config, if any issue occurs. Only move to `all-paid` when security, billing and user feedback are accepted.
 
 ## CI
-The existing GitHub Actions `clear-web` job runs schema migration rehearsal, Next.js build, source regression, AI policy guard tests, Manila timezone tests and lint baseline on disposable PostgreSQL. Existing independent security/financial checks remain required. CircleCI must not be treated as the release gate. GitHub tests **do not** prove end-to-end Gemini connectivity.
+The existing GitHub Actions `clear-web` job runs schema migration rehearsal, Next.js build, source regression, AI policy guard tests, Manila timezone tests and lint baseline on disposable PostgreSQL. Existing independent security/financial checks remain required. CircleCI is retired and must not be used; GitHub Actions is the only repository CI provider. GitHub tests **do not** prove end-to-end Gemini connectivity.
 
 ## Must pass before live AI activation
 - All required GitHub Actions and Vercel Production build checks for the intended commit.

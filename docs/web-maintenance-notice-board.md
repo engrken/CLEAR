@@ -24,7 +24,7 @@
 - Global Administrator forms support draft creation, publish, reschedule and cancel, with append-only audit events.
 
 ## QA required before production
-1. All CircleCI web, mobile, financial-security checks green including existing cutover/proxy tests; Vercel preview READY.
+1. After all requested updates finish, consolidated GitHub Actions web, mobile and financial-security checks must pass, including existing cutover/proxy tests. CircleCI is retired.
 2. Isolated local PostgreSQL migration deploy/status/schema diff and protected HTTP tests for NORMAL, tenant READ_ONLY, global FULL, precedence, expiry, OTP recovery, notice scoping and no financial writes.
 3. Authenticated manual operator UAT on protected Preview: verify denial for tenant officers, non-admins and forged action requests, exact PHT expiry, public notice privacy, and successful FULL→NORMAL recovery.
 4. Measure P2 performance regression from request-level maintenance lookup across warm/cold paths and improve if p95 degrades.

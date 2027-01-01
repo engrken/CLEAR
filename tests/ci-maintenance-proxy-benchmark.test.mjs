@@ -11,7 +11,7 @@ if (process.env.CI !== 'true' ||
     process.env.CLEAR_CI_FINANCE_TEST_ENABLED !== '1' ||
     process.env.DATABASE_URL !== db ||
     process.env.AUTH_URL !== 'http://127.0.0.1:3100') {
-  throw new Error('Refusing to benchmark outside isolated CircleCI Postgres.');
+  throw new Error('Refusing to benchmark outside the explicit disposable PostgreSQL and localhost HTTP environment.');
 }
 const prisma = new PrismaClient();
 const base = 'http://127.0.0.1:3100';
@@ -63,13 +63,13 @@ test('P2: bound additional HTTP latency of P3 NORMAL proxy in isolated staging',
         maxms:Number(Math.max(...values).toFixed(2))};
     }
     const overheadP95=Number((stats.proxy.p95ms-stats.exempt.p95ms).toFixed(2));
-    const result={dataset:'disposable CircleCI Postgres and localhost Next.js',
+    const result={dataset:'disposable PostgreSQL and localhost Next.js',
       sampleType:'warm interleaved sequential requests',stats,
       overheadP95ms:overheadP95,
       warning:'Not Production/Vercel/Neon network p95; repeat in regional staging before release.'};
     console.log('P3_MAINTENANCE_PROXY_BENCHMARK '+JSON.stringify(result));
     writeFileSync('/tmp/clear-ci-maintenance-benchmark.json',JSON.stringify(result,null,2)+'\n');
-    // Generous CI-specific guard: catches a pathological proxy DB query
+    // Generous isolated-environment guard: catches a pathological proxy DB query
     // without pretending to enforce an unagreed Production SLA.
     assert.ok(stats.proxy.p95ms < 500,
       'Unacceptable warm isolated proxy p95 above 500 ms');

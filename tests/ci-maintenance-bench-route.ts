@@ -1,4 +1,4 @@
-// Copied to two endpoints ONLY inside disposable CircleCI before Next build.
+// Copied to two endpoints ONLY inside the isolated disposable PostgreSQL/Next.js validation environment.
 // /api/auth/ci-maintenance-bench bypasses P3 proxy lookup (recovery route).
 // /api/ci-maintenance-bench traverses the normal P3 proxy lookup.
 // Both execute exactly this same constant-time handler.

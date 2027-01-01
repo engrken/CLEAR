@@ -7,7 +7,7 @@ import {
 
 const starting = () => ({
   id: 25928765,
-  name: 'CircleCI',
+  name: 'Legacy repository ruleset',
   source: 'engrken/CLEAR',
   target: 'branch',
   enforcement: 'active',
@@ -37,7 +37,7 @@ test('requires the six confirmed GitHub checks, all pinned to GitHub Actions', (
   assert.ok(checks.every(check => check.integration_id === GITHUB_ACTIONS_APP_ID));
   assert.equal(actual.name, 'CLEAR GitHub CI (main)');
   assert.equal(verifyMainRuleset(actual), true);
-  assert.equal(current.name, 'CircleCI');
+  assert.equal(current.name, 'Legacy repository ruleset');
   assert.equal(current.rules[2].parameters.required_status_checks.length, 0);
   assert.ok(MAIN_PUSH_CHECKS.every(name => REQUIRED_CHECKS.includes(name)));
 });

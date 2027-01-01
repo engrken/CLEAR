@@ -18,10 +18,10 @@
 ## Separate feature-gated later milestones (not part of automatic v1.4.0 write enablement)
 - [ ] Native financial posting, remittance approvals, proof uploads, fund transfers, voids and tenant management writes: per-action audit, idempotency, Decimal centavos, closed-period and negative tenant/role tests; preserve `PAYMENT_WRITES_ENABLED=false` and `MOBILE_BUSINESS_WRITES_ENABLED=false` until independently authorized.
 - [ ] Subscription status/entitlements, grace and invoices may display; **no Play-distributed InstaPay checkout, external billing CTA or proof-upload payment initiation** without verified Play policy permission.
-- [ ] Native Android maintenance/finance and Play signing workflows should be reconciled with CircleCI migration #119, without unnecessary Gradle builds.
+- [ ] Native Android maintenance/finance and Play signing workflows remain deferred until the consolidated GitHub Actions validation and a separately approved Android release.
 
 ## One release train
-1. Implement small, reviewable code PRs against main, prioritizing P1. Run existing CircleCI mobile + financial-security checks; avoid redundant expensive builds.
+1. Implement small, reviewable code PRs against main, prioritizing P1. Do not run tests during the current development cycle. After all requested updates are complete, use one consolidated GitHub Actions-only validation cycle; CircleCI is retired.
 2. Verify negative auth, financial fingerprints and server maintenance enforcement using synthetic isolated DB only; no production financial test writes.
 3. Assemble one v1.4.0 RC; check `versionCode > 15` and unused in Play Console, release keystore identity and build provenance.
 4. Publish to Play Internal for UAT; collect redacted user feedback, fix blockers, then stage production rollout.

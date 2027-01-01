@@ -1,5 +1,5 @@
 // Fail-closed runtime gate regression. This test exercises a real Next.js API
-// with synthetic credentials against ONLY the disposable CircleCI database.
+// with synthetic credentials against ONLY the disposable PostgreSQL database.
 // Positive payment POST acceptance remains a separate, mandatory release gate.
 import test from 'node:test';
 import assert from 'node:assert/strict';
