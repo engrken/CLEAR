@@ -319,3 +319,27 @@ No tests, lint, type-check, build, workflow, CircleCI, Neon/Production database 
 3. Continue independent Global Admin audit archive/retention and bootstrap-revocation end-to-end work.
 4. Validate receipt retry/void changes only in the consolidated validation pass after development updates are complete; preserve at-least-once SMTP semantics in documentation.
 5. Recheck and refresh the SAGA/CLEAR handoff PRs before any merge. Production-only release, no Preview.
+
+
+## 2027-01-02 — Cross-project continuation: CLEAR dependency and transaction checkpoint
+
+**Completed**
+- Rechecked CLEAR `main` at `3bf9196d337ef805bb7fa8df60a8881da974522d`.
+- Revalidated the public online-remittance student match in the current `main` source and the corresponding regression contract. The canonical Student lookup is inside the same Serializable organization-context financial transaction as period/fee validation, duplicate-reference checks, pending proof creation and audit logging. This is complete on `main`; the earlier “remaining” wording in older handoffs should not be repeated.
+- Re-reviewed PR #232's receipt resend/retry/dispatch/void safeguards. The branch contains the shared receipt advisory-lock ordering, in-transaction status reloads, active SMTP lease preservation, stale-lease conditional updates and post-commit SMTP provider call boundary.
+- Rechecked GitHub branch comparisons: the #231 RLS/audit branch is 95 commits behind current main; the #232 receipt branch diverges 38 commits ahead / 21 behind its declared base. PR #232 currently reports non-mergeable. Keep the complete #213 → #224 → #225 → #230 → #231 → #232 dependency order; do not force-push, retarget or merge individual children before a deliberate stack refresh.
+- Production RLS remains disabled. The custom GUC transaction context alone is not a trusted database identity; actual restricted-runtime grants and negative tests remain release gates.
+
+**Validation and boundaries**
+- Read-only GitHub source and commit-graph review only. No code change to the CLEAR application, test execution, type-check, lint, build, workflow dispatch, Neon/Production query, migration, role/grant, financial write, secret, merge or deployment occurred.
+- No Preview or Production deployment was created.
+
+**Next agent**
+1. Refresh the #213/#224/#225/#230/#231/#232 dependency stack against current main in parent-to-child order. Reconcile changed files and preserve concurrent changes before updating any branch refs.
+2. Run the consolidated tests, isolated PostgreSQL RLS suite, Prisma validation, type-check, lint and build only after the source stack is stabilized.
+3. Keep Production RLS disabled until trusted context/role separation and restricted-runtime two-tenant tests pass.
+4. Complete independent Global Admin audit archive/retention and bootstrap-revocation end-to-end coverage.
+5. Keep receipt retry/void concurrency code Draft until consolidated validation passes; preserve at-least-once email semantics.
+
+**Cross-project implementation pointer**
+- SAGA request-body hardening is proposed in Draft PR #422: https://github.com/engrken/mysaga/pull/422. It streams and caps the Engineering HQ multipart schedule form at 4 KiB and bearer score JSON at 175,000 bytes. Its tests/build/CI remain deliberately deferred. Production-only release policy, no Preview.
