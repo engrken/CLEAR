@@ -270,3 +270,31 @@ No tests, lint, type-check, build, workflow, CircleCI, Neon/Production database 
 - Added a source regression that checks the two root Prisma bootstrap lookups return only the minimum ticket/session identity metadata needed to select the correct principal transaction.
 - The ticket-hash lookup is explicitly non-consuming; ticket status, source officer session, tenant membership, current tab permission, and one-row consumption are revalidated inside the officer transaction. Global session and ticket are revalidated under the global-principal transaction before consumption.
 - The test also guards against accidentally adding bearer/token/secret fields to bootstrap projections. Validation remains deferred; this is a source contract, not proof of RLS enforcement.
+
+## 2027-01-01 — Cross-agent handoff: Global Admin migrations and CRON_SECRET verification
+
+**Completed**
+- Confirmed CLEAR Production Neon backup snapshot `snap-billowing-feather-b3jeynnf` exists before migration work.
+- Applied `20261226000100_global_admin_audit_append_only` followed by `20261228000100_global_admin_bootstrap_revocation` to CLEAR Production. Verified both Prisma ledger entries are finished and checksums match the exact SQL files on main.
+- Verified all four append-only triggers are enabled: UPDATE/DELETE and TRUNCATE guards on `GlobalAdminAudit` and `GlobalAdminBootstrapRevocation`. Revocation table remains empty; no admin was revoked.
+- Tested all six UPDATE/DELETE/TRUNCATE attempts on a disposable branch; each was rejected with SQLSTATE `55000`. Deleted the disposable branch after verification.
+- Confirmed Vercel project `clearsys` has `CRON_SECRET` targeted to **Production**, type **sensitive**. Preview and Development entries also exist. Metadata-only verification; value not decrypted, printed, rotated or changed.
+- Reviewed cron routes: backup and digital-receipt handlers both use bearer authorization against `CRON_SECRET`; current `vercel.json` schedules only `/api/cron/backup`. Digital receipts route is not scheduled there; do not add/change cadence without idempotency, frequency and cost review.
+- No secret read/rotation, workflow dispatch or deployment occurred.
+
+**Current state**
+- Database migrations are applied; application changes are not deployed.
+- Latest main commit checked: `3bf9196d337ef805bb7fa8df60a8881da974522d` (PR #234 merge).
+- Production RLS remains disabled. Policy matrix/runbook is a design gate; do not enable until runtime roles, tenant-context issuance, bypass boundaries and integration tests pass.
+- Append-only triggers are defense-in-depth, not a complete tamper-proof archive. Independent off-database archive/retention and runtime-role privilege review remain open.
+
+**Next agent**
+1. Maintain limited Production-only deployment policy; never create/deploy Preview.
+2. Recheck main and open PR heads/bases; refresh stacked branches.
+3. Continue trusted tenant-context/runtime-role isolation, including moving public online-remittance roster matching inside the same tenant-context transaction.
+4. Finish disposable-PostgreSQL RLS tests for ORM, raw SQL, jobs, global admin and worker paths. Keep Production RLS disabled until gates pass.
+5. Complete audit archive/tamper-resistance and bootstrap-revocation end-to-end tests.
+6. Continue receipt retry/void concurrency work only after refreshing dependency stack against main.
+7. Before any release, verify exact main SHA, migration ledger, snapshot and required GitHub Actions; no deployment is authorized by this log entry.
+
+**Secret handling:** `CRON_SECRET` exists in Production as a sensitive variable. Never disclose it in logs, commits, PR descriptions or handoffs. Rotate only if missing/compromised or deliberately approved.
