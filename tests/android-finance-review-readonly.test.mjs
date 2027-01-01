@@ -66,11 +66,12 @@ test('financial review backend has a live role-specific authorization gate befor
 
 test('mobile finance transaction revalidates session, officer, organization and tab under tenant context', () => {
   const source = read('lib/mobile/session.ts');
-  const start = source.indexOf('export function withMobileOfficerContextTransaction');
+  const start = source.indexOf('export function withMobileOfficerContextInTransaction');
   const end = source.indexOf('type MobileOfficerResolution', start);
   assert.ok(start > -1 && end > start, 'scoped mobile-officer transaction helper must exist');
   const transaction = source.slice(start, end);
   assert.match(transaction, /withOrganizationContextTransaction\(context\.org\.id/);
+  assert.match(transaction, /withMobileOfficerContextInTransaction\(transaction, context, requiredTabs, operation\)/);
   assert.match(transaction, /FOR SHARE OF session_row, officer_row, organization_row/);
   assert.match(transaction, /session_row\."revokedAt" IS NULL/);
   assert.match(transaction, /officer_row\."status" = 'Active'/);
