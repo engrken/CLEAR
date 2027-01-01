@@ -100,7 +100,7 @@ export async function findReservedGlobalAdminEmailsInTransaction(
   const reserved = new Set(emails.filter(isConfiguredBootstrapAdminEmail));
   if (emails.length === 0) return reserved;
 
-  return withTransactionLocalGlobalAdminIdentityRegistryContext(
+  return withTransactionLocalGlobalAdminIdentityRegistryContext<Prisma.TransactionClient, Set<string>>(
     async callback => callback(transaction),
     emails,
     async scopedTransaction => {

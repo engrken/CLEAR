@@ -32,10 +32,10 @@ test("Production RLS matrix classifies every current Prisma model exactly once",
   const direct = models.filter(model => model.hasDirectOrganizationId).map(model => model.name).sort();
   const nonDirect = models.filter(model => !model.hasDirectOrganizationId).map(model => model.name).sort();
 
-  const directSection = matrix.match(/## 2\\. Direct organization-keyed models \\(28\\)([\\s\\S]*?)(?=\\n## 3\\.)/);
-  const purposeSection = matrix.match(/## 3\\. Purpose-bound, root and platform-control models \\(11\\)([\\s\\S]*?)(?=\\n## 4\\.)/);
+  const directSection = matrix.match(/## 2\. Direct organization-keyed models \(28\)([\s\S]*?)(?=\n## 3\.)/);
+  const purposeSection = matrix.match(/## 3\. Purpose-bound, root and platform-control models \(11\)([\s\S]*?)(?=\n## 4\.)/);
   assert.ok(directSection && purposeSection, "RLS matrix must retain both authoritative model classification sections.");
-  const parseRows = section => [...section.matchAll(/^\\| \`([A-Z][A-Za-z0-9_]*)\\` \\|/gm)].map(([, name]) => name).sort();
+  const parseRows = section => [...section.matchAll(/^\| `([A-Z][A-Za-z0-9_]*)` \|/gm)].map(([, name]) => name).sort();
   const documentedDirect = parseRows(directSection[1]);
   const documentedNonDirect = parseRows(purposeSection[1]);
 
@@ -56,9 +56,9 @@ test("RLS matrix distinguishes relationless organization-keyed models from Mobil
   const models = readPrismaModels(schema);
   const direct = new Set(models.filter(model => model.hasDirectOrganizationId).map(model => model.name));
   const byName = new Map(models.map(model => [model.name, model]));
-  const directSection = matrix.match(/## 2\\. Direct organization-keyed models \\(28\\)([\\s\\S]*?)(?=\\n## 3\\.)/);
+  const directSection = matrix.match(/## 2\. Direct organization-keyed models \(28\)([\s\S]*?)(?=\n## 3\.)/);
   assert.ok(directSection, "RLS matrix must retain the direct tenant model table.");
-  const rows = new Map([...directSection[1].matchAll(/^\\| \`([A-Z][A-Za-z0-9_]*)\\` \\|([^\\n]*)/gm)]
+  const rows = new Map([...directSection[1].matchAll(/^\| `([A-Z][A-Za-z0-9_]*)` \|([^\n]*)/gm)]
     .map(([, name, remainder]) => [name, remainder]));
   const relationlessNames = ["MobileWebHandoff", "OfficerPagePresence", "PaymentRequest"].sort();
   for (const name of relationlessNames) {
