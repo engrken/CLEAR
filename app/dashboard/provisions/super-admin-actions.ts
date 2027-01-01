@@ -1,14 +1,26 @@
 'use server';
 
-import { prisma } from '@/lib/prisma';
+import { withGlobalAdminContextTransaction, type GlobalAdminTransactionPrincipal } from '@/lib/tenant-context';
+import { lockAndCheckBootstrapAdminRevocation, lockGlobalAdminRoster } from '@/lib/tenant-context-core';
 import { requireSuperAdmin } from '@/lib/permissions';
-import { isConfiguredBootstrapAdminEmail, isReservedGlobalAdminEmail, normalizeGlobalAdminEmail } from '@/lib/super-admin';
+import { isConfiguredBootstrapAdminEmail, normalizeGlobalAdminEmail } from '@/lib/super-admin';
 import { revalidatePath } from 'next/cache';
 import { sendEmail } from '@/lib/mailer';
 import { validateTenantPromotion } from '@/lib/global-admin-promotion-policy';
 
 const MANAGE_PATH = '/dashboard/provisions';
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+
+function globalAdminPrincipal(actor: any): GlobalAdminTransactionPrincipal {
+  const id = String(actor?.globalAdminId || '').trim();
+  const email = String(actor?.email || '').trim().toLowerCase();
+  const sessionVersion = actor?.globalAdminVersion;
+  if (!id || !email || !Number.isSafeInteger(sessionVersion) || sessionVersion < 1) {
+    throw new Error('Verified Global Super Admin identity is required.');
+  }
+  return { id, email, sessionVersion };
+}
 
 function refresh() {
   revalidatePath(MANAGE_PATH);
@@ -45,6 +57,84 @@ export type GlobalAdminInviteState = {
 
 class InviteValidationError extends Error {}
 
+export type BootstrapRevocationState = {
+  status: 'idle' | 'error' | 'success';
+  message: string;
+};
+
+export async function revokeBootstrapAdminAction(
+  _previousState: BootstrapRevocationState,
+  formData: FormData,
+): Promise<BootstrapRevocationState> {
+  try {
+    const actor = await requireSuperAdmin();
+    const principal = globalAdminPrincipal(actor);
+    const bootstrapEmail = normalizeGlobalAdminEmail(process.env.SUPER_ADMIN_EMAIL);
+    const confirmation = normalizeGlobalAdminEmail(formData.get('confirmation'));
+    const confirmationPhrase = String(formData.get('confirmationPhrase') || '').trim();
+    const reason = String(formData.get('reason') || '').trim();
+
+    if (principal.id === 'bootstrap' || !bootstrapEmail || principal.email === bootstrapEmail) {
+      return { status: 'error', message: 'A separate active database-backed Global Super Admin is required.' };
+    }
+    if (!EMAIL.test(bootstrapEmail) || bootstrapEmail.length > 254 ||
+        confirmation !== bootstrapEmail ||
+        confirmationPhrase !== 'REVOKE BOOTSTRAP ADMIN') {
+      return { status: 'error', message: 'The exact bootstrap email and confirmation phrase must match.' };
+    }
+    if (reason.length < 10 || reason.length > 500) {
+      return { status: 'error', message: 'Provide a reason containing 10–500 characters.' };
+    }
+
+    const outcome = await withGlobalAdminContextTransaction(principal, async tx => {
+      // This obtains the same transaction advisory lock used by OTP/session
+      // verification. It serializes the permanent marker with in-flight auth.
+      await lockGlobalAdminRoster(tx);
+      const alreadyRevoked = await lockAndCheckBootstrapAdminRevocation(tx, bootstrapEmail);
+      if (alreadyRevoked) return 'already-revoked' as const;
+
+      const activeAdmins = await tx.globalSuperAdmin.count({ where: { status: 'Active' } });
+      if (activeAdmins < 1) {
+        throw new Error('A verified database-backed Global Super Admin must remain active.');
+      }
+
+      await tx.globalAdminBootstrapRevocation.create({
+        data: {
+          email: bootstrapEmail,
+          revokedById: principal.id,
+          revokedByEmail: principal.email,
+          reason,
+        },
+      });
+      await tx.globalAdminAudit.create({
+        data: {
+          actorEmail: principal.email,
+          targetEmail: bootstrapEmail,
+          action: 'REVOKE_BOOTSTRAP_ADMIN',
+          details: reason,
+        },
+      });
+      return 'revoked' as const;
+    });
+
+    refresh();
+    return {
+      status: 'success',
+      message: outcome === 'already-revoked'
+        ? 'The bootstrap administrator has already been permanently revoked.'
+        : 'Bootstrap administrator access has been permanently revoked. The database-backed administrator remains active.',
+    };
+  } catch (error) {
+    console.error('Bootstrap administrator revocation failed (details suppressed).');
+    return {
+      status: 'error',
+      message: error instanceof Error && error.message.includes('verified database-backed')
+        ? error.message
+        : 'Unable to revoke bootstrap access. Verify your database-backed Global Admin session and try again.',
+    };
+  }
+}
+
 export async function inviteGlobalAdmin(
   _previousState: GlobalAdminInviteState,
   formData: FormData,
@@ -52,6 +142,7 @@ export async function inviteGlobalAdmin(
   // Server-only Super Admin authorization cannot be bypassed by the client.
   const actor = await requireSuperAdmin();
   const actorEmail = normalizeGlobalAdminEmail(actor.email);
+  const principal = globalAdminPrincipal(actor);
   const email = normalizeGlobalAdminEmail(formData.get('email'));
   const suppliedName = String(formData.get('fullName') || '').trim();
   const promoteTenant = formData.get('promoteExistingTenant') === 'on';
@@ -66,7 +157,7 @@ export async function inviteGlobalAdmin(
 
     // A serializable DB transaction ensures that invitation, legacy OTP
     // invalidation, mobile-session revocation and audit entry happen together.
-    const invite = await prisma.$transaction(async tx => {
+    const invite = await withGlobalAdminContextTransaction(principal, async tx => {
       const existing = await tx.globalSuperAdmin.findUnique({ where: { email } });
       if (existing) throw new InviteValidationError(
         'This email is already registered as a global administrator (' + existing.status + ').'
@@ -162,9 +253,10 @@ export async function inviteGlobalAdmin(
 export async function renewGlobalAdminInvitation(formData: FormData) {
   const actor = await requireSuperAdmin();
   const actorEmail = normalizeGlobalAdminEmail(actor.email);
+  const principal = globalAdminPrincipal(actor);
   const id = String(formData.get('id') || '').trim();
   if (!id || id.length > 128) throw new Error('Invalid invitation target.');
-  const target = await prisma.$transaction(async tx => {
+  const target = await withGlobalAdminContextTransaction(principal, async tx => {
     const found = await tx.globalSuperAdmin.findUnique({ where: { id } });
     if (!found || found.status !== 'Pending' || found.email === actorEmail)
       throw new Error('Only a pending invitation may be renewed.');
@@ -187,12 +279,14 @@ export async function renewGlobalAdminInvitation(formData: FormData) {
 export async function updateGlobalAdminStatus(formData: FormData) {
   const actor = await requireSuperAdmin();
   const actorEmail = normalizeGlobalAdminEmail(actor.email);
+  const principal = globalAdminPrincipal(actor);
   const id = String(formData.get('id') || '').trim();
   const command = String(formData.get('command') || '');
   if (!id || id.length > 128 || !['disable', 'enable', 'revoke'].includes(command))
     throw new Error('Invalid global administrator action.');
 
-  await prisma.$transaction(async (tx) => {
+  await withGlobalAdminContextTransaction(principal, async (tx) => {
+    await lockGlobalAdminRoster(tx);
     const target = await tx.globalSuperAdmin.findUnique({ where: { id } });
     if (!target) throw new Error('Global administrator not found.');
     if (target.email === actorEmail || isConfiguredBootstrapAdminEmail(target.email))
@@ -203,6 +297,12 @@ export async function updateGlobalAdminStatus(formData: FormData) {
       (command === 'enable' && target.status === 'Disabled') ||
       (command === 'revoke' && target.status !== 'Revoked');
     if (!allowed) throw new Error('Invalid status transition.');
+    if (target.status === 'Active' && command !== 'enable') {
+      const activeAdmins = await tx.globalSuperAdmin.count({ where: { status: 'Active' } });
+      if (activeAdmins <= 1) {
+        throw new Error('At least one active database-backed Global Super Admin must remain.');
+      }
+    }
 
     const nextStatus = command === 'disable' ? 'Disabled' :
       command === 'enable' ? (target.activatedAt ? 'Active' : 'Pending') : 'Revoked';

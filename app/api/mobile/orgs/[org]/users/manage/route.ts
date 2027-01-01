@@ -3,11 +3,12 @@
 import { randomBytes } from 'node:crypto';
 import { Prisma } from '@prisma/client';
 import { prisma } from '@/lib/prisma';
+import { withOrganizationPrincipalContextInTransaction } from '@/lib/tenant-context';
 import { ApiFailure, handler, preflight, readJson } from '@/lib/mobile/http';
 import { requireMobileOfficer } from '@/lib/mobile/session';
 import { isAdminRole } from '@/lib/roles';
 import { PRESET_ROLE_TABS, parseAllowedTabs } from '@/lib/role-permissions';
-import { isReservedGlobalAdminEmail } from '@/lib/super-admin';
+import { findReservedGlobalAdminEmailsInTransaction } from '@/lib/super-admin';
 import { canRunMobileTenantUserManageWrites, mobileTenantUserWriteEnvironment } from '@/lib/mobile/production-readonly';
 
 type Ctx = { params: Promise<{ org: string }> };
@@ -69,11 +70,10 @@ export const POST = handler(async (req, { params }: Ctx) => {
     throw new ApiFailure(403, 'read_only', 'Native officer creation and role changes are not enabled.');
   }
   const payload = parsePayload(await readJson<ManagePayload>(req));
-  if (await isReservedGlobalAdminEmail(payload.email)) {
-    throw new ApiFailure(403, 'forbidden', 'This email is reserved for Global Administration.');
-  }
   try {
-    return await prisma.$transaction(async tx => {
+    return await prisma.$transaction(async transaction => withOrganizationPrincipalContextInTransaction(transaction,{
+        organizationId:org.id,tenantUserId:officer.id,requiredTab:'tab-users'
+      },async tx=>{
       const current = payload.action === 'update' ? await tx.tenantUser.findFirst({
         where: { id: payload.id, organizationId: org.id },
         select: { id: true, email: true, role: true, status: true, updatedAt: true,
@@ -85,8 +85,13 @@ export const POST = handler(async (req, { params }: Ctx) => {
       if (current && current.updatedAt.getTime() !== payload.expected?.getTime()) {
         throw new ApiFailure(409, 'conflict', 'Officer changed. Refresh before saving.');
       }
-      if (current && await isReservedGlobalAdminEmail(current.email)) {
-        throw new ApiFailure(403, 'forbidden', 'Protected Global Administrator cannot be edited.');
+      const reservedEmails = await findReservedGlobalAdminEmailsInTransaction(
+        tx,
+        [payload.email, current?.email]
+      );
+      if (reservedEmails.has(payload.email.trim().toLowerCase()) ||
+          (current && reservedEmails.has(current.email.trim().toLowerCase()))) {
+        throw new ApiFailure(403, 'forbidden', 'This email is reserved for Global Administration and cannot be assigned or edited here.');
       }
       // Self-administered identity and permission changes belong to independently
       // verified web/profile flows, not the same signed-in mobile session.
@@ -144,7 +149,7 @@ export const POST = handler(async (req, { params }: Ctx) => {
         details: `${id}: role=${payload.role}, status=${payload.status}, tabs=${parseAllowedTabs(payload.allowedTabs).length}`,
       } });
       return { success: true, id };
-    }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
+    }), { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
   } catch (error) {
     if (error instanceof ApiFailure) throw error;
     const code = (error as { code?: string })?.code;

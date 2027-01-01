@@ -2,14 +2,20 @@ import { formatManilaDateTime24 } from '@/lib/clear-timezone';
 // /app/api/cron/backup/route.ts
 
 import { NextResponse } from 'next/server';
-import { prisma } from '@/lib/prisma';
+import { listOrganizationsForBackupWorker, withOrganizationContextTransaction } from '@/lib/tenant-context';
 import { put } from '@vercel/blob';
-import crypto from 'node:crypto';
+import crypto, { timingSafeEqual } from 'node:crypto';
+
+export const runtime = 'nodejs';
+export const dynamic = 'force-dynamic';
 
 export async function GET(req: Request) {
-  // 1. Verify Vercel Cron secret to prevent unauthorized public triggers
-  const authHeader = req.headers.get('authorization');
-  if (!process.env.CRON_SECRET || authHeader !== `Bearer ${process.env.CRON_SECRET}`) {
+  // Compare the exact bearer header in constant time when lengths match.
+  // The secret is a worker trigger credential, not a database/RLS principal.
+  const secret = process.env.CRON_SECRET || '';
+  const provided = Buffer.from(req.headers.get('authorization') || '', 'utf8');
+  const expected = Buffer.from(`Bearer ${secret}`, 'utf8');
+  if (!secret || provided.length !== expected.length || !timingSafeEqual(provided, expected)) {
     return NextResponse.json({ success: false, message: 'Unauthorized cron request.' }, { status: 401 });
   }
 
@@ -23,62 +29,95 @@ export async function GET(req: Request) {
     if (key.length !== 32) {
       return NextResponse.json({ success: false, message: 'BACKUP_ENCRYPTION_KEY must be configured (32 bytes).' }, { status: 503 });
     }
-    const organizations = await prisma.organization.findMany();
+    const organizations = await listOrganizationsForBackupWorker();
     const results = [];
 
     for (const org of organizations) {
       const orgId = org.id;
 
-      // 2. Fetch full tenant data dump
-      const [
-        students,
-        enrollments,
-        collections,
-        collectionSetups,
-        collectibles,
-        funds,
-        fundTransfers,
-        realignments,
-        penalties,
-        cashAdvances,
-        audits,
-        expenseItems,
-        onlineRemittances,
-        cashierRemittances,
-        voidTransactions,
-        systemLogs,
-        signatories,
-        tenantUsers
-      ] = await Promise.all([
-        prisma.student.findMany({ where: { organizationId: orgId } }),
-        prisma.enrollment.findMany({ where: { organizationId: orgId } }),
-        prisma.collection.findMany({ where: { organizationId: orgId } }),
-        prisma.collectionSetup.findMany({ where: { organizationId: orgId } }),
-        prisma.collectible.findMany({ where: { organizationId: orgId } }),
-        prisma.fund.findMany({ where: { organizationId: orgId } }),
-        prisma.fundTransfer.findMany({ where: { organizationId: orgId } }),
-        prisma.fundRealignment.findMany({ where: { organizationId: orgId } }),
-        prisma.penalty.findMany({ where: { organizationId: orgId } }),
-        prisma.cashAdvance.findMany({ where: { organizationId: orgId } }),
-        prisma.audit.findMany({ where: { organizationId: orgId } }),
-        prisma.expenseItem.findMany({ where: { organizationId: orgId } }),
-        prisma.onlineRemittance.findMany({ where: { organizationId: orgId } }),
-        prisma.cashierRemittance.findMany({ where: { organizationId: orgId } }),
-        prisma.voidTransaction.findMany({ where: { organizationId: orgId } }),
-        prisma.systemLog.findMany({ where: { organizationId: orgId } }),
-        prisma.signatory.findMany({ where: { organizationId: orgId } }),
-        prisma.tenantUser.findMany({
-          where: { organizationId: orgId },
-          select: { userId: true, fullName: true, username: true, email: true, role: true, status: true },
-        }),
-      ]);
+      // The cron secret authorizes only tenant enumeration. All tenant-owned
+      // backup rows are read through a transaction-local organization context.
+      const snapshot = await withOrganizationContextTransaction(orgId, async tx => {
+        const organization = await tx.organization.findUnique({ where: { id: orgId } });
+        if (!organization) return null;
+        const [
+          students,
+          enrollments,
+          collections,
+          collectionSetups,
+          collectibles,
+          funds,
+          fundTransfers,
+          realignments,
+          penalties,
+          cashAdvances,
+          audits,
+          expenseItems,
+          onlineRemittances,
+          cashierRemittances,
+          voidTransactions,
+          systemLogs,
+          signatories,
+          tenantUsers
+        ] = await Promise.all([
+          tx.student.findMany({ where: { organizationId: orgId } }),
+          tx.enrollment.findMany({ where: { organizationId: orgId } }),
+          tx.collection.findMany({ where: { organizationId: orgId } }),
+          tx.collectionSetup.findMany({ where: { organizationId: orgId } }),
+          tx.collectible.findMany({ where: { organizationId: orgId } }),
+          tx.fund.findMany({ where: { organizationId: orgId } }),
+          tx.fundTransfer.findMany({ where: { organizationId: orgId } }),
+          tx.fundRealignment.findMany({ where: { organizationId: orgId } }),
+          tx.penalty.findMany({ where: { organizationId: orgId } }),
+          tx.cashAdvance.findMany({ where: { organizationId: orgId } }),
+          tx.audit.findMany({ where: { organizationId: orgId } }),
+          tx.expenseItem.findMany({ where: { organizationId: orgId } }),
+          tx.onlineRemittance.findMany({ where: { organizationId: orgId } }),
+          tx.cashierRemittance.findMany({ where: { organizationId: orgId } }),
+          tx.voidTransaction.findMany({ where: { organizationId: orgId } }),
+          tx.systemLog.findMany({ where: { organizationId: orgId } }),
+          tx.signatory.findMany({ where: { organizationId: orgId } }),
+          tx.tenantUser.findMany({
+            where: { organizationId: orgId },
+            select: { userId: true, fullName: true, username: true, email: true, role: true, status: true },
+          }),
+        ]);
+        return {
+          organization,
+          students,
+          enrollments,
+          collections,
+          collectionSetups,
+          collectibles,
+          funds,
+          fundTransfers,
+          realignments,
+          penalties,
+          cashAdvances,
+          audits,
+          expenseItems,
+          onlineRemittances,
+          cashierRemittances,
+          voidTransactions,
+          systemLogs,
+          signatories,
+          tenantUsers,
+        };
+      }, { timeoutMs: 60_000, maxWaitMs: 10_000 });
+      if (!snapshot) continue;
+      const {
+        organization, students, enrollments, collections, collectionSetups,
+        collectibles, funds, fundTransfers, realignments, penalties, cashAdvances,
+        audits, expenseItems, onlineRemittances, cashierRemittances,
+        voidTransactions, systemLogs, signatories, tenantUsers
+      } = snapshot;
 
       const exportedAtInstant = new Date();
       const backupPayload = {
         version: '1.0',
         exportedAt: exportedAtInstant.toISOString(),
         exportedAtManila: formatManilaDateTime24(exportedAtInstant),
-        organization: org,
+        organization,
         metrics: {
           studentsCount: students.length,
           collectionsCount: collections.length,
@@ -128,14 +167,14 @@ export async function GET(req: Request) {
         addRandomSuffix: true,
       });
 
-      await prisma.systemLog.create({
+      await withOrganizationContextTransaction(orgId, tx => tx.systemLog.create({
         data: {
           organizationId: orgId,
           user: 'System Cron',
           action: 'AUTOMATED_DAILY_BACKUP',
           details: `Encrypted snapshot saved: ${filename}. Blob pathname: ${new URL(blob.url).pathname}`,
         },
-      });
+      }));
       // Do not publish backup URLs in the cron response or plain-text system logs.
       results.push({ department: org.subdomain, encrypted: true });
     }

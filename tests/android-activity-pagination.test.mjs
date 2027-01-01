@@ -17,7 +17,8 @@ test('published Android v1.2.4 array ledger contract remains unchanged', () => {
 test('all-period paginated ledger enforces global/officer auth on every new GET', () => {
   const global = read('app/api/mobile/global/orgs/[org]/ledger/page/route.ts');
   const officer = read('app/api/mobile/orgs/[org]/ledger/page/route.ts');
-  assert.match(global, /requireGlobalMobileTenant\(req, slug\)/);
+  assert.match(global, /withGlobalMobileTenantContext\(req, slug,/);
+  assert.match(global, /listLedgerPage\(org,[\s\S]*transaction/);
   assert.match(officer, /requireMobileOfficer\(req, slug, 'tab-overview'\)/);
   assert.match(officer, /hasTabAccess\(officer\.role, officer\.allowedTabs, 'tab-reports'\)/);
   for (const route of [global, officer]) {

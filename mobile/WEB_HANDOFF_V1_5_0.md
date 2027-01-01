@@ -30,3 +30,20 @@ A signed-in officer, tenant Administrator, or Global Administrator selects **Swi
 - [ ] Set MOBILE_WEB_HANDOFF_SECRET (random >=32-character secret) and MOBILE_WEB_HANDOFF_ENABLED=true **only after** verification, with production deployment controls.
 
 **Safety:** The rollout flag is off by default. Never put the signing secret in Expo, a client bundle, logs, or a GitHub workflow output. No existing OTP login behavior should change while disabled. A passing static contract test is not evidence that the browser cookie exchange works end to end.
+
+## 2026-12-31 Production rollout hold
+
+- Production metadata was read back as `MOBILE_WEB_HANDOFF_ENABLED=false`. This is a configuration check only; the latest Ready deployment may have captured the earlier value.
+- The principal-scoped issue/redeem implementation is being reconciled into the current Draft security stack. Keep the feature disabled until the complete stack passes consolidated CI, security review, and browser/mobile acceptance.
+- Do not infer that the running deployment is disabled from the environment read-back alone. No deployment is part of this development branch.
+- The signing secret was not retrieved or changed.
+
+## 2026-12-31 security controls added in the current Draft stack
+
+- Handoff issuance is limited to five tickets per source mobile session in a rolling 60-second window. The check runs after acquiring the source-session advisory lock and before revoking or creating tickets, so concurrent requests share one budget.
+- Successful officer issue/redeem events are written to tenant `SystemLog` in the same organization transaction. Global Administrator issue/redeem events are written to `GlobalAdminAudit` in the same global-principal transaction.
+- Audit details contain the ticket record ID, source session ID and fixed destination only. They do not contain the one-time ticket, mobile bearer token, or signing secret.
+- Audit-write failure aborts the corresponding transaction; the ticket is not silently issued or consumed without its success event.
+- These controls are source changes pending consolidated tests. The feature remains disabled in Production; the recorded environment read-back alone does not establish the currently running deployment's captured setting.
+
+- Officer and Global Administrator issuance requests are streamed and capped at 4 KiB before their fixed destination allowlists are evaluated. The shared route limit is intentionally below the generic mobile JSON parser default because the only accepted input is one short fixed-path string.

@@ -5,6 +5,7 @@
 import {createHash} from 'node:crypto';
 import {Prisma} from '@prisma/client';
 import {prisma} from '@/lib/prisma';
+import {withOrganizationContextTransaction,withOrganizationPrincipalContextInTransaction} from '@/lib/tenant-context';
 import {ApiFailure,handler,preflight,readJson} from '@/lib/mobile/http';
 import {requireMobileOfficer} from '@/lib/mobile/session';
 import {canRunMobileReportSignatoryWrites,mobileTenantUserWriteEnvironment} from '@/lib/mobile/production-readonly';
@@ -28,7 +29,10 @@ async function rows(org:string,tx:Pick<Prisma.TransactionClient,'signatory'>=pri
 export const GET=handler(async(req,{params}:Ctx)=>{
  const {org:slug}=await params;
  const {org}=await requireMobileOfficer(req,slug,'tab-report');
- const [records,header]=await Promise.all([rows(org.id),reportHeader(org.id)]);
+ const {records,header}=await withOrganizationContextTransaction(org.id,async tx=>{
+  const [records,header]=await Promise.all([rows(org.id,tx),reportHeader(org.id,tx)]);
+  return {records,header};
+ });
  return {version:digest(records,header),records,...header};
 });
 export const POST=handler(async(req,{params}:Ctx)=>{
@@ -55,7 +59,9 @@ export const POST=handler(async(req,{params}:Ctx)=>{
    label:row.label.trim(),name:row.name.trim(),position:row.position.trim(),
  })).filter(row=>row.label||row.name||row.position);
  try{
-  return await prisma.$transaction(async tx=>{
+  return await prisma.$transaction(async transaction=>withOrganizationPrincipalContextInTransaction(transaction,{
+   organizationId:org.id,tenantUserId:officer.id,requiredTab:'tab-report',
+  },async tx=>{
    // Serialize edits with the organization row so concurrent native
    // presentations cannot silently overwrite one another.
    const orgRow=await tx.organization.findUnique({where:{id:org.id},select:{id:true,status:true}});
@@ -75,7 +81,7 @@ export const POST=handler(async(req,{params}:Ctx)=>{
     details:'Native report presentation updated, including school name/address and '+sanitized.length+' signatories.',
    }});
    return {success:true};
-  },{isolationLevel:Prisma.TransactionIsolationLevel.Serializable});
+  }),{isolationLevel:Prisma.TransactionIsolationLevel.Serializable});
  }catch(err){
   if((err as {code?:string})?.code==='P2034')
     throw new ApiFailure(409,'conflict','Concurrent report presentation change. Refresh.');

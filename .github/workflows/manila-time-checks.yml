@@ -26,10 +26,10 @@ jobs:
       AUTH_SECRET: clear-ci-only-not-used-in-production
       SUPER_ADMIN_EMAIL: test-admin@example.invalid
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
         with:
-          node-version: '22'
+          node-version: '24'
           cache: npm
       - name: Install
         run: npm ci
@@ -76,10 +76,10 @@ jobs:
       NEXTAUTH_SECRET: clear-ci-only-not-used-in-production
       SUPER_ADMIN_EMAIL: test-admin@example.invalid
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
         with:
-          node-version: '22'
+          node-version: '24'
           cache: npm
       - run: npm ci
       - name: Create a temporary test schema
@@ -109,12 +109,12 @@ jobs:
       DATABASE_URL: postgresql://clear_ci:clear_ci@127.0.0.1:5432/clear_ci?schema=public
       PSQL_URL: postgresql://clear_ci:clear_ci@127.0.0.1:5432/clear_ci
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           fetch-depth: 0
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
         with:
-          node-version: '22'
+          node-version: '24'
           cache: npm
       - run: npm ci
       - name: Recreate legacy date columns in isolated PostgreSQL

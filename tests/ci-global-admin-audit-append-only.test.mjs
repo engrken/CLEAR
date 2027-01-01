@@ -65,3 +65,64 @@ test("GlobalAdminAudit rejects UPDATE, DELETE and TRUNCATE at the database bound
     await prisma.$disconnect();
   }
 });
+
+function isBootstrapRevocationAppendOnlyError(error) {
+  return /GlobalAdminBootstrapRevocation is append-only/i.test(String(error?.message ?? error));
+}
+
+test("GlobalAdminBootstrapRevocation rejects UPDATE, DELETE and TRUNCATE at the database boundary", {
+  skip: process.env.CI !== "true",
+}, async () => {
+  assertDisposableCiDatabase();
+  const prisma = new PrismaClient();
+  const actorEmail = "bootstrap-revocation-actor-" + randomUUID() + "@example.invalid";
+  const bootstrapEmail = "bootstrap-revocation-target-" + randomUUID() + "@example.invalid";
+  try {
+    const actor = await prisma.globalSuperAdmin.create({
+      data: {
+        email: actorEmail,
+        fullName: "Disposable CI revocation actor",
+        status: "Active",
+        invitedBy: actorEmail,
+        invitationExpiresAt: new Date(Date.now() + 60_000),
+        activatedAt: new Date(),
+      },
+      select: { id: true },
+    });
+    const marker = await prisma.globalAdminBootstrapRevocation.create({
+      data: {
+        email: bootstrapEmail,
+        revokedById: actor.id,
+        revokedByEmail: actorEmail,
+        reason: "Disposable PostgreSQL append-only test fixture.",
+      },
+      select: { email: true, reason: true },
+    });
+
+    await assert.rejects(
+      prisma.globalAdminBootstrapRevocation.update({
+        where: { email: bootstrapEmail },
+        data: { reason: "tampered" },
+      }),
+      isBootstrapRevocationAppendOnlyError,
+    );
+    await assert.rejects(
+      prisma.globalAdminBootstrapRevocation.delete({ where: { email: bootstrapEmail } }),
+      isBootstrapRevocationAppendOnlyError,
+    );
+    await assert.rejects(
+      prisma.$executeRawUnsafe('TRUNCATE TABLE "GlobalAdminBootstrapRevocation"'),
+      isBootstrapRevocationAppendOnlyError,
+    );
+
+    const unchanged = await prisma.globalAdminBootstrapRevocation.findUnique({
+      where: { email: bootstrapEmail },
+      select: { email: true, reason: true },
+    });
+    assert.deepEqual(unchanged, marker);
+  } finally {
+    // Keep the append-only fixture rows in this disposable CI database.
+    await prisma.$disconnect();
+  }
+});
+

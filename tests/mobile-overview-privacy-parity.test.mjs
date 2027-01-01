@@ -32,7 +32,8 @@ test('financial details are available only to authorized tenants, and all dashbo
   const officer = read('app/api/mobile/orgs/[org]/dashboard/route.ts');
   const global = read('app/api/mobile/global/orgs/[org]/dashboard/route.ts');
   assert.match(officer, /requireMobileOfficer\(req, slug, 'tab-overview'\)/);
-  assert.match(global, /requireGlobalMobileTenant\(req, slug\)/);
+  assert.match(global, /withGlobalMobileTenantContext\(req, slug,/);
+  assert.match(global, /dashboardSummary\(org, transaction\)/);
   for (const route of [officer, global]) {
     assert.match(route, /export const GET = handler/);
     assert.doesNotMatch(route, /export const (?:POST|PATCH|PUT|DELETE)/);

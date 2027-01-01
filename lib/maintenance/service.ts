@@ -10,12 +10,16 @@ import { effectivePolicy, strongestScheduledWindow, combinePolicyWithScheduled,
 /** Server-clock driven activation/expiry applies to the proxy and mobile status.
  * Existing manual policies remain as a conservative emergency override.
  */
-export async function maintenanceForTenant(slug?: string | null): Promise<MaintenanceSnapshot> {
+export async function maintenanceForTenant(
+  slug?: string | null,
+  tx?: Prisma.TransactionClient,
+): Promise<MaintenanceSnapshot> {
   const keys = ['GLOBAL', ...(slug ? ['tenant:' + slug] : [])];
   const now = new Date();
+  const client = tx ?? prisma;
   const [rows, windows] = await Promise.all([
-    prisma.maintenancePolicy.findMany({ where: { scopeKey: { in: keys } } }),
-    prisma.maintenanceNotice.findMany({
+    client.maintenancePolicy.findMany({ where: { scopeKey: { in: keys } } }),
+    client.maintenanceNotice.findMany({
       where: { scopeKey: { in: keys }, state: 'SCHEDULED',
         mode: { in: ['READ_ONLY', 'FULL'] },
         startsAt: { lte: now }, endsAt: { gt: now } },

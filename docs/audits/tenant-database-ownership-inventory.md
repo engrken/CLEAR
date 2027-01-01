@@ -108,3 +108,23 @@ These are read-only metadata checks. They must remain in a transaction verified 
 ## Safety boundary
 
 No CLEAR Neon branch/compute, Production database connection, SQL query, migration, DDL/DML, role/grant change, environment change, deployment, or financial-row mutation was performed in creating this inventory.
+
+
+## 2026-12-28 — bootstrap revocation model classification
+
+GlobalAdminBootstrapRevocation is platform-global authentication state, not tenant data. It stores only the normalized configured bootstrap email, the active database-backed revoker's GlobalSuperAdmin ID/email, a reason and timestamp. OTP exact-email reads and bounded identity-registry reads are distinct from the authenticated Global Admin insert capability. The marker is append-only at the database trigger boundary; the actor FK is restrictive. RLS design must permit only exact OTP email and candidate-registry SELECT, plus INSERT under the authenticated global-admin context; do not grant ordinary UPDATE/DELETE/TRUNCATE. The advisory lock key uses the normalized bootstrap email and serializes authentication checks against the marker insert.
+
+
+## 2026-12-29 — current feature-stack model reconciliation
+
+The 38-model count above is the historical main baseline after PR #212. The current Global Admin security feature stack adds the platform-global GlobalAdminBootstrapRevocation model, making the draft stack 39 models: 28 direct organizationId models and 11 root/global/auth/operational models. The new model is platform authentication/control-plane state, not tenant-owned data; its one-way marker stores the normalized bootstrap email, database-backed revoker identity, reason and timestamp. Its dedicated advisory-lock and exact-email/global-identity capabilities must remain separate from ordinary tenant policies. The RLS rollout design uses the 39-model feature-stack classification; do not describe that model as already present on main until the dependent draft stack is released.
+
+
+## 2026-12-30 — catalog audit scope update
+
+The source-only read-only posture collector has been expanded beyond direct table ownership/grants and RLS flags. It now inventories views/materialized views and view options, effective role membership, schema/database privileges, routines (including SECURITY DEFINER and routine settings), and default privileges. This addresses several previously listed catalog-coverage gaps at the query-design level. The actual report remains uncollected: do not describe this as a Production or Neon posture result. A future authorized read-only run must use the exact restricted runtime credential and keep its output private.
+
+
+## 2026-12-30 — posture summary relation-type semantics
+
+The catalog report distinguishes tenant-keyed relations from tenant-keyed base/partitioned tables. Views and materialized views remain counted and listed in the raw catalog output, but they are not classified as tables missing RLS or table policies because those PostgreSQL controls apply to table relations. Their view options and owner/invoker semantics require separate review. This is a report-semantics correction only; no live database posture was collected.

@@ -2,7 +2,8 @@
 import { NextResponse } from 'next/server';
 import { auth } from '@/auth';
 import { prisma } from '@/lib/prisma';
-import { isReservedGlobalAdminEmail, verifyGlobalAdminSession } from '@/lib/super-admin';
+import { requireOrgAdmin } from '@/lib/permissions';
+import { financialTenantContextForOfficer, withFinancialContextTransaction } from '@/lib/financial-transaction';
 import { decryptClearBackup, InvalidBackupError, MissingBackupKeyError } from '@/lib/backup-security';
 import { isSameOriginRequest, readRequestBodyBytesLimited, RequestBodyTooLargeError } from '@/lib/request-body';
 
@@ -96,25 +97,18 @@ export async function POST(req: Request) {
     if (!(file instanceof File) || file.size === 0 || file.size > MAX_BYTES || !orgId) {
       return response('Choose an encrypted CLEAR backup no larger than 12 MB and a valid target organization.', 400);
     }
-    const organization = await prisma.organization.findUnique({ where: { id: orgId }, select: { id: true, name: true } });
+    const organization = await prisma.organization.findUnique({ where: { id: orgId }, select: { id: true, name: true, subdomain: true } });
     if (!organization) return response('Target organization not found.', 404);
 
-    const isSuper = Boolean(await verifyGlobalAdminSession({
-      email: caller.email,
-      role: (caller as any).role,
-      globalAdminId: (caller as any).globalAdminId,
-      globalAdminVersion: (caller as any).globalAdminVersion,
-    }));
-    if (await isReservedGlobalAdminEmail(email) && !isSuper) {
-      return response('Forbidden: Global administrator session is invalid or disabled.', 403);
+    let access: Awaited<ReturnType<typeof requireOrgAdmin>>;
+    try {
+      access = await requireOrgAdmin(organization.subdomain);
+    } catch {
+      return response('Active department administrator or verified Global Super Admin access required.', 403);
     }
-    if (!isSuper) {
-      if (caller.organizationId && caller.organizationId !== orgId) return response('Forbidden.', 403);
-      const dbUser = await prisma.tenantUser.findFirst({
-        where: { organizationId: orgId, email: { equals: email, mode: 'insensitive' }, status: 'Active' },
-        select: { role: true },
-      });
-      if (!dbUser || !['admin', 'administrator', 'master'].includes(dbUser.role.trim().toLowerCase())) return response('Active department administrator access required.', 403);
+    const isSuper = Boolean(access.isSuper);
+    if (!isSuper && caller.organizationId && caller.organizationId !== orgId) {
+      return response('Forbidden.', 403);
     }
 
     // Verify authenticated encryption BEFORE preparing any database writes.
@@ -132,7 +126,7 @@ export async function POST(req: Request) {
     }
     const { tables, count } = normalizeRows(backup.data);
 
-    await prisma.$transaction(async tx => {
+    await withFinancialContextTransaction(async tx => {
       // Each table is restored in dependency order. Records cannot migrate from another organization.
       for (const table of tables) {
         const delegate = (tx as any)[table.model];
@@ -168,7 +162,7 @@ export async function POST(req: Request) {
         action: 'RESTORE_DATABASE_BACKUP',
         details: `Merged ${count} records from authenticated encrypted snapshot ${backup.version || 'unknown version'}. Credentials and audit history were not imported.`,
       } });
-    }, { timeout: 90000 });
+    }, financialTenantContextForOfficer(orgId, access, 'tab-overview'), { timeoutMs: 90_000, maxWaitMs: 10_000 });
 
     return NextResponse.json({ success: true, message: `${count} records merged into ${organization.name}. User accounts and existing system audit logs were not overwritten.` }, { headers: { 'Cache-Control': 'no-store' } });
   } catch (error) {

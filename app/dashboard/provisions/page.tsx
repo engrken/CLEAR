@@ -2,8 +2,8 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { redirect } from 'next/navigation';
-import { prisma } from '@/lib/prisma';
 import { requireSuperAdmin } from '@/lib/permissions';
+import { globalAdminPrincipalFromSession, withGlobalAdminContextTransaction } from '@/lib/tenant-context';
 import { logoutProvisioningAction } from './actions';
 import { MasterProvisionForm } from './MasterProvisionForm';
 import { ProvisionRow } from './ProvisionRow';
@@ -16,21 +16,23 @@ export const metadata: Metadata = {
 export default async function ProvisionsPage() {
   // Email matching alone is insufficient; the shared guard checks signed-in role + email.
   let email = '';
+  let principal: ReturnType<typeof globalAdminPrincipalFromSession>;
   try {
     const actor = await requireSuperAdmin();
-    email = String(actor.email || '').trim().toLowerCase();
+    principal = globalAdminPrincipalFromSession(actor);
+    email = principal.email;
   } catch {
     redirect('/dashboard');
   }
 
-  const organizations = await prisma.organization.findMany({
+  const organizations = await withGlobalAdminContextTransaction(principal, tx => tx.organization.findMany({
     orderBy: [{ schoolGroup: 'asc' }, { name: 'asc' }],
     include: {
       _count: {
         select: { students: true, collections: true, tenantUsers: true },
       },
     },
-  });
+  }));
 
   return (
     <div className="container-fluid p-4 p-md-5" style={{ maxWidth: '1300px', color: '#f8fafc' }}>

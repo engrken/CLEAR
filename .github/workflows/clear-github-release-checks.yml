@@ -43,10 +43,10 @@ jobs:
       NEXTAUTH_SECRET: ci-only-github-web-release-not-production
       SUPER_ADMIN_EMAIL: ci-superadmin@example.invalid
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
         with:
-          node-version: '22'
+          node-version: '24'
           cache: npm
       - name: Install web dependencies
         run: npm ci --no-audit --no-fund
@@ -58,10 +58,14 @@ jobs:
         env:
           CLEAR_CI_TENANT_FK_TEST_ENABLED: "1"
         run: node --test tests/ci-tenant-composite-fks.test.mjs
+      - name: Verify transaction-local tenant context and synthetic RLS on disposable PostgreSQL
+        run: node --experimental-strip-types --test scripts/ci/tenant-context-core.test.mjs scripts/ci/tenant-context-postgres.integration.test.mjs
       - name: Verify Global Admin audit-log append-only database triggers
         run: node --test tests/ci-global-admin-audit-append-only.test.mjs
       - name: Build production Next.js application against disposable PostgreSQL
         run: npm run build
+      - name: Run consolidated security source guards
+        run: npm run test:security
       - name: Run source regression acceptance tests
         run: node scripts/ci/run-clear-acceptance.mjs
       - name: Test automatic Google Play release guards
@@ -75,6 +79,8 @@ jobs:
         run: node --test tests/ci-ai-quota-postgres.test.mjs
       - name: Check mobile request-body byte limits and UTF-8 handling
         run: node --experimental-strip-types --test tests/mobile-body-limits.test.mjs
+      - name: Verify tenant-scoped MobileWebHandoff issue and redemption
+        run: node --experimental-strip-types --test tests/mobile-v1.5-web-handoff.test.mjs
       - name: Verify GitHub main ruleset policy transformation (no admin token required)
         run: node --test tests/ci-main-ruleset-policy.test.mjs
       - name: Verify UTC and Manila time contracts
@@ -108,7 +114,7 @@ jobs:
           echo "Web lint debt is at or below the measured main baseline. This is NOT a clean lint pass."
       - name: Upload web lint log on failure
         if: failure()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: clear-web-eslint
           path: /tmp/clear-web-eslint.log
@@ -126,8 +132,8 @@ jobs:
       run:
         working-directory: mobile
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
         with:
           node-version: '22'
           cache: npm

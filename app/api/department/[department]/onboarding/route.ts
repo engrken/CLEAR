@@ -14,7 +14,7 @@ export async function GET(_req: Request, { params }: Ctx) {
     const actor = await requireTenantMember(department);
     if (actor.isSuper || String(actor.role).toLowerCase() === 'superadmin')
       return json({ exempt: true, completed: true, tabs: [] });
-    return json(await getOnboardingState(actor.id, actor.role, effectiveTabs(actor.role, JSON.stringify(actor.allowedTabs))));
+    return json(await getOnboardingState(actor.organizationId, actor.id, actor.role, effectiveTabs(actor.role, JSON.stringify(actor.allowedTabs))));
   } catch { return json({ error: 'Not authorized or onboarding unavailable' }, 403); }
 }
 
@@ -29,6 +29,6 @@ export async function POST(req: Request, { params }: Ctx) {
     const actor = await requireTenantMember(department);
     if (actor.isSuper || String(actor.role).toLowerCase() === 'superadmin')
       return json({ exempt: true, completed: true });
-    return json(await completeOnboarding(actor.id, actor.role, effectiveTabs(actor.role, JSON.stringify(actor.allowedTabs))));
+    return json(await completeOnboarding(actor.organizationId, actor.id, actor.role, effectiveTabs(actor.role, JSON.stringify(actor.allowedTabs))));
   } catch { return json({ error: 'Not authorized or onboarding unavailable' }, 403); }
 }

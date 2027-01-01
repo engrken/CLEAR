@@ -2,9 +2,9 @@
 'use server';
 
 import { prisma } from '@/lib/prisma';
+import { financialTenantContextForOfficer, withFinancialContextTransaction } from '@/lib/financial-transaction';
 import { issueDepartmentOtp } from '@/lib/department-otp';
 import { requireTabAccess, isReservedGlobalAdminEmail } from '@/lib/permissions';
-import { logSystemAction } from '@/lib/logger';
 
 // All OTP issuing rules (cooldown, daily cap, Super Admin routing) live in lib/department-otp.ts.
 // verifyOtp was removed on purpose: login is NextAuth signIn('credentials') only, so there is no
@@ -30,61 +30,81 @@ export async function updateUserAccountStatus(
     throw new Error('Invalid status.');
   }
 
-  const target = await prisma.tenantUser.findUnique({ where: { id: String(targetUserId) } });
-  if (!target) throw new Error('User not found.');
+  const targetBootstrap = await prisma.tenantUser.findUnique({
+    where: { id: String(targetUserId) },
+    select: { organizationId: true, email: true },
+  });
+  if (!targetBootstrap) throw new Error('User not found.');
+  // This is an identity bootstrap lookup outside tenant RLS. Never call the
+  // root-client global-admin registry helper from inside a tenant transaction.
+  if (await isReservedGlobalAdminEmail(targetBootstrap.email)) {
+    throw new Error('Global Super Admin accounts cannot be modified as tenant users.');
+  }
 
   const org = await prisma.organization.findUnique({
-    where: { id: target.organizationId },
+    where: { id: targetBootstrap.organizationId },
     select: { id: true, subdomain: true },
   });
   if (!org) throw new Error('User not found.');
 
-  // Verifies the caller is an active member of THIS organization (or the Super Admin).
+  // Verifies the caller is an active member of THIS organization (or the verified Super Admin).
   const actor = await requireTabAccess('tab-users', org.subdomain);
   const actorIsSuper = Boolean(actor.isSuper);
   if (!actorIsSuper && !isAdminRole(actor.role)) {
     throw new Error('Only an Admin or Super Admin can change account status or unblock users.');
   }
-  if (await isReservedGlobalAdminEmail(target.email)) {
-    throw new Error('Global Super Admin accounts cannot be modified as tenant users.');
-  }
-  if (target.id === actor.id && newStatus !== 'Active') {
-    throw new Error('You cannot deactivate or block your own account.');
-  }
 
-  // Never leave an organization without an active administrator.
-  if (isAdminRole(target.role) && target.status === 'Active' && newStatus !== 'Active') {
-    const others = await prisma.tenantUser.count({
-      where: { organizationId: org.id, status: 'Active', role: { in: ADMIN_ROLE_VALUES }, NOT: { id: target.id } },
+  const changedTarget = await withFinancialContextTransaction(async tx => {
+    const target = await tx.tenantUser.findFirst({
+      where: { id: String(targetUserId), organizationId: org.id },
     });
-    if (others === 0) throw new Error('At least one active administrator must remain.');
-  }
+    if (!target) throw new Error('User not found.');
+    if (target.email !== targetBootstrap.email) {
+      throw new Error('The target account identity changed. Reload and try again.');
+    }
+    if (target.id === actor.id && newStatus !== 'Active') {
+      throw new Error('You cannot deactivate or block your own account.');
+    }
 
-  const res = await prisma.tenantUser.updateMany({
-    where: { id: target.id, organizationId: org.id },
-    data: {
-      status: newStatus,
-      ...(newStatus === 'Active'
-        ? { otpAttempts: 0, otpCode: null, otpExpires: null }
-        : { otpCode: null, otpExpires: null }),
-    },
-  });
-  if (res.count !== 1) throw new Error('User not found.');
+    // Never leave an organization without an active administrator.
+    if (isAdminRole(target.role) && target.status === 'Active' && newStatus !== 'Active') {
+      const others = await tx.tenantUser.count({
+        where: { organizationId: org.id, status: 'Active', role: { in: ADMIN_ROLE_VALUES }, NOT: { id: target.id } },
+      });
+      if (others === 0) throw new Error('At least one active administrator must remain.');
+    }
 
-  if (newStatus === 'Active') {
-    // Clears a temporary lockout if BLOCK_MODE is 'temporary' (harmless otherwise).
-    await prisma.authThrottle.deleteMany({ where: { key: `dept-otp-lock:${target.id}` } });
-  }
+    const res = await tx.tenantUser.updateMany({
+      where: { id: target.id, organizationId: org.id },
+      data: {
+        status: newStatus,
+        ...(newStatus === 'Active'
+          ? { otpAttempts: 0, otpCode: null, otpExpires: null }
+          : { otpCode: null, otpExpires: null }),
+      },
+    });
+    if (res.count !== 1) throw new Error('User not found.');
 
-  await logSystemAction(
-    org.id,
-    actor.name,
-    'UPDATE_ACCOUNT_STATUS',
-    `Set ${target.username} (${target.fullName}) to ${newStatus}.`
-  );
+    if (newStatus === 'Active') {
+      // AuthThrottle is identity/bootstrap state; clear the target's OTP lock in the same transaction.
+      await tx.authThrottle.deleteMany({ where: { key: `dept-otp-lock:${target.id}` } });
+    }
+
+    try {
+      await tx.systemLog.create({ data: {
+        organizationId: org.id,
+        user: actor.fullName || actor.name || actor.email || 'Admin',
+        action: 'UPDATE_ACCOUNT_STATUS',
+        details: `Set ${target.username} (${target.fullName}) to ${newStatus}.`,
+      } });
+    } catch (error) {
+      console.warn('Account status audit logging failed.', error);
+    }
+    return target;
+  }, financialTenantContextForOfficer(org.id, actor, 'tab-users'));
 
   return {
     success: true,
-    message: `Account status for ${target.fullName} updated to ${newStatus}.`,
+    message: `Account status for ${changedTarget.fullName} updated to ${newStatus}.`,
   };
 }

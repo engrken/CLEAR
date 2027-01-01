@@ -9,6 +9,7 @@ import { manilaDateInput } from '@/lib/clear-timezone';
 import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { requireTabAccess } from "@/lib/permissions";
+import { financialTenantContextForOfficer, withFinancialContextTransaction } from "@/lib/financial-transaction";
 import { revalidatePath } from "next/cache";
 import { auth } from "@/auth";
 import { put, del } from "@vercel/blob";
@@ -79,6 +80,7 @@ async function requireSetupOrganization(department: string) {
   return {
     cleanDepartment,
     organization,
+    officerIdentity: user,
     officerName: String(
       actor.fullName ||
         actor.name ||
@@ -106,13 +108,13 @@ export async function saveInitialFunds(
   adjustmentReason = "",
   savedFundSnapshot: { id: string; fundName: string; amount: number }[] = [],
 ) {
-  const { cleanDepartment, organization, officerName } = await requireSetupOrganization(department);
+  const { cleanDepartment, organization, officerName, officerIdentity } = await requireSetupOrganization(department);
   const academicYear = String(ay || "").trim();
   const academicTerm = String(term || "").trim();
-  const calendarRecord = await prisma.academicPeriodConfig.findMany({
+  const calendarRecord = await withFinancialContextTransaction(tx => tx.academicPeriodConfig.findMany({
     where: { organizationId: organization.id },
     select: { academicYear: true, mode: true, includeSummer: true },
-  });
+  }), financialTenantContextForOfficer(organization.id, officerIdentity, "tab-setup"));
   const calendarMap = Object.fromEntries(calendarRecord.map(row => [row.academicYear, {
     mode: row.mode as "Semester" | "Trimester" | "FullYear", includeSummer: row.includeSummer,
   }]));
@@ -169,7 +171,7 @@ export async function saveInitialFunds(
   }
   const known = new Map(savedFundSnapshot.map(row => [row.id, row]));
 
-  const result = await prisma.$transaction(async tx => {
+  const result = await withFinancialContextTransaction(async tx => {
     const where = { organizationId: organization.id, academicYear, term: academicTerm };
     const existing = await tx.fund.findMany({ where, orderBy: { fundName: "asc" } });
     const usage = await inspectFundUsage(tx, organization.id, existing);
@@ -315,7 +317,7 @@ export async function saveInitialFunds(
       details: `Fund-pool changes for ${academicTerm} (${academicYear}): ${changes.join("; ")}. Reason: ${explanation || "Initial configuration / zero-opening pool creation"}`,
     }});
     return { created, changed: changes.length, message: `${changes.length} fund-pool change(s) saved with audit history.` };
-  }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable, timeout: 30000, maxWait: 10000 });
+  }, financialTenantContextForOfficer(organization.id, officerIdentity, "tab-setup"), { isolationLevel: Prisma.TransactionIsolationLevel.Serializable, timeoutMs: 30000, maxWaitMs: 10000 });
 
   const root = `/department/${cleanDepartment}`;
   for (const route of ["", "/setup", "/setup/collections", "/summary", "/reports", "/advances", "/realign", "/liquidations", "/collections", "/cashier-remittance", "/collectibles"]) {
@@ -372,6 +374,7 @@ export async function updateEntityLogo(formData: FormData) {
   const {
     organization,
     cleanDepartment,
+    officerIdentity,
   } = await requireSetupOrganization(org.subdomain);
 
   if (organization.id !== org.id) {
@@ -411,10 +414,10 @@ export async function updateEntityLogo(formData: FormData) {
       contentType: logoFile.type,
     });
 
-    await prisma.organization.update({
+    await withFinancialContextTransaction(tx => tx.organization.update({
       where: { id: org.id },
       data: { logo: blob.url },
-    });
+    }), financialTenantContextForOfficer(organization.id, officerIdentity, "tab-setup"));
 
     // Delete the previous image only after the database update succeeds.
     if (
@@ -462,14 +465,14 @@ export async function reverseRollover(
   transferId: string,
   reason: string
 ) {
-  const { cleanDepartment, organization, officerName } = await requireSetupOrganization(department);
+  const { cleanDepartment, organization, officerName, officerIdentity } = await requireSetupOrganization(department);
   const id = String(transferId || "").trim();
   const explanation = String(reason || "").trim();
   if (!id || explanation.length < 5 || explanation.length > 1000) {
     throw new Error("Choose a rollover and provide a reversal reason of 5–1,000 characters.");
   }
 
-  const reversal = await prisma.$transaction(async tx => {
+  const reversal = await withFinancialContextTransaction(async tx => {
     const first = await tx.fundTransfer.findFirst({
       where: { id, organizationId: organization.id },
     });
@@ -719,7 +722,11 @@ export async function reverseRollover(
       reversedBy: officerName,
       reversedAt: manilaDateInput(firstReversalDate || new Date()),
     };
-  }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable, timeout: 30000, maxWait: 10000 });
+  }, financialTenantContextForOfficer(organization.id, officerIdentity, "tab-setup"), {
+    isolationLevel: Prisma.TransactionIsolationLevel.Serializable,
+    timeoutMs: 30000,
+    maxWaitMs: 10000,
+  });
 
   const root = `/department/${cleanDepartment}`;
   for (const route of ["", "/setup", "/setup/collections", "/collections", "/collectibles", "/summary", "/realign", "/reports", "/advances", "/liquidations"]) {

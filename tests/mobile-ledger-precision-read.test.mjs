@@ -80,8 +80,8 @@ test('ledger read never fabricates zero or silently rounds sub-cent amounts', ()
 test('read-only original global and officer authorization remains enforced', () => {
   const global = read('app/api/mobile/global/orgs/[org]/ledger/route.ts');
   const officer = read('app/api/mobile/orgs/[org]/ledger/route.ts');
-  assert.match(global, /requireGlobalMobileTenant\(req, slug\)/);
+  assert.match(global, /withGlobalMobileTenantContext\(req, slug,/);
   assert.match(officer, /requireMobileOfficer\(req, slug, 'tab-overview'\)/);
-  assert.match(global, /listLedger\(org, \{ limit: 100 \}\)/);
+  assert.match(global, /listLedger\(org, \{ limit: 100 \}, transaction\)/);
   assert.doesNotMatch(global + officer, /export const POST|export const PUT|export const PATCH|export const DELETE/);
 });

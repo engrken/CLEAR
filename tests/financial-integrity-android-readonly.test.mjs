@@ -51,7 +51,9 @@ test('Android must not invent or accept a user-selected OR when financial writes
   const paymentClient = mobile.slice(mobile.indexOf('  recordPayment:'), mobile.indexOf('  getRemittance:'));
   assert.match(paymentClient, /amountCentavos: payment\.amountCentavos/);
   assert.doesNotMatch(paymentClient, /orNumber:\s*p\.orNumber/);
-  assert.match(web, /return postAuthorizedPayment\(cleanDepartment, data, officer\)/);
+  assert.match(web, /return postAuthorizedPayment\(cleanDepartment, data, officer, \{/);
+  assert.match(web, /id: String\(officer\.organizationId\)/);
+  assert.match(web, /subdomain: cleanDepartment/);
   assert.match(read('app/api/mobile/orgs/[org]/payments/route.ts'), /orNumber:\s*result\.orNumber/);
   assert.match(read('mobile/src/api/config.ts'), /PAYMENT_WRITES_ENABLED = false/);
 });

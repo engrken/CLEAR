@@ -38,7 +38,7 @@ jobs:
       EXPO_PUBLIC_API_URL: https://clearsys.vercel.app/api/mobile
       EXPO_PUBLIC_CLEAR_RELEASE_KIND: live-readonly-internal
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
       - name: Validate manual QA approvals before native work
         env:
           DATABASE_MAPPING_VERIFIED: ${{ inputs.production_database_mapping_verified }}
@@ -58,7 +58,7 @@ jobs:
             exit 1
           fi
           echo "Manual QA approvals passed. This workflow remains read-only against Production."
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
         with:
           node-version: '22'
           cache: npm
@@ -96,7 +96,7 @@ jobs:
         run: npm ci
       - name: Validate TypeScript
         run: npm run typecheck
-      - uses: actions/setup-java@v4
+      - uses: actions/setup-java@dded0888837ed1f317902acf8a20df0ad188d165
         with:
           distribution: temurin
           java-version: '17'
@@ -119,7 +119,7 @@ jobs:
             echo "::error::Android SDK license acceptance failed."
             exit "$sdk_status"
           fi
-      - uses: gradle/actions/setup-gradle@v4
+      - uses: gradle/actions/setup-gradle@017a9effdb900e5b5b2fddfb590a105619dca3c3
       - name: Generate Android native project locally (no Expo cloud build)
         run: npx expo prebuild --platform android --non-interactive --no-install
       - name: Confirm release variant is QA debug-signed (never a store release)
@@ -144,7 +144,7 @@ jobs:
           test -s "$APK"
           sha256sum "$APK" | tee android-qa-apk.sha256
           echo "APK built for controlled device QA only; no release or distribution."
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: clear-production-readonly-internal-qa-apk
           path: |

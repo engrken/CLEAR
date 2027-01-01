@@ -38,11 +38,22 @@ test('preset grants are not broadened by Android UI', () => {
 
 test('department superadmin label is not converted to a global identity', () => {
   const serializer = source('lib/mobile/serialize.ts');
-  assert.match(serializer, /role = String\(user\.role/);
+  assert.ok(serializer.includes("const role = String(user.role || 'viewer').trim().toLowerCase() || 'viewer';"));
   assert.match(serializer, /scope: 'department'/);
-  assert.doesNotMatch(serializer, /role.*'superadmin'.*'admin'/);
+  assert.ok(serializer.includes('effectiveTabs(user.role, user.allowedTabs)'));
   const global = source('lib/mobile/global-session.ts');
-  assert.match(global, /verifyGlobalAdminSession/);
+  // Global authorization is issued only from a verified GlobalIdentity, then
+  // persisted with its immutable administrator ID and session version. Each
+  // bearer request revalidates those claims and the active DB row inside the
+  // separate global-admin transaction; it never calls tenant role serialization.
+  assert.match(global, /createGlobalMobileSession\(identity/);
+  assert.match(global, /withGlobalAdminContextTransaction\(principalFromIdentity\(identity\)/);
+  assert.match(global, /export async function requireGlobalMobileAdmin/);
+  assert.match(global, /principalFromSession\(bootstrap\)/);
+  assert.match(global, /record\.globalAdminId !== bootstrap\.globalAdminId/);
+  assert.match(global, /record\.globalAdminVersion !== bootstrap\.globalAdminVersion/);
+  assert.match(global, /admin\.sessionVersion !== record\.globalAdminVersion/);
+  assert.match(global, /withGlobalAdminContextTransaction/);
 });
 
 test('mobile route guards are server enforced on the appropriate tab', () => {
@@ -88,9 +99,12 @@ test('JIECEP officer path explicitly offers the separate global OTP sign-in', ()
 test('every mobile global tenant route separately revalidates global admin and allows GET only', () => {
   const guard = source('lib/mobile/global-tenant.ts');
   assert.match(guard, /requireGlobalMobileAdmin\(req\)/);
+  assert.match(guard, /withGlobalAdminMobileTenantContextTransaction/);
+  assert.doesNotMatch(guard, /requireGlobalMobileTenant/);
   for (const name of ['dashboard', 'students', 'ledger', 'remittances']) {
     const route = source(`app/api/mobile/global/orgs/[org]/${name}/route.ts`);
-    assert.match(route, /requireGlobalMobileTenant\(req, slug\)/);
+    assert.match(route, /withGlobalMobileTenantContext\(req, slug,/);
+    assert.doesNotMatch(route, /requireGlobalMobileTenant\(req, slug\)/);
     assert.match(route, /export const GET/);
     assert.doesNotMatch(route, /export const (?:POST|PUT|PATCH|DELETE)/);
   }

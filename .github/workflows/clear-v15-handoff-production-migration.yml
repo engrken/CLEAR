@@ -15,7 +15,7 @@ on:
 
 permissions:
   contents: read
-  statuses: read
+  checks: read
 
 concurrency:
   group: clear-production-prisma-migration
@@ -33,10 +33,10 @@ jobs:
       CI: 'true'
       DATABASE_URL: ${{ secrets.CLEAR_PRODUCTION_DATABASE_URL }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
-          node-version: '22'
+          node-version: '24'
           cache: npm
       - name: Match operator approval with checked-out production commit
         env:
@@ -47,25 +47,28 @@ jobs:
             echo "::error::Approved SHA is not the exact checked-out main commit"
             exit 1
           fi
-      - name: Require all four reviewed CI contexts for exact main SHA
+      - name: Require all six repository GitHub Actions checks for exact main SHA
         env:
           GITHUB_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
         run: |
           node --input-type=module <<'CHECK'
           const res = await fetch('https://api.github.com/repos/' + process.env.REPO +
-            '/commits/' + process.env.GITHUB_SHA + '/status', {
+            '/commits/' + process.env.GITHUB_SHA + '/check-runs?per_page=100', {
             headers: { Authorization: 'Bearer ' + process.env.GITHUB_TOKEN,
               Accept: 'application/vnd.github+json' },
             signal: AbortSignal.timeout(15000),
           });
-          if (!res.ok) throw Error('GitHub CI commit status could not be verified.');
+          if (!res.ok) throw Error('GitHub Actions check runs could not be verified.');
           const data = await res.json();
-          const required = ['ci/circleci: web', 'ci/circleci: mobile',
-            'ci/circleci: financial-security', 'ci/circleci: student-auth-security'];
-          for (const context of required) {
-            if (!data.statuses?.some(s => s.context === context && s.state === 'success'))
-              throw Error('Required reviewed CI context has not succeeded: ' + context);
+          const required = ['clear-web', 'clear-mobile', 'authenticated-actions',
+            'audit', 'migrate', 'sequence'];
+          for (const name of required) {
+            const matches = (data.check_runs || []).filter(check =>
+              check.name === name && check.head_sha === process.env.GITHUB_SHA &&
+              check.app?.id === 15368);
+            if (!matches.some(check => check.status === 'completed' && check.conclusion === 'success'))
+              throw Error('Required GitHub Actions check has not succeeded on the approved SHA: ' + name);
           }
           CHECK
       - name: Verify scoped production database credential exists

@@ -40,3 +40,34 @@ The companion [tenant ownership inventory](tenant-database-ownership-inventory.m
 ## Non-goals
 
 This preflight does not enable or force RLS, alter role memberships/ownership/grants/passwords/environment variables, apply migrations, touch production rows, use real financial records for tests, trigger Preview deployments, or deploy. The next slice is transaction-scoped tenant context and a synthetic two-organization CI harness—not a blanket RLS migration.
+
+
+## 2026-12-30 — RLS context trust boundary and rollout contract
+
+### Important trust boundary
+
+A transaction-local custom setting such as `app.current_organization_id` is **not an authenticated identity**. A PostgreSQL role that can issue arbitrary SQL can generally call `set_config` for a custom setting itself. Therefore, a policy that trusts only `current_setting('app.current_organization_id', true)` protects against omitted tenant predicates and accidental cross-tenant query paths only when the application correctly establishes context; it does not contain an attacker who has arbitrary SQL execution under the shared runtime credential and can forge the setting.
+
+Do not describe the current context helper or a future GUC-only RLS policy as a defense against a compromised application runtime credential. The helper must continue to set context transaction-locally, verify the setting, and require every query to use the same transaction client, but those properties alone do not authenticate the tenant to PostgreSQL.
+
+### Policy and role design requirements
+
+Before any RLS migration is proposed for Production:
+
+1. Classify each table as tenant-owned, global control-plane, authentication/identity, maintenance, public onboarding, or mixed-scope. For tenant-owned tables, identify the authoritative tenant key and every relationship/foreign-key path.
+2. For each tenant table, specify both `USING` and `WITH CHECK` predicates. Define how INSERT, UPDATE, DELETE, SELECT, upsert, nested writes, relation filters, raw SQL, and background jobs behave with missing or mismatched context.
+3. Decide and document the threat model. GUC-only policies are defense-in-depth against application query omissions, not against a malicious or compromised shared runtime credential. Stronger database-level tenant identity requires a trust mechanism the runtime SQL caller cannot forge, such as independently authenticated per-tenant database principals or a database-verifiable signed context whose signing authority is not available to the shared query runtime. Do not claim this stronger property until the trust chain and rotation/revocation process are implemented and tested.
+4. Keep migration/owner credentials separate from runtime credentials. The runtime principal must not own tenant tables, bypass RLS, alter policies/functions, grant itself privileges, or assume a role with broader access. Verify effective/inherited role membership and schema/database privileges, not only direct table grants.
+5. Keep global administrator, OTP, registration, maintenance, backup/restore, and mixed mobile-handoff operations out of blanket tenant policies. Give each a narrowly scoped control-plane policy and capability; do not infer a global bypass from a user-supplied tenant setting.
+6. Test with at least two synthetic organizations and the exact restricted runtime principal: no context, forged context, wrong context, read/write/upsert/nested relation, raw SQL, connection reuse, rollback, job identity, and global-admin negative/positive cases. Tests using a migration owner or superuser are not evidence of runtime RLS enforcement.
+
+### Current implementation status
+
+The current transaction-local settings and context helpers remain application plumbing only. No Production RLS policy, FORCE RLS, role, grant, secret, or database connection was changed in this review. The next safe deliverable is a reviewed per-table policy matrix and trust-model decision, followed by disposable PostgreSQL tests under a restricted synthetic runtime role. Production catalog inspection still requires an explicitly authorized read-only run using the actual restricted runtime credential.
+
+
+## 2026-12-30 — read-only catalog coverage expansion
+
+The guarded posture collector now includes non-system schemas and their effective USAGE/CREATE privileges; current-database CONNECT/CREATE/TEMP privileges; views and materialized views alongside ordinary/partitioned tables (including relation options such as view security settings); executable routines with owner, SECURITY DEFINER flag, configured routine settings/search-path data and effective EXECUTE privilege; default ACL entries; and effective/transitive role membership in addition to direct memberships.
+
+These are fixed catalog SELECT statements executed only after the CLI starts and verifies a read-only transaction. The change expands what the source audit can report; it is not a live database inspection. The CLI has not been run against CLEAR Neon or Production, and no role/grant, schema, policy, migration or environment was changed.

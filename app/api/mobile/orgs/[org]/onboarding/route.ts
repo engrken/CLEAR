@@ -6,12 +6,12 @@ import { getOnboardingState, completeOnboarding } from '@/lib/collaboration-serv
 type Ctx = { params: Promise<{ org: string }> };
 export const GET = handler(async (req: Request, { params }: Ctx) => {
   const { org: slug } = await params;
-  const { officer } = await requireMobileOfficer(req, slug, null);
-  return getOnboardingState(officer.id, officer.role, effectiveTabs(officer.role, officer.allowedTabs));
+  const { officer, org } = await requireMobileOfficer(req, slug, null);
+  return getOnboardingState(org.id, officer.id, officer.role, effectiveTabs(officer.role, officer.allowedTabs));
 });
 export const POST = handler(async (req: Request, { params }: Ctx) => {
   const { org: slug } = await params;
-  const { officer } = await requireMobileOfficer(req, slug, null);
-  return completeOnboarding(officer.id, officer.role, effectiveTabs(officer.role, officer.allowedTabs));
+  const { officer, org } = await requireMobileOfficer(req, slug, null);
+  return completeOnboarding(org.id, officer.id, officer.role, effectiveTabs(officer.role, officer.allowedTabs));
 });
 export const OPTIONS = preflight;
