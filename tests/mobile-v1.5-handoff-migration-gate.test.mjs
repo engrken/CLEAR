@@ -34,9 +34,9 @@ test('production migration workflow is manual and isolated from APK packaging', 
   for (const checkName of ['clear-web', 'clear-mobile', 'authenticated-actions', 'audit', 'migrate', 'sequence']) {
     assert.ok(workflow.includes("'" + checkName + "'"), 'Missing required GitHub Actions check ' + checkName);
   }
-  assert.match(workflow, /check\\.head_sha === process\\.env\\.GITHUB_SHA/);
-  assert.match(workflow, /check\\.app\\?\\.id === 15368/);
-  assert.doesNotMatch(workflow, /ci\\/circleci/);
+  assert.match(workflow, /check\.head_sha === process\.env\.GITHUB_SHA/);
+  assert.match(workflow, /check\.app\?\.id === 15368/);
+  assert.doesNotMatch(workflow, /ci\/circleci/);
   assert.doesNotMatch(workflow, /Vercel production release is not confirmed/);
   assert.match(workflow, /preflight|Preflight/);
   assert.match(workflow, /node scripts\/ci\/verify-handoff-production-migration\.mjs pre/);
