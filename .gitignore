@@ -44,3 +44,7 @@ next-env.d.ts
 
 .vercel
 .env*
+
+# Personal or financial workbooks must never be committed
+*.xlsx
+*.xls

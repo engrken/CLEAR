@@ -18,7 +18,7 @@ The original source was moved from repository root to `scripts/legacy/seed-excel
 
 `Department Financial Audit Database.xlsx`
 
-This workbook is left unchanged for historical evidence; moving/replacing it is a separate data-retention decision. No runtime route imports the archived script.
+The workbook was removed from the repository on 1 January 2027 as outdated. Do not add it back. No runtime route imports the archived script.
 
 ## Controlled local-only recovery procedure
 
