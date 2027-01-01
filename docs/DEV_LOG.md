@@ -270,3 +270,76 @@ No tests, lint, type-check, build, workflow, CircleCI, Neon/Production database 
 - Added a source regression that checks the two root Prisma bootstrap lookups return only the minimum ticket/session identity metadata needed to select the correct principal transaction.
 - The ticket-hash lookup is explicitly non-consuming; ticket status, source officer session, tenant membership, current tab permission, and one-row consumption are revalidated inside the officer transaction. Global session and ticket are revalidated under the global-principal transaction before consumption.
 - The test also guards against accidentally adding bearer/token/secret fields to bootstrap projections. Validation remains deferred; this is a source contract, not proof of RLS enforcement.
+
+## 2027-01-01 — Cross-agent handoff: Global Admin migrations and CRON_SECRET verification
+
+**Completed**
+- Confirmed CLEAR Production Neon backup snapshot `snap-billowing-feather-b3jeynnf` exists before migration work.
+- Applied `20261226000100_global_admin_audit_append_only` followed by `20261228000100_global_admin_bootstrap_revocation` to CLEAR Production. Verified both Prisma ledger entries are finished and checksums match the exact SQL files on main.
+- Verified all four append-only triggers are enabled: UPDATE/DELETE and TRUNCATE guards on `GlobalAdminAudit` and `GlobalAdminBootstrapRevocation`. Revocation table remains empty; no admin was revoked.
+- Tested all six UPDATE/DELETE/TRUNCATE attempts on a disposable branch; each was rejected with SQLSTATE `55000`. Deleted the disposable branch after verification.
+- Confirmed Vercel project `clearsys` has `CRON_SECRET` targeted to **Production**, type **sensitive**. Preview and Development entries also exist. Metadata-only verification; value not decrypted, printed, rotated or changed.
+- Reviewed cron routes: backup and digital-receipt handlers both use bearer authorization against `CRON_SECRET`; current `vercel.json` schedules only `/api/cron/backup`. Digital receipts route is not scheduled there; do not add/change cadence without idempotency, frequency and cost review.
+- No secret read/rotation, workflow dispatch or deployment occurred.
+
+**Current state**
+- Database migrations are applied; application changes are not deployed.
+- Latest main commit checked: `3bf9196d337ef805bb7fa8df60a8881da974522d` (PR #234 merge).
+- Production RLS remains disabled. Policy matrix/runbook is a design gate; do not enable until runtime roles, tenant-context issuance, bypass boundaries and integration tests pass.
+- Append-only triggers are defense-in-depth, not a complete tamper-proof archive. Independent off-database archive/retention and runtime-role privilege review remain open.
+
+**Next agent**
+1. Maintain limited Production-only deployment policy; never create/deploy Preview.
+2. Recheck main and open PR heads/bases; refresh stacked branches.
+3. Continue trusted tenant-context/runtime-role isolation, including moving public online-remittance roster matching inside the same tenant-context transaction.
+4. Finish disposable-PostgreSQL RLS tests for ORM, raw SQL, jobs, global admin and worker paths. Keep Production RLS disabled until gates pass.
+5. Complete audit archive/tamper-resistance and bootstrap-revocation end-to-end tests.
+6. Continue receipt retry/void concurrency work only after refreshing dependency stack against main.
+7. Before any release, verify exact main SHA, migration ledger, snapshot and required GitHub Actions; no deployment is authorized by this log entry.
+
+**Secret handling:** `CRON_SECRET` exists in Production as a sensitive variable. Never disclose it in logs, commits, PR descriptions or handoffs. Rotate only if missing/compromised or deliberately approved.
+
+
+## 2027-01-02 — Cross-agent continuation: CLEAR tenant-remittance and receipt-delivery review
+
+**Completed**
+- Rechecked CLEAR main at `3bf9196d337ef805bb7fa8df60a8881da974522d`.
+- Re-read `submitOnlineRemittance`, the API authorization inventory and its source-contract tests. The public student roster lookup already uses `tx.student.findFirst` inside the same Serializable `withFinancialTransaction` callback as fee/period checks, duplicate-reference checks, pending-remittance insert and audit write. The prior handoff's wording that this remained pending was stale; no new code change is required for that item.
+- Reviewed Draft PR #232's receipt delivery/void coordination. Source includes a shared organization+OR advisory lock, in-transaction reload and validation for resend/retry, active SMTP lease protection, stale-lease compare-and-update fencing, dispatcher lock/re-read before SMTP claim, deterministic base/suffix lock order, and SMTP after the short claim transaction commits.
+- Confirmed PR #232 remains Draft and stacked on #231 → #230 → #225 → #224 → #213. Do not merge it independently or bypass that sequence.
+- Confirmed Production RLS remains a separate design/restricted-role validation gate; custom GUC context alone is not an unforgeable DB identity.
+
+**Validation and boundaries**
+- This was a read-only GitHub source/PR review. No tests, lint, type-check, build, workflow dispatch, database query/migration, role/grant, financial write, secret change, merge, or deployment was performed.
+- No Preview or Production deployment was created.
+
+**Next agent**
+1. Refresh #213/#224/#225/#230/#231/#232 heads and dependency relationships before editing; reconcile any changed base/head SHA.
+2. Finish restricted-runtime-role RLS tests and trusted context/role design. Keep Production RLS disabled.
+3. Continue independent Global Admin audit archive/retention and bootstrap-revocation end-to-end work.
+4. Validate receipt retry/void changes only in the consolidated validation pass after development updates are complete; preserve at-least-once SMTP semantics in documentation.
+5. Recheck and refresh the SAGA/CLEAR handoff PRs before any merge. Production-only release, no Preview.
+
+
+## 2027-01-02 — Cross-project continuation: CLEAR dependency and transaction checkpoint
+
+**Completed**
+- Rechecked CLEAR `main` at `3bf9196d337ef805bb7fa8df60a8881da974522d`.
+- Revalidated the public online-remittance student match in the current `main` source and the corresponding regression contract. The canonical Student lookup is inside the same Serializable organization-context financial transaction as period/fee validation, duplicate-reference checks, pending proof creation and audit logging. This is complete on `main`; the earlier “remaining” wording in older handoffs should not be repeated.
+- Re-reviewed PR #232's receipt resend/retry/dispatch/void safeguards. The branch contains the shared receipt advisory-lock ordering, in-transaction status reloads, active SMTP lease preservation, stale-lease conditional updates and post-commit SMTP provider call boundary.
+- Rechecked GitHub branch comparisons: the #231 RLS/audit branch is 95 commits behind current main; the #232 receipt branch diverges 38 commits ahead / 21 behind its declared base. PR #232 currently reports non-mergeable. Keep the complete #213 → #224 → #225 → #230 → #231 → #232 dependency order; do not force-push, retarget or merge individual children before a deliberate stack refresh.
+- Production RLS remains disabled. The custom GUC transaction context alone is not a trusted database identity; actual restricted-runtime grants and negative tests remain release gates.
+
+**Validation and boundaries**
+- Read-only GitHub source and commit-graph review only. No code change to the CLEAR application, test execution, type-check, lint, build, workflow dispatch, Neon/Production query, migration, role/grant, financial write, secret, merge or deployment occurred.
+- No Preview or Production deployment was created.
+
+**Next agent**
+1. Refresh the #213/#224/#225/#230/#231/#232 dependency stack against current main in parent-to-child order. Reconcile changed files and preserve concurrent changes before updating any branch refs.
+2. Run the consolidated tests, isolated PostgreSQL RLS suite, Prisma validation, type-check, lint and build only after the source stack is stabilized.
+3. Keep Production RLS disabled until trusted context/role separation and restricted-runtime two-tenant tests pass.
+4. Complete independent Global Admin audit archive/retention and bootstrap-revocation end-to-end coverage.
+5. Keep receipt retry/void concurrency code Draft until consolidated validation passes; preserve at-least-once email semantics.
+
+**Cross-project implementation pointer**
+- SAGA request-body hardening is proposed in Draft PR #422: https://github.com/engrken/mysaga/pull/422. It streams and caps the Engineering HQ multipart schedule form at 4 KiB and bearer score JSON at 175,000 bytes. Its tests/build/CI remain deliberately deferred. Production-only release policy, no Preview.
