@@ -5,7 +5,7 @@ import { signIn, getSession } from 'next-auth/react';
 import { useRouter, useSearchParams } from 'next/navigation';
 
 const GLOBAL_WEB_PATHS = new Set(['/dashboard/provisions', '/dashboard/provisions/maintenance']);
-const ALLOWED_WEB_MODULE_PATHS = new Set(["/summary","/students","/clearance","/collections","/collections/history","/remittances","/penalties","/advances","/liquidations","/collectibles","/reports","/void","/realign","/users","/setup"]);
+const ALLOWED_WEB_MODULE_PATHS = new Set(["/summary","/students","/clearance","/collections","/collections/history","/remittances","/penalties","/advances","/liquidations","/collectibles","/reports","/void","/realign","/users","/setup","/arrears-reconciliation","/cashier-remittance"]);
 
 /** Browser receives a short-lived ticket, never a mobile bearer credential. */
 function MobileHandoffExchange() {
