@@ -298,3 +298,24 @@ No tests, lint, type-check, build, workflow, CircleCI, Neon/Production database 
 7. Before any release, verify exact main SHA, migration ledger, snapshot and required GitHub Actions; no deployment is authorized by this log entry.
 
 **Secret handling:** `CRON_SECRET` exists in Production as a sensitive variable. Never disclose it in logs, commits, PR descriptions or handoffs. Rotate only if missing/compromised or deliberately approved.
+
+
+## 2027-01-02 — Cross-agent continuation: CLEAR tenant-remittance and receipt-delivery review
+
+**Completed**
+- Rechecked CLEAR main at `3bf9196d337ef805bb7fa8df60a8881da974522d`.
+- Re-read `submitOnlineRemittance`, the API authorization inventory and its source-contract tests. The public student roster lookup already uses `tx.student.findFirst` inside the same Serializable `withFinancialTransaction` callback as fee/period checks, duplicate-reference checks, pending-remittance insert and audit write. The prior handoff's wording that this remained pending was stale; no new code change is required for that item.
+- Reviewed Draft PR #232's receipt delivery/void coordination. Source includes a shared organization+OR advisory lock, in-transaction reload and validation for resend/retry, active SMTP lease protection, stale-lease compare-and-update fencing, dispatcher lock/re-read before SMTP claim, deterministic base/suffix lock order, and SMTP after the short claim transaction commits.
+- Confirmed PR #232 remains Draft and stacked on #231 → #230 → #225 → #224 → #213. Do not merge it independently or bypass that sequence.
+- Confirmed Production RLS remains a separate design/restricted-role validation gate; custom GUC context alone is not an unforgeable DB identity.
+
+**Validation and boundaries**
+- This was a read-only GitHub source/PR review. No tests, lint, type-check, build, workflow dispatch, database query/migration, role/grant, financial write, secret change, merge, or deployment was performed.
+- No Preview or Production deployment was created.
+
+**Next agent**
+1. Refresh #213/#224/#225/#230/#231/#232 heads and dependency relationships before editing; reconcile any changed base/head SHA.
+2. Finish restricted-runtime-role RLS tests and trusted context/role design. Keep Production RLS disabled.
+3. Continue independent Global Admin audit archive/retention and bootstrap-revocation end-to-end work.
+4. Validate receipt retry/void changes only in the consolidated validation pass after development updates are complete; preserve at-least-once SMTP semantics in documentation.
+5. Recheck and refresh the SAGA/CLEAR handoff PRs before any merge. Production-only release, no Preview.
