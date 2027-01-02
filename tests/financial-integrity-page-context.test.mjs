@@ -18,3 +18,10 @@ test('department pages do not query tenant tables on the global client', () => {
     .filter(path => unscoped.test(readFileSync(path, 'utf8')));
   assert.deepEqual(offenders, []);
 });
+
+test('no page opens one context transaction inside another', () => {
+  for (const file of ['advances/page.tsx', 'liquidations/page.tsx']) {
+    const source = readFileSync(new URL(`../app/department/[department]/(protected)/${file}`, import.meta.url), 'utf8');
+    assert.doesNotMatch(source, /tx =>\s*withOrganizationContextTransaction/);
+  }
+});

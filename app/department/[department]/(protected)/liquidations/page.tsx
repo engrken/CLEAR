@@ -81,8 +81,7 @@ export default async function LiquidationsPage({
   // 5. Fetch cash advances, funds, historical liquidations, and the period status.
   let canVoid = false;
   try { await requireTabAccess("tab-void", cleanDepartment); canVoid = true; } catch { /* no void rights */ }
-  const [allAdvances, funds, rawPastAudits, periodLedger] = await withOrganizationContextTransaction(organization.id, tx =>
-    withOrganizationContextTransaction(organization.id, tx => Promise.all([
+  const [allAdvances, funds, rawPastAudits, periodLedger] = await withOrganizationContextTransaction(organization.id, tx => Promise.all([
       tx.cashAdvance.findMany({
         where: {
           organizationId: organization.id,
@@ -108,8 +107,7 @@ export default async function LiquidationsPage({
           orderBy: { date: 'desc' },
         }),
       getPeriodLedger(tx, organization.id, ay, term),
-    ]))
-  );
+    ]));
 
   // Prisma Decimal fields must be normalized before crossing the server/client boundary.
   // In particular, the form uses toFixed() after selecting an advance.

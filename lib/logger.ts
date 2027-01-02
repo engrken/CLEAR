@@ -1,5 +1,4 @@
 import 'server-only';
-import { prisma } from '@/lib/prisma';
 import { withOrganizationContextTransaction } from '@/lib/tenant-context';
 
 /** For security/financial actions which must fail if the audit trail cannot be saved. */

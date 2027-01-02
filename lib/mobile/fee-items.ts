@@ -1,5 +1,4 @@
 import type { Organization } from '@prisma/client';
-import { prisma } from '@/lib/prisma';
 import { toCents } from '@/app/department/[department]/(protected)/realign/ledger';
 import { withOrganizationContextTransaction } from '@/lib/tenant-context';
 export const PACKAGE_NAME = 'Departmental Fee Package (All Items)';
