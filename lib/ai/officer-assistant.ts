@@ -3,6 +3,7 @@ import { prisma } from '@/lib/prisma';
 import { requireTenantMember } from '@/lib/permissions';
 import { PRESET_ROLE_TABS } from '@/lib/role-permissions';
 import { canUseAiAsTenantOfficer, canUseAiRollout, isAiPaidTier } from '@/lib/ai/policy';
+import { withOrganizationContextTransaction } from '@/lib/tenant-context';
 
 const ADMIN = new Set(['admin', 'administrator', 'master']);
 const REPORT_TABS = ['tab-payment', 'tab-reports', 'tab-report'];
@@ -50,31 +51,31 @@ export async function authorizedAiSnapshot(access: AiAccess) {
     term: org.activeTerm,
   };
   if (REPORT_TABS.some(tab => permissions.includes(tab))) {
-    const result = await prisma.collection.aggregate({
+    const result = await withOrganizationContextTransaction(org.id, tx => tx.collection.aggregate({
       where: { ...where, status: 'Valid' },
       _sum: { amountPaid: true },
       _count: { id: true },
-    });
+    }));
     snapshot.validCollectionAllocationRows = result._count.id;
     snapshot.sumOfValidCollectionRowsPhp = result._sum.amountPaid?.toFixed(2) || '0.00';
     snapshot.collectionMeaning = 'Sum of valid Collection.amountPaid allocation rows, not a bank or fund balance; verify with the official collections report.';
   }
   if (permissions.includes('tab-audit')) {
-    const result = await prisma.audit.aggregate({
+    const result = await withOrganizationContextTransaction(org.id, tx => tx.audit.aggregate({
       where,
       _count: { id: true },
       _sum: { totalExpense: true },
-    });
+    }));
     snapshot.liquidationRecords = result._count.id;
     snapshot.liquidationExpensesPhp = result._sum.totalExpense?.toFixed(2) || '0.00';
     snapshot.auditMeaning = 'Sum of Audit.totalExpense across recorded audits; does not certify or approve an audit.';
   }
   if (permissions.includes('tab-advances')) {
-    const result = await prisma.cashAdvance.aggregate({
+    const result = await withOrganizationContextTransaction(org.id, tx => tx.cashAdvance.aggregate({
       where,
       _count: { id: true },
       _sum: { amountApproved: true },
-    });
+    }));
     snapshot.cashAdvanceRecords = result._count.id;
     snapshot.cashAdvanceApprovedPhp = result._sum.amountApproved?.toFixed(2) || '0.00';
     snapshot.cashAdvanceMeaning = 'Sum of CashAdvance.amountApproved over records of all statuses; not an outstanding balance.';

@@ -4,6 +4,7 @@ import { prisma } from "@/lib/prisma";
 import { requireTabAccess } from "@/lib/permissions";
 import ReceiptHistoryClient from "./ReceiptHistoryClient";
 import { baseOfficialReceiptNumber, buildIssuedReceipts, filterIssuedReceipts } from "./receipt-grouping";
+import { withOrganizationContextTransaction } from '@/lib/tenant-context';
 
 export const dynamic = "force-dynamic";
 export const metadata: Metadata = { title: "Issued Receipt History | CLEAR System" };
@@ -77,7 +78,7 @@ export default async function ReceiptHistoryPage({
   const queryStartedAt = profile ? performance.now() : 0;
   let receiptCandidates: string[] | null = null;
   if (q.length >= 3 && !exactOr) {
-    const matching = await prisma.collection.findMany({
+    const matching = await withOrganizationContextTransaction(org.id, tx => tx.collection.findMany({
       where: {
         organizationId: org.id,
         ...(ay ? { academicYear: ay } : {}),
@@ -92,14 +93,14 @@ export default async function ReceiptHistoryPage({
       },
       select: { orNumber: true },
       take: 151,
-    });
+    }));
     if (matching.length <= 150) {
       const bases = new Set(matching.map(row =>
         row.orNumber.trim().toUpperCase().replace(/-P\d+$/i, '')));
       if (bases.size <= 60) receiptCandidates = [...bases];
     }
   }
-  const allocationLines = await prisma.collection.findMany({
+  const allocationLines = await withOrganizationContextTransaction(org.id, tx => tx.collection.findMany({
     where: {
       organizationId: org.id,
       ...(ay ? { academicYear: ay } : {}),
@@ -124,7 +125,7 @@ export default async function ReceiptHistoryPage({
       encodedBy: true, category: true, itemDescription: true,
       paymentType: true, status: true, amountPaid: true,
     },
-  });
+  }));
 
   const queryDurationMs = profile ? performance.now() - queryStartedAt : 0;
   const groupingStartedAt = profile ? performance.now() : 0;
@@ -144,12 +145,12 @@ export default async function ReceiptHistoryPage({
   const page = Math.min(requestedPage, maxPage);
   const receipts = matched.slice((page - 1) * pageSize, page * pageSize);
   const receiptNumbers = receipts.map(row => row.orNumber);
-  const retryableRows = receiptNumbers.length ? await prisma.digitalReceiptDelivery.findMany({
+  const retryableRows = receiptNumbers.length ? await withOrganizationContextTransaction(org.id, tx => tx.digitalReceiptDelivery.findMany({
     where: { organizationId: org.id, referenceNo: { in: receiptNumbers },
       documentType: "Official Payment Receipt",
       status: { in: ["Failed", "Pending", "Sending"] }, attempts: { gt: 0 } },
     select: { referenceNo: true }, distinct: ["referenceNo"],
-  }) : [];
+  })) : [];
   const retryableReceiptNumbers = retryableRows.map(row => row.referenceNo);
   if (profile) {
     console.info('[clear/perf/receipt-history]', {

@@ -14,6 +14,7 @@ import { assertTenantSessionScope } from '@/lib/tenant-session-scope';
 import { money as roundMoney } from '@/lib/utils';
 import { allocateLegacyPackageCents } from '@/lib/legacy-package-allocation';
 import { getPeriodLedger } from './(protected)/realign/ledger';
+import { withOrganizationContextTransaction } from '@/lib/tenant-context';
 
 // =========================================================================
 // GENERAL HELPERS
@@ -113,13 +114,13 @@ async function requireOrganizationAccess(organizationId: string) {
   // a session whose original organization differs from the target tenant.
   assertTenantSessionScope(sessionUser?.organizationId, organizationId);
 
-  const user = await prisma.tenantUser.findFirst({
+  const user = await withOrganizationContextTransaction(organizationId, tx => tx.tenantUser.findFirst({
     where: {
       organizationId,
       email: { equals: email, mode: 'insensitive' },
       status: 'Active',
     },
-  });
+  }));
 
   if (!user) {
     throw new Error('403 Forbidden: You do not have access to this department.');
@@ -873,7 +874,7 @@ export async function getDepartmentFinancials(
   // Use the exact same server-side ledger as Realign, including reversible
   // source-period debits and destination-period credits. Cashier deposits
   // only move custody and do NOT alter available fund assets.
-  const periodLedger = await getPeriodLedger(prisma, organizationId, ay, term);
+  const periodLedger = await withFinancialContextTransaction(tx => getPeriodLedger(tx, organizationId, ay, term), financialTenantContextForOfficer(organizationId, access, "tab-overview"));
   const ledgerBalanceByName = new Map(periodLedger.funds.map(f => [f.name, f.balance]));
   const initialAllocMap = initialFunds.reduce((acc: Record<string, number>, f: any) => {
     const name = String(f.fundName || '').trim();

@@ -2,6 +2,7 @@ import { prisma } from "@/lib/prisma";
 import { normalizePreferenceEmail, verifyEmailPreferenceLink } from "@/lib/transaction-email-preferences";
 import { saveEmailLinkPreferences } from "./actions";
 import type { Metadata } from "next";
+import { withOrganizationContextTransaction } from '@/lib/tenant-context';
 
 export const dynamic = "force-dynamic";
 export const metadata: Metadata = { title: "Transaction Email Preferences | CLEAR" };
@@ -20,10 +21,10 @@ export default async function PublicEmailPreferencePage({searchParams}: {
   }
   const [organization, saved] = await Promise.all([
     prisma.organization.findUnique({ where: { id: target.org }, select: { name: true } }),
-    prisma.transactionEmailPreference.findUnique({
+    withOrganizationContextTransaction(target.org, tx => tx.transactionEmailPreference.findUnique({
       where: { organizationId_email: { organizationId: target.org,
         email: normalizePreferenceEmail(target.email) } },
-    }),
+    })),
   ]);
   if (!organization) return <main className="container py-5">This organization is unavailable.</main>;
   return <main className="container py-5">

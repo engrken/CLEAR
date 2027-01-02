@@ -2,6 +2,7 @@
 
 import { auth } from '@/auth';
 import { prisma } from '@/lib/prisma';
+import { withOrganizationContextTransaction } from '@/lib/tenant-context';
 import LogsClient from './LogsClient';
 import { redirect } from 'next/navigation';
 import { Metadata } from 'next';
@@ -61,17 +62,19 @@ export default async function SystemLogsPage({
     );
   }
 
-  const [totalCount, logs] = await Promise.all([
-    prisma.systemLog.count({
-      where: { organizationId: organization.id }
-    }),
-    prisma.systemLog.findMany({
-      where: { organizationId: organization.id },
-      orderBy: { timestamp: 'desc' },
-      skip,
-      take: pageSize,
-    }),
-  ]);
+  const [totalCount, logs] = await withOrganizationContextTransaction(organization.id, tx =>
+    Promise.all([
+      tx.systemLog.count({
+        where: { organizationId: organization.id }
+      }),
+      tx.systemLog.findMany({
+        where: { organizationId: organization.id },
+        orderBy: { timestamp: 'desc' },
+        skip,
+        take: pageSize,
+      }),
+    ])
+  );
 
   const totalPages = Math.ceil(totalCount / pageSize) || 1;
 

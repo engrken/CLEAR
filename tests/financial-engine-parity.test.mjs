@@ -32,6 +32,8 @@ function financeBody(raw, name) {
   assert.ok(bodyStart > start && end > bodyStart, `Cannot extract finance engine ${name}`);
 
   return source.slice(bodyStart, end)
+    // The web entry point opens its own authorized transaction for the ledger read.
+    .replace(/withFinancialContextTransaction\(tx => (getPeriodLedger\([^()]*\)), financialTenantContextForOfficer\([^()]*\)\)/g, '$1')
     .replace(/getPeriodLedger\((?:db|tx|prisma),/g, 'getPeriodLedger(financeClient,')
     .split('\n')
     .filter(line => {

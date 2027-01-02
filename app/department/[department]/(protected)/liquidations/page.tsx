@@ -2,6 +2,7 @@
 
 import { auth } from '@/auth';
 import { prisma } from '@/lib/prisma';
+import { withOrganizationContextTransaction } from '@/lib/tenant-context';
 import LiquidationsClient from './LiquidationsClient';
 import { redirect } from 'next/navigation';
 import { Metadata } from 'next';
@@ -80,33 +81,33 @@ export default async function LiquidationsPage({
   // 5. Fetch cash advances, funds, historical liquidations, and the period status.
   let canVoid = false;
   try { await requireTabAccess("tab-void", cleanDepartment); canVoid = true; } catch { /* no void rights */ }
-  const [allAdvances, funds, rawPastAudits, periodLedger] = await Promise.all([
-    prisma.cashAdvance.findMany({
-      where: {
-        organizationId: organization.id,
-        academicYear: ay,
-        term,
-      },
-      orderBy: { dateIssued: 'desc' },
-    }),
-    prisma.fund.findMany({
-      where: {
-        organizationId: organization.id,
-        academicYear: ay,
-        term,
-      },
-    }),
-    prisma.audit.findMany({
+  const [allAdvances, funds, rawPastAudits, periodLedger] = await withOrganizationContextTransaction(organization.id, tx => Promise.all([
+      tx.cashAdvance.findMany({
         where: {
           organizationId: organization.id,
           academicYear: ay,
           term,
         },
-        include: { expenseItems: true },
-        orderBy: { date: 'desc' },
+        orderBy: { dateIssued: 'desc' },
       }),
-    getPeriodLedger(prisma, organization.id, ay, term),
-  ]);
+      tx.fund.findMany({
+        where: {
+          organizationId: organization.id,
+          academicYear: ay,
+          term,
+        },
+      }),
+      tx.audit.findMany({
+          where: {
+            organizationId: organization.id,
+            academicYear: ay,
+            term,
+          },
+          include: { expenseItems: true },
+          orderBy: { date: 'desc' },
+        }),
+      getPeriodLedger(tx, organization.id, ay, term),
+    ]));
 
   // Prisma Decimal fields must be normalized before crossing the server/client boundary.
   // In particular, the form uses toFixed() after selecting an advance.

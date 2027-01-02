@@ -8,6 +8,7 @@ import { prisma } from '@/lib/prisma';
 import { sendEmail } from '@/lib/mailer';
 import { ApiFailure } from '@/lib/mobile/http';
 import { isReservedGlobalAdminEmail } from '@/lib/super-admin';
+import { withOrganizationContextTransaction } from '@/lib/tenant-context';
 
 type Actor = 'officer' | 'student';
 type Scope = {
@@ -118,16 +119,16 @@ async function consumeCode(scope: Scope, phase: 'current' | 'new', target: strin
 
 async function assertCurrentEmail(scope: Scope) {
   if (scope.actor === 'student') {
-    const row = await prisma.student.findFirst({
+    const row = await withOrganizationContextTransaction(scope.orgId, tx => tx.student.findFirst({
       where: { id: scope.accountId, organizationId: scope.orgId, email: { equals: norm(scope.currentEmail), mode: 'insensitive' } },
       select: { id: true },
-    });
+    }));
     if (!row) throw new ApiFailure(401, 'unauthorized', 'Your student record has changed. Restart verification.');
   } else {
-    const row = await prisma.tenantUser.findFirst({
+    const row = await withOrganizationContextTransaction(scope.orgId, tx => tx.tenantUser.findFirst({
       where: { id: scope.accountId, organizationId: scope.orgId, email: { equals: norm(scope.currentEmail), mode: 'insensitive' }, status: 'Active' },
       select: { id: true },
-    });
+    }));
     if (!row) throw new ApiFailure(401, 'unauthorized', 'Your officer profile has changed. Sign in again.');
   }
 }
@@ -170,14 +171,14 @@ export async function requestNewEmailCode(scope: Scope, proposed: string, req: R
   await requireCurrentVerified(scope);
   // Do not turn the request endpoint into a roster/account enumeration oracle.
   const eligibility = scope.actor === 'student'
-    ? !(await prisma.student.findFirst({
+    ? !(await withOrganizationContextTransaction(scope.orgId, tx => tx.student.findFirst({
       where: { organizationId: scope.orgId, id: { not: scope.accountId }, email: { equals: newEmail, mode: 'insensitive' } },
       select: { id: true },
-    }))
-    : !(await prisma.tenantUser.findFirst({
+    })))
+    : !(await withOrganizationContextTransaction(scope.orgId, tx => tx.tenantUser.findFirst({
       where: { organizationId: scope.orgId, id: { not: scope.accountId }, email: { equals: newEmail, mode: 'insensitive' } },
       select: { id: true },
-    })) && !(await isReservedGlobalAdminEmail(newEmail));
+    }))) && !(await isReservedGlobalAdminEmail(newEmail));
   if (await admitSend(scope, 'new', newEmail, req) && eligibility) {
     await createCode(scope, 'new', newEmail);
   }

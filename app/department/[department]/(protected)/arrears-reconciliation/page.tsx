@@ -1,4 +1,5 @@
 import { prisma } from "@/lib/prisma";
+import { withOrganizationContextTransaction } from "@/lib/tenant-context";
 import { requireTabAccess } from "@/lib/permissions";
 import {
   academicYearStart,
@@ -41,22 +42,24 @@ export default async function ArrearsReconciliationPage({
     return <div className="alert alert-danger p-4">Department Not Found</div>;
   }
 
-  const [calendarRows, penaltyYears, collectibleYears] = await Promise.all([
-    prisma.academicPeriodConfig.findMany({
-      where: { organizationId: organization.id },
-      select: { academicYear: true, mode: true, includeSummer: true },
-    }),
-    prisma.penalty.findMany({
-      where: { organizationId: organization.id, fineAmount: { gt: 0 } },
-      distinct: ["academicYear"],
-      select: { academicYear: true },
-    }),
-    prisma.collectible.findMany({
-      where: { organizationId: organization.id, balanceDue: { gt: 0 } },
-      distinct: ["academicYear"],
-      select: { academicYear: true },
-    }),
-  ]);
+  const [calendarRows, penaltyYears, collectibleYears] = await withOrganizationContextTransaction(organization.id, tx =>
+    Promise.all([
+      tx.academicPeriodConfig.findMany({
+        where: { organizationId: organization.id },
+        select: { academicYear: true, mode: true, includeSummer: true },
+      }),
+      tx.penalty.findMany({
+        where: { organizationId: organization.id, fineAmount: { gt: 0 } },
+        distinct: ["academicYear"],
+        select: { academicYear: true },
+      }),
+      tx.collectible.findMany({
+        where: { organizationId: organization.id, balanceDue: { gt: 0 } },
+        distinct: ["academicYear"],
+        select: { academicYear: true },
+      }),
+    ])
+  );
 
   const calendarConfigs: CalendarByYear = Object.fromEntries(
     calendarRows.map((row) => [

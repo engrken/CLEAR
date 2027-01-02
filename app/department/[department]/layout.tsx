@@ -9,6 +9,7 @@ import { verifyGlobalAdminSession } from '@/lib/super-admin';
 import DepartmentSidebar from '@/app/department/[department]/Sidebar';
 import TopHeader from '@/app/department/[department]/TopHeader';
 import Footer from '@/app/department/[department]/components/Footer';
+import { withOrganizationContextTransaction } from '@/lib/tenant-context';
 
 interface ProtectedDepartmentLayoutProps {
   children: ReactNode;
@@ -132,10 +133,10 @@ export default async function ProtectedDepartmentLayout({
     );
   }
 
-  const academicCalendars = await prisma.academicPeriodConfig.findMany({
+  const academicCalendars = await withOrganizationContextTransaction(organization.id, tx => tx.academicPeriodConfig.findMany({
     where: { organizationId: organization.id },
     select: { academicYear: true, mode: true, includeSummer: true },
-  });
+  }));
   const calendarConfigs = Object.fromEntries(academicCalendars.map(c => [c.academicYear, {
     mode: c.mode as "Semester" | "Trimester" | "FullYear", includeSummer: c.includeSummer,
   }]));
