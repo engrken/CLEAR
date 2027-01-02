@@ -29,16 +29,16 @@ export default async function CashAdvancesPage({ params, searchParams }: {
   let canVoid = false;
   try { await requireTabAccess("tab-void", cleanDepartment); canVoid = true; } catch { /* permission absent */ }
   const [students, ledger, advances] = await withOrganizationContextTransaction(organization.id, tx =>
-    Promise.all([
+    withOrganizationContextTransaction(organization.id, tx => Promise.all([
       tx.student.findMany({
         where: { organizationId: organization.id },
         select: { studentId: true, fullName: true },
         orderBy: { fullName: "asc" },
       }),
-      getPeriodLedger(prisma, organization.id, ay, term),
+      getPeriodLedger(tx, organization.id, ay, term),
       tx.cashAdvance.findMany({ where: { organizationId: organization.id, academicYear: ay, term },
         orderBy: { dateIssued: "desc" }, take: 3000 }),
-    ])
+    ]))
   );
   return (
     <div className="module card p-3 p-md-4 border-secondary shadow-sm">

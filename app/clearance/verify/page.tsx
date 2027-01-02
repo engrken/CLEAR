@@ -4,6 +4,7 @@ import { readClearanceCertificate } from '@/lib/clearance-opaque-token';
 import { prisma } from '@/lib/prisma';
 import { getStudentClearance } from '@/lib/clearance';
 import { isAcademicPeriodClosed } from '@/app/department/[department]/(protected)/realign/ledger';
+import { withOrganizationContextTransaction } from '@/lib/tenant-context';
 
 export const dynamic = 'force-dynamic';
 export const metadata: Metadata = {
@@ -25,7 +26,7 @@ export default async function VerifyCertificatePage({ searchParams }:{
       if (current?.isCleared && current.student.id === claim.studentPk &&
           current.student.studentId.toLowerCase() === claim.studentId.toLowerCase()) {
         // A closed/rolled-over term cannot produce a fresh valid certificate.
-        isValid = !(await isAcademicPeriodClosed(prisma, org.id, claim.ay, claim.term));
+        isValid = !(await withOrganizationContextTransaction(org.id, tx => isAcademicPeriodClosed(tx, org.id, claim.ay, claim.term)));
       }
     }
   }

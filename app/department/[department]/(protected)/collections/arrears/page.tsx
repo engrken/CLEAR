@@ -4,6 +4,7 @@ import { requireTabAccess } from "@/lib/permissions";
 import { listHistoricalDebts } from "@/lib/student-arrears";
 import { getPeriodLedger } from "../../realign/ledger";
 import ArrearsPaymentClient from "./ArrearsPaymentClient";
+import { withOrganizationContextTransaction } from '@/lib/tenant-context';
 
 export const dynamic = "force-dynamic";
 export default async function ArrearsPage({ params, searchParams }: {
@@ -18,10 +19,10 @@ export default async function ArrearsPage({ params, searchParams }: {
     select: { id: true, activeAy: true, activeTerm: true } });
   if (!org) return <div className="alert alert-danger">Tenant not found.</div>;
   const studentInput = String(search.studentId || "").trim();
-  const student = studentInput ? await prisma.student.findFirst({ where: { organizationId: org.id,
-    OR: [{ id: studentInput }, { studentId: { equals: studentInput, mode: "insensitive" } }] } }) : null;
-  const ledger = await getPeriodLedger(prisma, org.id, org.activeAy, org.activeTerm);
-  const debts = student ? await listHistoricalDebts(prisma, org.id, org.activeAy, org.activeTerm, student.studentId) : [];
+  const student = studentInput ? await withOrganizationContextTransaction(org.id, tx => tx.student.findFirst({ where: { organizationId: org.id,
+    OR: [{ id: studentInput }, { studentId: { equals: studentInput, mode: "insensitive" } }] } })) : null;
+  const ledger = await withOrganizationContextTransaction(org.id, tx => getPeriodLedger(tx, org.id, org.activeAy, org.activeTerm));
+  const debts = student ? await withOrganizationContextTransaction(org.id, tx => listHistoricalDebts(tx, org.id, org.activeAy, org.activeTerm, student.studentId)) : [];
   return <div className="module card p-3 p-md-4 bg-body text-body border-secondary">
     <h5 className="fw-bold text-info">Previous-Period Student Arrears</h5>
     <p className="text-muted small">Old assessments remain enforceable. New money is receipted in {org.activeTerm} ({org.activeAy}).</p>

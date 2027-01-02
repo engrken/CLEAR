@@ -5,6 +5,7 @@ import { prisma } from "@/lib/prisma";
 import { requireTabAccess } from "@/lib/permissions";
 import { getPeriodLedger } from "../realign/ledger";
 import CollectiblesManager from "./CollectiblesManager";
+import { withOrganizationContextTransaction } from '@/lib/tenant-context';
 
 export const dynamic = "force-dynamic";
 export const metadata: Metadata = {
@@ -41,19 +42,19 @@ export default async function CollectiblesPage({
   const term = String(query.term || org.activeTerm || "1st Sem").trim();
   const period = { organizationId: org.id, academicYear: ay, term };
 
-  const [students, collectibles, collectionItems, ledger] = await Promise.all([
-    prisma.student.findMany({
+  const [students, collectibles, collectionItems, ledger] = await withOrganizationContextTransaction(org.id, tx => Promise.all([
+    tx.student.findMany({
       where: { organizationId: org.id },
       select: { id: true, studentId: true, fullName: true },
       orderBy: { fullName: "asc" },
     }),
-    prisma.collectible.findMany({
+    tx.collectible.findMany({
       where: period,
       orderBy: { id: "desc" },
     }),
     // Only per-student, standalone fees belong in this form.
     // Mandatory package items already generate package/clearance obligations.
-    prisma.collectionSetup.findMany({
+    tx.collectionSetup.findMany({
       where: { ...period, isPackage: false },
       select: {
         id: true, category: true, name: true,
@@ -61,8 +62,8 @@ export default async function CollectiblesPage({
       },
       orderBy: [{ category: "asc" }, { name: "asc" }],
     }),
-    getPeriodLedger(prisma, org.id, ay, term),
-  ]);
+    getPeriodLedger(tx, org.id, ay, term),
+  ]));
 
   // Current-period receipts may predate explicit assessment linking. Associate
   // them only when exactly one assessment matches student + fee category + name.
@@ -85,7 +86,7 @@ export default async function CollectiblesPage({
   for (const ids of dueIndex.values()) {
     if (ids.length > 1) ids.forEach(id => ambiguousAssessmentIds.add(id));
   }
-  const originReceiptRows = await prisma.collection.findMany({
+  const originReceiptRows = await withOrganizationContextTransaction(org.id, tx => tx.collection.findMany({
     where: period,
     select: {
       id: true, studentId: true, category: true, itemDescription: true,
@@ -94,13 +95,13 @@ export default async function CollectiblesPage({
       academicYear: true, term: true,
     },
     orderBy: { timestamp: "desc" },
-  });
-  const linkRows = await prisma.arrearPaymentLink.findMany({
+  }));
+  const linkRows = await withOrganizationContextTransaction(org.id, tx => tx.arrearPaymentLink.findMany({
     where: { organizationId: org.id, obligationType: "collectible",
       obligationId: { in: collectibles.map(d => d.id) } },
     select: { obligationId: true, receiptId: true },
-  });
-  const historicalReceipts = linkRows.length ? await prisma.collection.findMany({
+  }));
+  const historicalReceipts = linkRows.length ? await withOrganizationContextTransaction(org.id, tx => tx.collection.findMany({
     where: { organizationId: org.id, id: { in: linkRows.map(l => l.receiptId) } },
     select: {
       id: true, studentId: true, category: true, itemDescription: true,
@@ -108,7 +109,7 @@ export default async function CollectiblesPage({
       status: true, paymentType: true, encodedBy: true, fundAllocation: true,
       academicYear: true, term: true,
     },
-  }) : [];
+  })) : [];
   type ReceiptLine = typeof originReceiptRows[number];
   const historyByAssessment: Record<string, Array<{
     receiptId: string; orNumber: string; amount: number; date: string;

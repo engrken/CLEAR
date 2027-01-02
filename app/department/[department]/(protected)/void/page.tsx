@@ -5,6 +5,7 @@ import { requireTabAccess } from '@/lib/permissions';
 import { decodeStudentDue } from '../collectibles/due-link';
 import VoidClient from './VoidClient';
 import type { Metadata } from 'next';
+import { withOrganizationContextTransaction } from '@/lib/tenant-context';
 
 export const dynamic = 'force-dynamic';
 export const metadata: Metadata = { title: 'Void Center | CLEAR System' };
@@ -66,7 +67,7 @@ export default async function VoidTransactionsPage({ params, searchParams }: {
   // on the most frequently viewed Void Center tab.
   let matchingStudents: Array<{ studentId: string }> = [];
   if (q && category !== 'collections') {
-    matchingStudents = await prisma.student.findMany({
+    matchingStudents = await withOrganizationContextTransaction(organization.id, tx => tx.student.findMany({
       where: {
         organizationId: organization.id,
         OR: [
@@ -75,7 +76,7 @@ export default async function VoidTransactionsPage({ params, searchParams }: {
         ],
       },
       select: { studentId: true },
-    });
+    }));
   }
   const matchedRosterIds = matchingStudents.map(s => s.studentId);
 
@@ -113,9 +114,9 @@ export default async function VoidTransactionsPage({ params, searchParams }: {
       ] } : {}),
     };
     const rows = await paging(
-      () => prisma.collection.count({ where }),
-      (skip) => prisma.collection.findMany({ where, include: { student: { select: { fullName: true } } },
-        orderBy: [{ date: 'desc' }, { id: 'desc' }], skip, take: pageSize }),
+      () => withOrganizationContextTransaction(organization.id, tx => tx.collection.count({ where })),
+      (skip) => withOrganizationContextTransaction(organization.id, tx => tx.collection.findMany({ where, include: { student: { select: { fullName: true } } },
+        orderBy: [{ date: 'desc' }, { id: 'desc' }], skip, take: pageSize })),
     );
     records = rows.map(row => ({
       id: row.id, date: dateLabel(row.date), refId: row.orNumber,
@@ -136,9 +137,9 @@ export default async function VoidTransactionsPage({ params, searchParams }: {
       ] } : {}),
     };
     const rows = await paging(
-      () => prisma.penalty.count({ where }),
-      (skip) => prisma.penalty.findMany({ where,
-        orderBy: [{ date: 'desc' }, { id: 'desc' }], skip, take: pageSize }),
+      () => withOrganizationContextTransaction(organization.id, tx => tx.penalty.count({ where })),
+      (skip) => withOrganizationContextTransaction(organization.id, tx => tx.penalty.findMany({ where,
+        orderBy: [{ date: 'desc' }, { id: 'desc' }], skip, take: pageSize })),
     );
     records = rows.map(row => ({
       id: row.id, date: dateLabel(row.date), refId: row.penaltyId,
@@ -157,9 +158,9 @@ export default async function VoidTransactionsPage({ params, searchParams }: {
       ] } : {}),
     };
     const rows = await paging(
-      () => prisma.cashAdvance.count({ where }),
-      (skip) => prisma.cashAdvance.findMany({ where,
-        orderBy: [{ dateIssued: 'desc' }, { id: 'desc' }], skip, take: pageSize }),
+      () => withOrganizationContextTransaction(organization.id, tx => tx.cashAdvance.count({ where })),
+      (skip) => withOrganizationContextTransaction(organization.id, tx => tx.cashAdvance.findMany({ where,
+        orderBy: [{ dateIssued: 'desc' }, { id: 'desc' }], skip, take: pageSize })),
     );
     records = rows.map(row => ({
       id: row.id, date: dateLabel(row.dateIssued), refId: row.advanceId,
@@ -182,15 +183,15 @@ export default async function VoidTransactionsPage({ params, searchParams }: {
       ] } : {}),
     };
     const rows = await paging(
-      () => prisma.collectible.count({ where }),
-      (skip) => prisma.collectible.findMany({ where,
-        orderBy: [{ id: 'desc' }], skip, take: pageSize }),
+      () => withOrganizationContextTransaction(organization.id, tx => tx.collectible.count({ where })),
+      (skip) => withOrganizationContextTransaction(organization.id, tx => tx.collectible.findMany({ where,
+        orderBy: [{ id: 'desc' }], skip, take: pageSize })),
     );
     const rosterIds = Array.from(new Set(rows.map(row => decodeStudentDue(row.status)?.studentId).filter((s): s is string => !!s)));
-    const roster = rosterIds.length ? await prisma.student.findMany({
+    const roster = rosterIds.length ? await withOrganizationContextTransaction(organization.id, tx => tx.student.findMany({
       where: { organizationId: organization.id, studentId: { in: rosterIds } },
       select: { studentId: true, fullName: true },
-    }) : [];
+    })) : [];
     const names = new Map(roster.map(s => [s.studentId.toLowerCase(), s.fullName]));
     records = rows.map(row => {
       const marker = decodeStudentDue(row.status);

@@ -20,6 +20,7 @@ import { decodeStudentDue, activeCollectibleDue } from '../(protected)/collectib
 import { getPeriodLedger, isAcademicPeriodClosed } from '../(protected)/realign/ledger';
 import { listHistoricalDebts, type HistoricalDebt } from '@/lib/student-arrears';
 import { buildOutstandingPenaltyItems, formatPenaltyDuration, isCanonicalPenaltyReceipt } from '@/lib/penalty-clearance-status';
+import { withOrganizationContextTransaction } from '@/lib/tenant-context';
 
 export const dynamic = 'force-dynamic';
 
@@ -203,12 +204,12 @@ export default async function ClearancePage({
 
     // Public payment proofs may target any still-open configured term. This
     // does not expose private student balances or change which term is active.
-    const explicitlyOpenPrevious = await prisma.academicPeriodTransition.findMany({
+    const explicitlyOpenPrevious = await withOrganizationContextTransaction(organization.id, tx => tx.academicPeriodTransition.findMany({
       where: { organizationId: organization.id,
         status: { in: ["OpenForCollections", "Reopened"] },
         destinationAY: organization.activeAy, destinationTerm: organization.activeTerm },
       select: { sourceAY: true, sourceTerm: true },
-    });
+    }));
     const publicOpenPeriods = [
       { ay: organization.activeAy, term: organization.activeTerm },
       ...explicitlyOpenPrevious.map(period => ({ ay: period.sourceAY, term: period.sourceTerm })),
@@ -238,14 +239,14 @@ export default async function ClearancePage({
 
     // Preserve the existing public proof workflow; fee details are read only
     // from the selected open period's actual Fee Setup.
-    const publicFeeSetups = await prisma.collectionSetup.findMany({
+    const publicFeeSetups = await withOrganizationContextTransaction(organization.id, tx => tx.collectionSetup.findMany({
       where: {
         organizationId: organization.id,
         academicYear: publicAY,
         term: publicTerm,
       },
       orderBy: { name: 'asc' },
-    });
+    }));
     const publicPackage = buildTermPackage(publicFeeSetups, publicTerm);
     const publicPackageRates = new Map<string, number>();
     for (const setup of publicFeeSetups) {
@@ -260,9 +261,9 @@ export default async function ClearancePage({
         category: c.category, name: c.name, amount: money(moneyNumber(c.amount)),
       })),
     ];
-    const publicPeriodClosed = await isAcademicPeriodClosed(
-      prisma, organization.id, publicAY, publicTerm
-    );
+    const publicPeriodClosed = await withOrganizationContextTransaction(organization.id, tx => isAcademicPeriodClosed(
+      tx, organization.id, publicAY, publicTerm
+    ));
 
     return (
       <div className="d-flex flex-column min-vh-100 bg-body-tertiary text-body">
@@ -317,25 +318,25 @@ export default async function ClearancePage({
   }
 
   // 🚀 SECURITY FIX (F30): Compute termPkg directly from collectionSetup without invoking internal treasury engine
-  const collectionSetups = await prisma.collectionSetup.findMany({
+  const collectionSetups = await withOrganizationContextTransaction(organization.id, tx => tx.collectionSetup.findMany({
     where: { organizationId: organization.id, academicYear: ay, term },
     orderBy: { name: 'asc' },
-  });
+  }));
 
   const termPkg = buildTermPackage(collectionSetups, term);
 
   // Directory membership is not term enrollment. Require an explicit Enrolled
   // record for this tenant/AY/term before assessing the package or issuing QR.
-  const termEnrolledRows = await prisma.enrollment.findMany({
+  const termEnrolledRows = await withOrganizationContextTransaction(organization.id, tx => tx.enrollment.findMany({
     where: { organizationId: organization.id, academicYear: ay, term, enrollmentStatus: 'Enrolled' },
     select: { studentId: true },
-  });
+  }));
   const termEnrolledStudentIds = new Set(termEnrolledRows.map((row) => row.studentId));
 
-  const periodLedger = await getPeriodLedger(prisma, organization.id, ay, term);
+  const periodLedger = await withOrganizationContextTransaction(organization.id, tx => getPeriodLedger(tx, organization.id, ay, term));
   const isClosed = Boolean(periodLedger.activeRollover);
   // Historic debts are assessed records, not inferred fees for all prior years.
-  const historicalDebts = await listHistoricalDebts(prisma, organization.id, ay, term);
+  const historicalDebts = await withOrganizationContextTransaction(organization.id, tx => listHistoricalDebts(tx, organization.id, ay, term));
   const historicalByStudent = new Map<string, HistoricalDebt[]>();
   for (const debt of historicalDebts) {
     const key = debt.studentId.trim().toLowerCase();
@@ -520,16 +521,16 @@ export default async function ClearancePage({
 
     if (isCryptoValid) {
       // 🚀 SECURITY FIX (F49): Verify live database status so revoked/voided clearances cannot pass verification
-      verifiedStudent = await prisma.student.findFirst({
+      verifiedStudent = await withOrganizationContextTransaction(organization.id, tx => tx.student.findFirst({
         where: {
           organizationId: organization.id,
           studentId: { equals: q, mode: 'insensitive' },
         },
-      });
+      }));
 
       if (verifiedStudent) {
-        const [studentCols, studentPens, studentAdvs, studentDues] = await Promise.all([
-          prisma.collection.findMany({
+        const [studentCols, studentPens, studentAdvs, studentDues] = await withOrganizationContextTransaction(organization.id, tx => Promise.all([
+          tx.collection.findMany({
             where: {
               organizationId: organization.id,
               academicYear: ay,
@@ -541,7 +542,7 @@ export default async function ClearancePage({
               ],
             },
           }),
-          prisma.penalty.findMany({
+          tx.penalty.findMany({
             where: {
               organizationId: organization.id,
               academicYear: ay,
@@ -549,7 +550,7 @@ export default async function ClearancePage({
               studentId: { equals: verifiedStudent.studentId, mode: 'insensitive' },
             },
           }),
-          prisma.cashAdvance.findMany({
+          tx.cashAdvance.findMany({
             where: {
               organizationId: organization.id,
               academicYear: ay,
@@ -557,8 +558,8 @@ export default async function ClearancePage({
               requestor: { contains: verifiedStudent.studentId, mode: 'insensitive' },
             },
           }),
-          prisma.collectible.findMany({ where: { organizationId: organization.id, academicYear: ay, term } }),
-        ]);
+          tx.collectible.findMany({ where: { organizationId: organization.id, academicYear: ay, term } }),
+        ]));
 
         liveUnpaid = evaluateStudentObligations(
           verifiedStudent,
@@ -657,13 +658,13 @@ export default async function ClearancePage({
   // 2. OFFICER CLEARANCE DASHBOARD VIEW (SHOWS FULL ITEMIZED BREAKDOWN)
   // =========================================================================
   if (isOfficer && !(sigParam && q)) {
-    const [allStudents, allCollections, allPenalties, allAdvances, allDues] = await Promise.all([
-      prisma.student.findMany({ where: { organizationId: organization.id }, orderBy: { fullName: 'asc' } }),
-      prisma.collection.findMany({ where: { organizationId: organization.id, academicYear: ay, term } }),
-      prisma.penalty.findMany({ where: { organizationId: organization.id, academicYear: ay, term } }),
-      prisma.cashAdvance.findMany({ where: { organizationId: organization.id, academicYear: ay, term } }),
-      prisma.collectible.findMany({ where: { organizationId: organization.id, academicYear: ay, term } }),
-    ]);
+    const [allStudents, allCollections, allPenalties, allAdvances, allDues] = await withOrganizationContextTransaction(organization.id, tx => Promise.all([
+      tx.student.findMany({ where: { organizationId: organization.id }, orderBy: { fullName: 'asc' } }),
+      tx.collection.findMany({ where: { organizationId: organization.id, academicYear: ay, term } }),
+      tx.penalty.findMany({ where: { organizationId: organization.id, academicYear: ay, term } }),
+      tx.cashAdvance.findMany({ where: { organizationId: organization.id, academicYear: ay, term } }),
+      tx.collectible.findMany({ where: { organizationId: organization.id, academicYear: ay, term } }),
+    ]));
 
     const clearanceRoster = allStudents.map((student) => {
       const unpaidItems = evaluateStudentObligations(

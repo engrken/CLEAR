@@ -6,6 +6,7 @@ import ActivateNextPeriodButton from "./ActivateNextPeriodButton";
 import { getNextPeriod, getPeriodLedger } from "./ledger";
 import type { Metadata } from "next";
 import { followingAcademicYear, type CalendarByYear } from "@/lib/academic-periods";
+import { withOrganizationContextTransaction } from '@/lib/tenant-context';
 
 export const metadata: Metadata = {
   title: "Centralized Liquidation of Expenses & Audit Records",
@@ -46,10 +47,10 @@ export default async function RealignPage({
   let calendarConfigs: CalendarByYear = {};
   try {
     const upcomingAy = followingAcademicYear(ay);
-    const calendarRows = await prisma.academicPeriodConfig.findMany({
+    const calendarRows = await withOrganizationContextTransaction(organization.id, tx => tx.academicPeriodConfig.findMany({
       where: { organizationId: organization.id, academicYear: { in: [ay, upcomingAy] } },
       select: { academicYear: true, mode: true, includeSummer: true },
-    });
+    }));
     calendarConfigs = Object.fromEntries(calendarRows.map(row => [row.academicYear, {
       mode: row.mode as "Semester" | "Trimester" | "FullYear", includeSummer: row.includeSummer,
     }]));
@@ -62,19 +63,19 @@ export default async function RealignPage({
     );
   }
 
-  const [destFeeRows, sourceLedger, nextLedger, nextFundRows] = await Promise.all([
-    prisma.collectionSetup.findMany({
+  const [destFeeRows, sourceLedger, nextLedger, nextFundRows] = await withOrganizationContextTransaction(organization.id, tx => Promise.all([
+    tx.collectionSetup.findMany({
       where: { organizationId: organization.id, academicYear: nextPeriod.ay, term: nextPeriod.term },
       select: { targetFund: true },
     }),
-    getPeriodLedger(prisma, organization.id, ay, term),
-    getPeriodLedger(prisma, organization.id, nextPeriod.ay, nextPeriod.term),
-    prisma.fund.findMany({
+    getPeriodLedger(tx, organization.id, ay, term),
+    getPeriodLedger(tx, organization.id, nextPeriod.ay, nextPeriod.term),
+    tx.fund.findMany({
       where: { organizationId: organization.id, academicYear: nextPeriod.ay, term: nextPeriod.term },
       select: { fundName: true, initialAllocation: true },
       orderBy: { fundName: "asc" },
     }),
-  ]);
+  ]));
   const nextFundNames = new Set(nextFundRows.map(row => row.fundName.trim().toLowerCase()));
   const destinationFeeTargetsReady = destFeeRows.length > 0 &&
     destFeeRows.every(row => Boolean(row.targetFund?.trim()) && nextFundNames.has(row.targetFund.trim().toLowerCase()));
@@ -90,12 +91,12 @@ export default async function RealignPage({
   }));
   // Close-out is available only for a period explicitly kept open when its
   // immediate successor was activated (or reopened by a valid reversal).
-  const sourceTransition = await prisma.academicPeriodTransition.findUnique({
+  const sourceTransition = await withOrganizationContextTransaction(organization.id, tx => tx.academicPeriodTransition.findUnique({
     where: { organizationId_sourceAY_sourceTerm: {
       organizationId: organization.id, sourceAY: ay, sourceTerm: term,
     } },
     select: { status: true, destinationAY: true, destinationTerm: true },
-  });
+  }));
   const deferredRolloverAvailable =
     (organization.activeAy !== ay || organization.activeTerm !== term) &&
     organization.activeAy === nextPeriod.ay &&

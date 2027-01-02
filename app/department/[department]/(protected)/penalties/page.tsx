@@ -5,6 +5,7 @@ import { requireTabAccess, requireOrgAdmin } from "@/lib/permissions";
 import { getPeriodLedger } from "../realign/ledger";
 import PenaltiesManager from "./PenaltiesManager";
 import { Metadata } from "next";
+import { withOrganizationContextTransaction } from '@/lib/tenant-context';
 
 export const metadata: Metadata = {
   title: "Centralized Liquidation of Expenses & Audit Records",
@@ -46,20 +47,22 @@ export default async function PenaltiesPage({
   const ay = String(selection.ay || organization.activeAy || "A.Y. 2026 - 2027").trim();
   const term = String(selection.term || organization.activeTerm || "1st Sem").trim();
 
-  const [students, records, ledger, canVoid, canReconcile] = await Promise.all([
-    prisma.student.findMany({
+  const [canVoid, canReconcile] = await Promise.all([
+    requireTabAccess("tab-void", cleanDepartment).then(() => true).catch(() => false),
+    requireOrgAdmin(cleanDepartment).then(() => true).catch(() => false),
+  ]);
+  const [students, records, ledger] = await withOrganizationContextTransaction(organization.id, tx => Promise.all([
+    tx.student.findMany({
       where: { organizationId: organization.id },
       select: { id: true, studentId: true, fullName: true, email: true },
       orderBy: { fullName: "asc" },
     }),
-    prisma.penalty.findMany({
+    tx.penalty.findMany({
       where: { organizationId: organization.id, academicYear: ay, term },
       orderBy: [{ date: "desc" }, { id: "desc" }],
     }),
-    getPeriodLedger(prisma, organization.id, ay, term),
-    requireTabAccess("tab-void", cleanDepartment).then(() => true).catch(() => false),
-    requireOrgAdmin(cleanDepartment).then(() => true).catch(() => false),
-  ]);
+    getPeriodLedger(tx, organization.id, ay, term),
+  ]));
 
   // Voided penalties remain in the DB and SystemLog / VoidTransaction for audit,
   // but must not be counted or displayed in the operational Penalty Logs.
@@ -75,29 +78,29 @@ export default async function PenaltiesPage({
   const studentPkByNumber = new Map(students.map(student => [student.studentId, student.id]));
   const studentPks = [...new Set(penalties.map(p => studentPkByNumber.get(p.studentId ?? ""))
     .filter((id): id is string => Boolean(id)))];
-  const [events, receiptRows, olderArrears, serviceLogs, unlinkedReceiptRows] = await Promise.all([
-    prisma.penaltySettlementEvent.findMany({
+  const [events, receiptRows, olderArrears, serviceLogs, unlinkedReceiptRows] = await withOrganizationContextTransaction(organization.id, tx => Promise.all([
+    tx.penaltySettlementEvent.findMany({
       where: { organizationId: organization.id, penaltyRecordId: { in: ids } },
       include: { receipt: { select: { orNumber: true, status: true, paymentType: true } } },
       orderBy: { createdAt: "asc" },
     }),
-    prisma.collection.findMany({ where: {
+    tx.collection.findMany({ where: {
       organizationId: organization.id,
       OR: references.map(reference => ({ itemDescription: { startsWith: `Penalty Fine [${reference}]:` } })),
     }, select: { id: true, itemDescription: true, orNumber: true, amountPaid: true,
       date: true, status: true, paymentType: true, academicYear: true, term: true },
     }),
-    prisma.arrearPaymentLink.findMany({ where: {
+    tx.arrearPaymentLink.findMany({ where: {
       organizationId: organization.id, obligationType: "penalty", obligationId: { in: ids },
     }, include: { receipt: { select: { id: true, orNumber: true, amountPaid: true,
       date: true, status: true, paymentType: true, academicYear: true, term: true } } } }),
-    prisma.systemLog.findMany({ where: { organizationId: organization.id,
+    tx.systemLog.findMany({ where: { organizationId: organization.id,
       action: "SETTLE_PENALTY_SERVICE",
       OR: references.map(reference => ({ details: { contains: reference } })),
     }, orderBy: { timestamp: "asc" }, select: { id: true, timestamp: true, details: true, user: true } }),
     // Historical receipts such as "Penalty / Fines" do not carry a penalty ID.
     // Surface as UNLINKED evidence only, never as proof of a particular fine.
-    prisma.collection.findMany({
+    tx.collection.findMany({
       where: {
         organizationId: organization.id,
         academicYear: ay,
@@ -116,7 +119,7 @@ export default async function PenaltiesPage({
         status: true, paymentType: true, academicYear: true, term: true },
       orderBy: [{ date: "desc" }, { id: "asc" }],
     }),
-  ]);
+  ]));
 
   type HistoryEntry = {
     id: string; date: string; method: string; amount: number;

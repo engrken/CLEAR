@@ -82,7 +82,7 @@ export default async function LiquidationsPage({
   let canVoid = false;
   try { await requireTabAccess("tab-void", cleanDepartment); canVoid = true; } catch { /* no void rights */ }
   const [allAdvances, funds, rawPastAudits, periodLedger] = await withOrganizationContextTransaction(organization.id, tx =>
-    Promise.all([
+    withOrganizationContextTransaction(organization.id, tx => Promise.all([
       tx.cashAdvance.findMany({
         where: {
           organizationId: organization.id,
@@ -107,8 +107,8 @@ export default async function LiquidationsPage({
           include: { expenseItems: true },
           orderBy: { date: 'desc' },
         }),
-      getPeriodLedger(prisma, organization.id, ay, term),
-    ])
+      getPeriodLedger(tx, organization.id, ay, term),
+    ]))
   );
 
   // Prisma Decimal fields must be normalized before crossing the server/client boundary.

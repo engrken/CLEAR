@@ -9,6 +9,7 @@ import { Metadata } from "next";
 import { activeCollectibleDue, decodeStudentDue } from "../collectibles/due-link";
 import { PENALTY_FUND_NAME } from "@/lib/penalty-fund";
 import Link from "next/link";
+import { withOrganizationContextTransaction } from '@/lib/tenant-context';
 
 export const metadata: Metadata = {
   title: "Centralized Liquidation of Expenses & Audit Records",
@@ -67,12 +68,12 @@ export default async function CollectionsPage({
   // Keep every configured, unclosed period selectable for ordinary collections.
   // The active period is always included, but the previous period remains payable
   // only until its officer-confirmed carry-over formally closes it.
-  const explicitlyOpenPrevious = await prisma.academicPeriodTransition.findMany({
+  const explicitlyOpenPrevious = await withOrganizationContextTransaction(organization.id, tx => tx.academicPeriodTransition.findMany({
     where: { organizationId: organization.id,
       status: { in: ["OpenForCollections", "Reopened"] },
       destinationAY: organization.activeAy, destinationTerm: organization.activeTerm },
     select: { sourceAY: true, sourceTerm: true },
-  });
+  }));
   const openPeriods = [
     { ay: organization.activeAy, term: organization.activeTerm },
     ...explicitlyOpenPrevious.map(period => ({ ay: period.sourceAY, term: period.sourceTerm })),
@@ -100,29 +101,29 @@ export default async function CollectionsPage({
   const ay = selectedPeriod.ay;
   const term = selectedPeriod.term;
 
-  const ledger = await getPeriodLedger(prisma, organization.id, ay, term);
+  const ledger = await withOrganizationContextTransaction(organization.id, tx => getPeriodLedger(tx, organization.id, ay, term));
 
-  const students = await prisma.student.findMany({
+  const students = await withOrganizationContextTransaction(organization.id, tx => tx.student.findMany({
     where: { organizationId: organization.id },
     select: { studentId: true, fullName: true, email: true },
     orderBy: { fullName: "asc" },
-  });
+  }));
 
-  const funds = await prisma.fund.findMany({
+  const funds = await withOrganizationContextTransaction(organization.id, tx => tx.fund.findMany({
     where: { organizationId: organization.id, academicYear: ay, term },
     orderBy: { fundName: "asc" },
-  });
+  }));
 
-  const collectionSetups = await prisma.collectionSetup.findMany({
+  const collectionSetups = await withOrganizationContextTransaction(organization.id, tx => tx.collectionSetup.findMany({
     where: { organizationId: organization.id, academicYear: ay, term },
     orderBy: [{ category: "asc" }, { name: "asc" }],
-  });
+  }));
 
   // Payment links from Receivables identify the EXACT assessed collectible.
   // Resolve the student, fee, outstanding amount, and destination fund from
   // tenant-scoped database records instead of trusting URL values.
   const collectible = collectibleId
-    ? await prisma.collectible.findFirst({
+    ? await withOrganizationContextTransaction(organization.id, tx => tx.collectible.findFirst({
         where: {
           id: collectibleId,
           organizationId: organization.id,
@@ -130,7 +131,7 @@ export default async function CollectionsPage({
           term,
         },
         select: { id: true, category: true, status: true, balanceDue: true },
-      })
+      }))
     : null;
 
   const linkedDueIdentity = collectible ? decodeStudentDue(collectible.status) : null;
@@ -155,11 +156,11 @@ export default async function CollectionsPage({
 
   // Penalty payment details must come from the database, not query-string
   // amount/name/category. The form is blocked for voided or settled records.
-  const linkedPenalty = penaltyId ? await prisma.penalty.findFirst({
+  const linkedPenalty = penaltyId ? await withOrganizationContextTransaction(organization.id, tx => tx.penalty.findFirst({
     where: { organizationId: organization.id, penaltyId, academicYear: ay, term },
     select: { penaltyId: true, studentId: true, activity: true, fineAmount: true,
       ratePerHour: true, hoursLate: true, status: true },
-  }) : null;
+  })) : null;
 
   return (
     <div className="module card p-3 p-md-4 border-secondary shadow-sm">

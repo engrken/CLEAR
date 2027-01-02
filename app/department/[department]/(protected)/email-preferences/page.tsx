@@ -4,6 +4,7 @@ import { redirect } from "next/navigation";
 import { normalizePreferenceEmail } from "@/lib/transaction-email-preferences";
 import { saveMyEmailPreferences } from "./actions";
 import type { Metadata } from "next";
+import { withOrganizationContextTransaction } from '@/lib/tenant-context';
 
 export const dynamic = "force-dynamic";
 export const metadata: Metadata = { title: "Email Preferences | CLEAR" };
@@ -20,12 +21,12 @@ export default async function OfficerEmailPreferences({params}: {
   if (!org || String((session.user as {organizationId?:string}).organizationId || "") !== org.id)
     redirect(`/department/${dep}?forbidden=true`);
   const email = normalizePreferenceEmail(session.user.email);
-  const user = await prisma.tenantUser.findFirst({ where:{ organizationId:org.id,
-    email: {equals:email,mode:"insensitive"}, status:"Active" }, select:{id:true} });
+  const user = await withOrganizationContextTransaction(org.id, tx => tx.tenantUser.findFirst({ where:{ organizationId:org.id,
+    email: {equals:email,mode:"insensitive"}, status:"Active" }, select:{id:true} }));
   if (!user) redirect(`/department/${dep}?forbidden=true`);
-  const pref = await prisma.transactionEmailPreference.findUnique({
+  const pref = await withOrganizationContextTransaction(org.id, tx => tx.transactionEmailPreference.findUnique({
     where:{ organizationId_email:{organizationId:org.id,email} },
-  });
+  }));
   const save = saveMyEmailPreferences.bind(null, dep);
   return <div className="container-fluid py-4" style={{maxWidth:800}}>
     <div className="card bg-body text-body border-secondary shadow-sm p-4">

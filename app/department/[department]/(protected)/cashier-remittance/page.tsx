@@ -6,6 +6,7 @@ import { requireTabAccess } from "@/lib/permissions";
 import CashierRemittanceForm from "./CashierRemittanceForm";
 import { Metadata } from "next";
 import { getCashierPosition, getPeriodLedger } from "../realign/ledger";
+import { withOrganizationContextTransaction } from '@/lib/tenant-context';
 
 export const metadata: Metadata = {
   title: "University Cashier Deposit | CLEAR System",
@@ -43,8 +44,8 @@ export default async function CashierRemittancePage({
   const term = resolvedSearch.term || organization.activeTerm || "1st Sem";
 
   // Include dynamically created/realigned pools, not only initial Fund rows.
-  const ledger = await getPeriodLedger(prisma, organization.id, ay, term);
-  const custody = await getCashierPosition(prisma, organization.id, ay, term);
+  const ledger = await withOrganizationContextTransaction(organization.id, tx => getPeriodLedger(tx, organization.id, ay, term));
+  const custody = await withOrganizationContextTransaction(organization.id, tx => getCashierPosition(tx, organization.id, ay, term));
   const funds = ledger.funds.map((fund) => ({
     id: fund.name,
     fundName: fund.name,
@@ -53,10 +54,10 @@ export default async function CashierRemittancePage({
   }));
   const legacyPooledHeld = Math.max(0, custody.balancesByFund["Remaining Balance (Net Ending Position)"] ?? 0);
 
-  const remittances = await prisma.cashierRemittance.findMany({
+  const remittances = await withOrganizationContextTransaction(organization.id, tx => tx.cashierRemittance.findMany({
     where: { organizationId: organization.id, academicYear: ay, term },
     orderBy: { date: "desc" },
-  });
+  }));
 
   return (
     <div className="module card p-3 p-md-4 border-secondary shadow-sm">

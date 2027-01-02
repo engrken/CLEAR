@@ -16,6 +16,7 @@ import { inspectFundUsage } from "./fund-policy";
 import AcademicPeriodSettings from "./AcademicPeriodSettings";
 import Link from "next/link";
 import { parseRolloverMetadata } from "../realign/ledger";
+import { withOrganizationContextTransaction } from '@/lib/tenant-context';
 
 export const metadata: Metadata = {
   title: "Centralized Liquidation of Expenses & Audit Records",
@@ -72,7 +73,7 @@ export default async function SetupPage({
     if (scope.isSuper) {
       canManageBackups = true;
     } else {
-      const dbUser = await prisma.tenantUser.findFirst({
+      const dbUser = await withOrganizationContextTransaction(organization.id, tx => tx.tenantUser.findFirst({
         where: {
           organizationId: organization.id,
           email: {
@@ -84,7 +85,7 @@ export default async function SetupPage({
           role: true,
           status: true,
         },
-      });
+      }));
 
       const normalizedRole = String(dbUser?.role || "")
         .trim()
@@ -103,17 +104,17 @@ export default async function SetupPage({
     academicCalendars,
     rolloverTransfers,
     rolloverReversals,
-  ] = await Promise.all([
-    prisma.fund.findMany({
+  ] = await withOrganizationContextTransaction(organization.id, tx => Promise.all([
+    tx.fund.findMany({
       where: { organizationId: organization.id },
       select: { id: true, fundName: true, initialAllocation: true, academicYear: true, term: true },
     }),
-    prisma.academicPeriodConfig.findMany({
+    tx.academicPeriodConfig.findMany({
       where: { organizationId: organization.id },
       select: { academicYear: true, mode: true, includeSummer: true },
     }),
 
-    prisma.fundTransfer.findMany({
+    tx.fundTransfer.findMany({
       where: {
         organizationId: organization.id,
         sourceFund: {
@@ -124,7 +125,7 @@ export default async function SetupPage({
       orderBy: { timestamp: "desc" },
     }),
 
-    prisma.voidTransaction.findMany({
+    tx.voidTransaction.findMany({
       where: {
         organizationId: organization.id,
         transactionType: "ROLLOVER_REVERSAL",
@@ -137,7 +138,7 @@ export default async function SetupPage({
       },
       orderBy: { date: "desc" },
     }),
-  ]);
+  ]));
 
   // Keep the saved amounts for each period so selecting a year/term never silently resets
   // its existing allocations to zero.
@@ -156,13 +157,13 @@ export default async function SetupPage({
     x.term === organization.activeTerm &&
     x.fundName.toLowerCase() !== PENALTY_FUND_NAME.toLowerCase()
   );
-  const configuredFeeCount = await prisma.collectionSetup.count({
+  const configuredFeeCount = await withOrganizationContextTransaction(organization.id, tx => tx.collectionSetup.count({
     where: { organizationId: organization.id, academicYear: organization.activeAy, term: organization.activeTerm },
-  });
+  }));
   const setupComplete = hasInitialCalendar && hasUsableFund && configuredFeeCount > 0;
   const firstFeeUrl = `/department/${encodeURIComponent(cleanDepartment)}/setup/collections?ay=${encodeURIComponent(organization.activeAy)}&term=${encodeURIComponent(organization.activeTerm)}`;
 
-  const usage = await inspectFundUsage(prisma, organization.id, existingFunds);
+  const usage = await withOrganizationContextTransaction(organization.id, tx => inspectFundUsage(tx, organization.id, existingFunds));
   const fundLockReasonsByPeriod: Record<string, Record<string,string>> = {};
   for (const fund of existingFunds) {
     const periodKey = `${fund.academicYear}|${fund.term}`;

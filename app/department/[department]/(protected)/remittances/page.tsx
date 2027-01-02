@@ -5,6 +5,7 @@ import RemittanceVerificationQueue from './RemittanceVerificationQueue';
 import { getPeriodLedger } from '../realign/ledger';
 import { Metadata } from 'next';
 import { requireTabAccess } from '@/lib/permissions';
+import { withOrganizationContextTransaction } from '@/lib/tenant-context';
 
 export const metadata: Metadata = {
   title: 'Online Remittance Verification | CLEAR',
@@ -45,12 +46,12 @@ export default async function RemittancesPage({
 
   // The queue must allow officers to verify proofs against any still-open
   // period, not only the currently active academic term.
-  const explicitlyOpenPrevious = await prisma.academicPeriodTransition.findMany({
+  const explicitlyOpenPrevious = await withOrganizationContextTransaction(organization.id, tx => tx.academicPeriodTransition.findMany({
     where: { organizationId: organization.id,
       status: { in: ["OpenForCollections", "Reopened"] },
       destinationAY: organization.activeAy, destinationTerm: organization.activeTerm },
     select: { sourceAY: true, sourceTerm: true },
-  });
+  }));
   const openPeriods = [
     { ay: organization.activeAy, term: organization.activeTerm },
     ...explicitlyOpenPrevious.map(period => ({ ay: period.sourceAY, term: period.sourceTerm })),
@@ -81,15 +82,15 @@ export default async function RemittancesPage({
   try { await requireTabAccess('tab-void', cleanDepartment); canVoid = true; } catch { /* no void permission */ }
   const serialize = (data: any[]) => JSON.parse(JSON.stringify(data || []));
 
-  const ledger = await getPeriodLedger(prisma, organization.id, ay, term);
-  const funds = await prisma.fund.findMany({
+  const ledger = await withOrganizationContextTransaction(organization.id, tx => getPeriodLedger(tx, organization.id, ay, term));
+  const funds = await withOrganizationContextTransaction(organization.id, tx => tx.fund.findMany({
     where: { organizationId: organization.id, academicYear: ay, term }
-  });
+  }));
 
-  const rawRemittances = await prisma.onlineRemittance.findMany({
+  const rawRemittances = await withOrganizationContextTransaction(organization.id, tx => tx.onlineRemittance.findMany({
     where: { organizationId: organization.id, academicYear: ay, term },
     orderBy: { timestamp: 'desc' }
-  });
+  }));
 
   const remittances = rawRemittances.map(r => ({
     ...r,

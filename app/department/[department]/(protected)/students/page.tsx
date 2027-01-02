@@ -4,6 +4,7 @@ import { prisma } from '@/lib/prisma';
 import { requireTabAccess } from '@/lib/permissions';
 import StudentsClient from './StudentsClient';
 import { Metadata } from 'next';
+import { withOrganizationContextTransaction } from '@/lib/tenant-context';
 
 export const metadata: Metadata = {
   title: 'Centralized Liquidation of Expenses & Audit Records',
@@ -76,9 +77,9 @@ export default async function StudentsPage({
   // The unfiltered roster count is the directory count: skip a duplicate
   // COUNT(*) on initial load and when returning to the unfiltered list.
   const unfilteredRoster = !missingEmailOnly && !search.trim() && yearFilter === 'ALL' && statusFilter === 'ALL';
-  const [totalDirectory, absoluteEnrolledCount, studentsMissingEmail, filteredCount, students] = await Promise.all([
-    prisma.student.count({ where: { organizationId: organization.id } }),
-    prisma.student.count({
+  const [totalDirectory, absoluteEnrolledCount, studentsMissingEmail, filteredCount, students] = await withOrganizationContextTransaction(organization.id, tx => Promise.all([
+    tx.student.count({ where: { organizationId: organization.id } }),
+    tx.student.count({
       where: {
         organizationId: organization.id,
         enrollments: {
@@ -86,11 +87,11 @@ export default async function StudentsPage({
         }
       }
     }),
-    prisma.student.count({ where: {
+    tx.student.count({ where: {
       organizationId: organization.id, OR: [{ email: null }, { email: '' }],
     } }),
-    unfilteredRoster ? Promise.resolve(null) : prisma.student.count({ where: whereClause }),
-    prisma.student.findMany({
+    unfilteredRoster ? Promise.resolve(null) : tx.student.count({ where: whereClause }),
+    tx.student.findMany({
       where: whereClause,
       // Send only the columns rendered by this page, not all student or
       // enrollment metadata. Tenant and period filtering are unchanged.
@@ -106,7 +107,7 @@ export default async function StudentsPage({
       skip: (page - 1) * pageSize,
       take: pageSize,
     }),
-  ]);
+  ]));
 
   const totalFiltered = filteredCount ?? totalDirectory;
   const enrolledCount = absoluteEnrolledCount;

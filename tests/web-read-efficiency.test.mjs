@@ -8,9 +8,9 @@ test('default student roster avoids a redundant count without changing tenant, p
   const src = read('app/department/[department]/(protected)/students/page.tsx');
   assert.match(src, /await requireTabAccess\('tab-students', cleanDepartment\)/);
   assert.match(src, /const unfilteredRoster = !missingEmailOnly && !search\.trim\(\) && yearFilter === 'ALL' && statusFilter === 'ALL'/);
-  assert.match(src, /unfilteredRoster \? Promise\.resolve\(null\) : prisma\.student\.count\(\{ where: whereClause \}\)/);
+  assert.match(src, /unfilteredRoster \? Promise\.resolve\(null\) : tx\.student\.count\(\{ where: whereClause \}\)/);
   assert.match(src, /const totalFiltered = filteredCount \?\? totalDirectory/);
-  assert.match(src, /prisma\.student\.findMany\(\{\s*where: whereClause/);
+  assert.match(src, /tx\.student\.findMany\(\{\s*where: whereClause/);
   assert.match(src, /select: \{\s*id: true, studentId: true, fullName: true, yearLevel: true, email: true/);
   assert.match(src, /where: \{ academicYear: ay, term \},\s*select: \{ enrollmentStatus: true \}/);
   assert.match(src, /skip: \(page - 1\) \* pageSize,\s*take: pageSize/);
@@ -35,6 +35,6 @@ test('Void Center collections search uses bounded tenant SQL relation rather tha
   assert.match(page, /select: \{ studentId: true \}/);
   assert.match(page, /include: \{ student: \{ select: \{ fullName: true \} \} \}/);
   assert.doesNotMatch(page, /matchedDbIds|include: \{ student: true \}/);
-  assert.match(page, /prisma\.collection\.count\(\{ where \}\)/);
+  assert.match(page, /tx\.collection\.count\(\{ where \}\)/);
   assert.match(page, /skip, take: pageSize/);
 });
