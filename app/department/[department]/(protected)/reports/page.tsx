@@ -1,6 +1,7 @@
 // app/department/[department]/(protected)/reports/page.tsx
 
 import { prisma } from '@/lib/prisma';
+import { withOrganizationContextTransaction } from '@/lib/tenant-context';
 import { requireTabAccess } from '@/lib/permissions';
 import ReportsClient from './ReportsClient';
 import { Metadata } from 'next';
@@ -55,51 +56,55 @@ export default async function InstitutionalReportsPage({
   const financials = await getDepartmentFinancials(organization.id, ay, term);
 
   // 2. Fetch the master student roster and setup categories.
-  const [students, setups] = await Promise.all([
-    prisma.student.findMany({
-      where: { organizationId: organization.id },
-      orderBy: { fullName: 'asc' },
-    }),
-    prisma.collectionSetup.findMany({
-      where: {
-        organizationId: organization.id,
-        academicYear: ay,
-        term,
-      },
-    }),
-  ]);
+  const [students, setups] = await withOrganizationContextTransaction(organization.id, tx =>
+    Promise.all([
+      tx.student.findMany({
+        where: { organizationId: organization.id },
+        orderBy: { fullName: 'asc' },
+      }),
+      tx.collectionSetup.findMany({
+        where: {
+          organizationId: organization.id,
+          academicYear: ay,
+          term,
+        },
+      }),
+    ])
+  );
 
   // Fee report categories are owned by Fee Setup. Item names and historical
   // receipt descriptions must NOT become additional report categories.
   const setupCategories = Array.from(new Set(setups.map((setup) => setup.category.trim()).filter(Boolean))).sort((a, b) => a.localeCompare(b));
 
   // 3. Fetch detailed financial records for the selected term.
-  const [collections, liquidations, penalties] = await Promise.all([
-    prisma.collection.findMany({
-      where: {
-        organizationId: organization.id,
-        academicYear: ay,
-        term,
-      },
-      orderBy: { timestamp: 'desc' },
-    }),
-    prisma.audit
-      .findMany({
+  const [collections, liquidations, penalties] = await withOrganizationContextTransaction(organization.id, tx =>
+    Promise.all([
+      tx.collection.findMany({
         where: {
           organizationId: organization.id,
           academicYear: ay,
           term,
         },
-      })
-      .catch(() => []),
-    prisma.penalty.findMany({
-      where: {
-        organizationId: organization.id,
-        academicYear: ay,
-        term,
-      },
-    }),
-  ]);
+        orderBy: { timestamp: 'desc' },
+      }),
+      tx.audit
+        .findMany({
+          where: {
+            organizationId: organization.id,
+            academicYear: ay,
+            term,
+          },
+        })
+        .catch(() => []),
+      tx.penalty.findMany({
+        where: {
+          organizationId: organization.id,
+          academicYear: ay,
+          term,
+        },
+      }),
+    ])
+  );
 
   // Ensure database records are serialized before passing them to the client component.
   const serialize = (data: any[]) => JSON.parse(JSON.stringify(data || []));

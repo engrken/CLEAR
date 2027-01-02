@@ -3,6 +3,7 @@
 
 import { moneyNumber } from "@/lib/money-precision";
 import { prisma } from '@/lib/prisma';
+import { withOrganizationContextTransaction } from '@/lib/tenant-context';
 import SummaryClient from './SummaryClient';
 import { Metadata } from 'next';
 import { getDepartmentFinancials } from '../../actions';
@@ -96,14 +97,16 @@ export default async function SummaryReportPage({
   // to the client, and the category headings carry no subtotal amount.
   // Only cash-only LATE_FEE obligations contribute to summary liabilities;
   // service-eligible penalties continue to affect clearance and penalty logs.
-  const [feeSetups, receipts, activePenalties] = await Promise.all([
-    prisma.collectionSetup.findMany({ where: { organizationId: organization.id, academicYear: ay, term },
-      select: { category: true, name: true, amount: true, isPackage: true } }),
-    prisma.collection.findMany({ where: { organizationId: organization.id, academicYear: ay, term },
-      select: { studentId: true, studentName: true, category: true, itemDescription: true, amountPaid: true, status: true, paymentType: true } }),
-    prisma.penalty.findMany({ where: { organizationId: organization.id, academicYear: ay, term, penaltyType: 'LATE_FEE' },
-      select: { studentId: true, studentName: true, fineAmount: true, status: true, penaltyType: true } }),
-  ]);
+  const [feeSetups, receipts, activePenalties] = await withOrganizationContextTransaction(organization.id, tx =>
+    Promise.all([
+      tx.collectionSetup.findMany({ where: { organizationId: organization.id, academicYear: ay, term },
+        select: { category: true, name: true, amount: true, isPackage: true } }),
+      tx.collection.findMany({ where: { organizationId: organization.id, academicYear: ay, term },
+        select: { studentId: true, studentName: true, category: true, itemDescription: true, amountPaid: true, status: true, paymentType: true } }),
+      tx.penalty.findMany({ where: { organizationId: organization.id, academicYear: ay, term, penaltyType: 'LATE_FEE' },
+        select: { studentId: true, studentName: true, fineAmount: true, status: true, penaltyType: true } }),
+    ])
+  );
   // This breakdown uses actual valid paid receipts; package-only receipts are
   // apportioned across configured package items, preserving exact centavos.
   // Do not use this to recalculate or alter the authoritative finance engine.

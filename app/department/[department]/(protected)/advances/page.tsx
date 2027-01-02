@@ -1,4 +1,5 @@
 import { prisma } from "@/lib/prisma";
+import { withOrganizationContextTransaction } from "@/lib/tenant-context";
 import { requireTabAccess } from "@/lib/permissions";
 import AdvancesForm from "./AdvancesForm";
 import CashAdvanceHistory from "./CashAdvanceHistory";
@@ -27,16 +28,18 @@ export default async function CashAdvancesPage({ params, searchParams }: {
   const term = search.term || organization.activeTerm || "1st Sem";
   let canVoid = false;
   try { await requireTabAccess("tab-void", cleanDepartment); canVoid = true; } catch { /* permission absent */ }
-  const [students, ledger, advances] = await Promise.all([
-    prisma.student.findMany({
-      where: { organizationId: organization.id },
-      select: { studentId: true, fullName: true },
-      orderBy: { fullName: "asc" },
-    }),
-    getPeriodLedger(prisma, organization.id, ay, term),
-    prisma.cashAdvance.findMany({ where: { organizationId: organization.id, academicYear: ay, term },
-      orderBy: { dateIssued: "desc" }, take: 3000 }),
-  ]);
+  const [students, ledger, advances] = await withOrganizationContextTransaction(organization.id, tx =>
+    Promise.all([
+      tx.student.findMany({
+        where: { organizationId: organization.id },
+        select: { studentId: true, fullName: true },
+        orderBy: { fullName: "asc" },
+      }),
+      getPeriodLedger(prisma, organization.id, ay, term),
+      tx.cashAdvance.findMany({ where: { organizationId: organization.id, academicYear: ay, term },
+        orderBy: { dateIssued: "desc" }, take: 3000 }),
+    ])
+  );
   return (
     <div className="module card p-3 p-md-4 border-secondary shadow-sm">
       <h5 className="text-accent mb-3"><i className="bi bi-journal-arrow-up me-2" />Cash Advance Register</h5>
