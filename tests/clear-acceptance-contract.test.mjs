@@ -50,13 +50,13 @@ test('receipt reconciliation groups allocations before paging and never mutates 
   assert.match(page, /matched\.slice\(/);
   assert.match(grouping, /reused across academic periods/);
   assert.match(grouping, /total: nonFinite \|\| unsafePrecision \|\| unsafeTotal \? null/);
-  assert.doesNotMatch(page, /prisma\.\w+\.(?:create|update|delete|upsert|createMany|updateMany|deleteMany)\(/);
+  assert.doesNotMatch(page, /(?:prisma|tx)\.\w+\.(?:create|update|delete|upsert|createMany|updateMany|deleteMany)\(/);
 });
 test('Void Center SQL remains tenant-bound; mobile routes stay read-only', () => {
   const page = read('app/department/[department]/(protected)/void/page.tsx');
   assert.match(page, /requireTabAccess\('tab-void', slug\)/);
   assert.match(page, /organizationId: organization\.id/);
-  assert.match(page, /prisma\.collection\.count\(\{ where \}\)/);
+  assert.match(page, /withOrganizationContextTransaction\(organization\.id, tx => tx\.collection\.count\(\{ where \}\)\)/);
   assert.match(page, /student: \{ is: \{/);
   assert.match(read('lib/mobile/production-readonly.ts'), /never authorize financial or business mutations/);
 });
@@ -158,7 +158,7 @@ test('current student account preserves closed-term historical obligations', () 
   const view = read('app/department/[department]/clearance/page.tsx');
   const debts = read('lib/student-arrears.ts');
   const closeout = read('app/department/[department]/(protected)/realign/actions.ts');
-  assert.match(view, /listHistoricalDebts\(prisma, organization\.id, ay, term\)/);
+  assert.match(view, /withOrganizationContextTransaction\(organization\.id, tx => listHistoricalDebts\(tx, organization\.id, ay, term\)\)/);
   assert.match(view, /historicalByStudent/);
   assert.match(debts, /OpenForCollections/);
   assert.match(closeout, /snapshotHistoricalPackageBalances/);

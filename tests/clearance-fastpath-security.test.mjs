@@ -22,10 +22,10 @@ test('Public student and QR paths check live closure without all treasury rows',
  assert.match(ledger,/matchesRolloverSource\(x\.sourceFund, ay, term\)/);
  assert.match(ledger,/transactionType: "ROLLOVER_REVERSAL"/);
  assert.match(ledger,/status: "Closed"/);
- assert.match(web,/publicPeriodClosed = await isAcademicPeriodClosed/);
+ assert.match(web,/publicPeriodClosed = await withOrganizationContextTransaction\(organization\.id, tx => isAcademicPeriodClosed\(/);
  assert.doesNotMatch(web,/publicPeriodLedger = await getPeriodLedger/);
  assert.match(route,/withOrganizationContextTransaction\(org\.id, tx => isAcademicPeriodClosed\(tx, org\.id, org\.activeAy, org\.activeTerm\)\)/);
- assert.match(qr,/isAcademicPeriodClosed\(prisma, org\.id, claim\.ay, claim\.term\)/);
+ assert.match(qr,/withOrganizationContextTransaction\(org\.id, tx => isAcademicPeriodClosed\(tx, org\.id, claim\.ay, claim\.term\)\)/);
 });
 test('Student collectible read uses tenant, term and canonical SID ownership',()=>{
  const s=read('lib/clearance.ts');

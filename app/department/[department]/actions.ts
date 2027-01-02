@@ -14,6 +14,7 @@ import { assertTenantSessionScope } from '@/lib/tenant-session-scope';
 import { money as roundMoney } from '@/lib/utils';
 import { allocateLegacyPackageCents } from '@/lib/legacy-package-allocation';
 import { getPeriodLedger } from './(protected)/realign/ledger';
+import { withOrganizationContextTransaction } from '@/lib/tenant-context';
 
 // =========================================================================
 // GENERAL HELPERS
@@ -113,13 +114,13 @@ async function requireOrganizationAccess(organizationId: string) {
   // a session whose original organization differs from the target tenant.
   assertTenantSessionScope(sessionUser?.organizationId, organizationId);
 
-  const user = await prisma.tenantUser.findFirst({
+  const user = await withOrganizationContextTransaction(organizationId, tx => tx.tenantUser.findFirst({
     where: {
       organizationId,
       email: { equals: email, mode: 'insensitive' },
       status: 'Active',
     },
-  });
+  }));
 
   if (!user) {
     throw new Error('403 Forbidden: You do not have access to this department.');

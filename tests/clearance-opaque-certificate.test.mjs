@@ -65,7 +65,7 @@ test('new QR URL is private, live-rechecked, expiring; old signature flow preser
   assert.match(view,/readClearanceCertificate\(/);
   assert.match(view,/current\.student\.id === claim\.studentPk/);
   assert.match(view,/current\?\.isCleared/);
-  assert.match(view,/isAcademicPeriodClosed\(prisma, org.id, claim.ay, claim.term\)/);
+  assert.match(view,/withOrganizationContextTransaction\(org\.id, tx => isAcademicPeriodClosed\(tx, org\.id, claim\.ay, claim\.term\)\)/);
   assert.match(view,/org\.activeAy === claim\.ay && org\.activeTerm === claim\.term/);
   assert.doesNotMatch(view,/studentName|student\.fullName|unpaidItems\.map/);
   assert.match(headers,/source: '\/clearance\/verify'/);

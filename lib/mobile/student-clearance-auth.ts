@@ -8,6 +8,7 @@ import type { Organization, Student } from '@prisma/client';
 import { prisma } from '@/lib/prisma';
 import { sendEmail } from '@/lib/mailer';
 import { ApiFailure } from '@/lib/mobile/http';
+import { withOrganizationContextTransaction } from '@/lib/tenant-context';
 
 const OTP_TTL_MS = 5 * 60_000;
 const SESSION_TTL_MS = 10 * 60_000;
@@ -98,14 +99,14 @@ export async function requestStudentClearanceCode(
   });
   if (guessLock?.lockedUntil && guessLock.lockedUntil > now) return { message: GENERIC_SENT };
 
-  const student = await prisma.student.findFirst({
+  const student = await withOrganizationContextTransaction(org.id, tx => tx.student.findFirst({
     where: {
       organizationId: org.id,
       studentId: { equals: studentId, mode: 'insensitive' },
       email: { equals: email, mode: 'insensitive' },
     },
     select: { id: true, email: true },
-  });
+  }));
   if (!student?.email) return { message: GENERIC_SENT };
 
   const code = crypto.randomInt(100000, 1000000).toString();
@@ -201,14 +202,14 @@ export async function verifyStudentClearanceCode(
   }
 
   // Always recheck the actual tenant roster after consuming the code.
-  const student = await prisma.student.findFirst({
+  const student = await withOrganizationContextTransaction(org.id, tx => tx.student.findFirst({
     where: {
       organizationId: org.id,
       studentId: { equals: studentId, mode: 'insensitive' },
       email: { equals: email, mode: 'insensitive' },
     },
     select: { id: true, email: true },
-  });
+  }));
   if (!student?.email) throw new ApiFailure(400, 'invalid_code', GENERIC_INVALID);
   const token = 'clrs_' + crypto.randomBytes(32).toString('base64url');
   const expiresAt = new Date(Date.now() + SESSION_TTL_MS);
@@ -254,10 +255,11 @@ export async function requireStudentClearanceSession(
   if (p.orgId !== org.id || p.ay !== org.activeAy || p.term !== org.activeTerm || typeof p.studentId !== 'string') {
     throw new ApiFailure(401, 'unauthorized', 'Clearance session is not valid for this tenant or period.');
   }
-  const student = await prisma.student.findFirst({
-    where: { id: p.studentId, organizationId: org.id },
+  const studentRowId = p.studentId;
+  const student = await withOrganizationContextTransaction(org.id, tx => tx.student.findFirst({
+    where: { id: studentRowId, organizationId: org.id },
     select: { id: true, studentId: true, fullName: true, email: true },
-  });
+  }));
   if (!student?.email || p.emailHash !== digest('email', norm(student.email))) {
     throw new ApiFailure(401, 'unauthorized', 'Student authorization has changed. Verify again.');
   }
